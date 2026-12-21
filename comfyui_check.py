@@ -18,8 +18,7 @@ from pathlib import Path
 
 import comfyui
 import config
-
-KLEIN = "flux3-image-klein-bf16.safetensors"
+from model_files import FLUX_UNET as KLEIN
 
 
 def main():

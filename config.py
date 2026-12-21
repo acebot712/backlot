@@ -22,14 +22,16 @@ import json
 import os
 from pathlib import Path
 
+from model_files import LTX_FOLDER, PLANNER_FOLDER
+
 DEFAULTS = {
     "library": "library",
     "images": "library/images",
     "videos": "library/videos",
     "models": "models",
     "ltx_runner": "tools/ltx-2-mlx",
-    "ltx_model": "ltx-2.5-mlx-q8",
-    "planner_model": "qwen3.5-9b-mlx-8bit",
+    "ltx_model": LTX_FOLDER,
+    "planner_model": PLANNER_FOLDER,
     "comfyui": "tools/ComfyUI",
     "comfyui_python": "tools/ComfyUI/.venv/bin/python",
     "comfyui_port": 8190,

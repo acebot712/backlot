@@ -17,7 +17,7 @@ from pathlib import Path
 
 APP = Path(__file__).resolve().parent
 # The files a fake Backlot release needs: the scripts under test and what they look for.
-CODE = ["install.sh", "bin/backlot", "setup/uninstall.sh", "setup/uv.pin", "backlot.py", "config.py"]
+CODE = ["install.sh", "bin/backlot", "setup/uninstall.sh", "setup/uv.pin", "backlot.py", "config.py", "model_files.py"]
 FAKE_UV = """#!/bin/sh
 echo "uv $*" >> "$BACKLOT_TEST_LOG"
 """
