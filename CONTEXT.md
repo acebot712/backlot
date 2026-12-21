@@ -32,6 +32,10 @@ _Avoid_: Clip (for a planned shot), scene
 The flagship way to make a Shot: the Creator says who, where and what happens; the studio proposes a Plan; the Creator approves it; the studio renders a start frame, a final frame and the video between them.
 _Avoid_: Anime Studio, story mode, auto mode
 
+**Scene**:
+A short sequence of Shots that continue each other, each new Shot starting on the previous one's final frame, assembled into one video. The largest story unit the studio has.
+_Avoid_: Episode, sequence, film, project
+
 **Plan**:
 Director's editable proposal for one Shot: camera move, start frame, final frame, motion and the reason the ending works. Nothing is rendered until the Creator approves it.
 _Avoid_: Script, storyboard, shot list
@@ -39,6 +43,18 @@ _Avoid_: Script, storyboard, shot list
 **Edit**:
 A change to an existing image that keeps everything else, saved as a new version of the same Generation with undo and redo.
 _Avoid_: Variation (that is a new Generation with a new seed)
+
+**Region edit**:
+An Edit limited to an area the Creator brushes on the image, with a description of the change. Removing an object is a Region edit with nothing put back.
+_Avoid_: Inpaint, mask edit, point edit
+
+**Extend**:
+Making an existing video longer from its last moment, keeping what is already there.
+_Avoid_: Continue, outpaint (that is for images)
+
+**Retake**:
+Regenerating one stretch of an existing video while keeping the rest.
+_Avoid_: Redo, re-render, inpaint
 
 **Variation**:
 A new Generation from the same request with a different seed or size.
@@ -49,6 +65,10 @@ _Avoid_: Edit, retry
 **Element**:
 A saved character, location or prop with a reference image, used by name with @ in any prompt to keep it consistent.
 _Avoid_: Asset, Soul, cast member, reference (on its own)
+
+**Character sheet**:
+Several views of one character Element (front, side, back, expressions) generated from its reference image and stored on the Element.
+_Avoid_: Turnaround, model sheet, Soul ID
 
 **Template**:
 A ready-made starting prompt and aspect ratio for a common kind of image, optionally using the Creator's photo.
