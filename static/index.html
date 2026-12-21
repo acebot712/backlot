@@ -3,14 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Local Studio</title>
+<title>Backlot</title>
 <link rel="icon" href="/static/icon.png">
 <style>
 :root {
-  --bg: #0f1012; --surface: #15171a; --raised: #1c1f23; --hover: #24282d; --line: #2a2e34; --line-2: #3a4048;
-  --text: #eeebe6; --text-2: #b0aca5; --text-3: #8e8a84;
-  --accent: #e8a23a; --accent-2: #f2b558; --accent-ink: #1d1406; --accent-soft: rgba(232, 162, 58, .14); --accent-line: rgba(232, 162, 58, .45);
-  --cream: #f4e6d4; --ok: #5cc08f; --bad: #ec6f64; --bad-soft: rgba(236, 111, 100, .12);
+  --bg: #13100e; --surface: #1b1714; --raised: #241f1b; --hover: #2e2722; --line: #352d27; --line-2: #4a3f37;
+  --text: #f3ece2; --text-2: #c2b6a7; --text-3: #9b8e80;
+  --accent: #f0a43a; --accent-2: #f7b95c; --accent-ink: #1d1305; --accent-soft: rgba(240, 164, 58, .13); --accent-line: rgba(240, 164, 58, .45);
+  --grease: #ea4b3c; --grease-soft: rgba(234, 75, 60, .14);
+  --cream: #f4e6d4; --cream-soft: rgba(244, 230, 212, .08); --cream-line: rgba(244, 230, 212, .32); --ok: #86c79c; --bad: #ef6a5c; --bad-soft: rgba(239, 106, 92, .12);
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
   --r-sm: 6px; --r: 10px; --r-lg: 14px;
   --shadow: 0 18px 48px -12px rgba(0, 0, 0, .6), 0 2px 8px rgba(0, 0, 0, .35);
   --ease: cubic-bezier(.16, 1, .3, 1);
@@ -21,7 +23,7 @@
 html, body { height: 100%; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
        -webkit-font-smoothing: antialiased; caret-color: var(--accent); }
-::selection { background: rgba(232, 162, 58, .35); color: #fff; }
+::selection { background: rgba(240, 164, 58, .35); color: var(--text); }
 * { scrollbar-width: thin; scrollbar-color: var(--line-2) transparent; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 10px; border: 3px solid var(--bg); }
@@ -50,9 +52,9 @@ button { cursor: pointer; }
 .btn.ghost:hover { background: var(--raised); color: var(--text); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 650; }
 .btn.primary:hover { background: var(--accent-2); border-color: var(--accent-2); }
-.btn.danger:hover { color: var(--bad); border-color: rgba(236, 111, 100, .5); background: var(--bad-soft); }
+.btn.danger:hover { color: var(--bad); border-color: rgba(239, 106, 92, .5); background: var(--bad-soft); }
 .btn.icon { width: 32px; padding: 0; justify-content: center; }
-.btn.on { color: var(--accent); border-color: var(--accent-line); background: var(--accent-soft); }
+.btn.on { color: var(--cream); border-color: var(--cream-line); background: var(--cream-soft); }
 .field { width: 100%; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 7px 10px; font-size: 13px; transition: border-color .15s; }
 .field:hover { border-color: var(--line-2); }
 .field:focus { border-color: var(--accent); outline: none; }
@@ -62,7 +64,7 @@ select.field { padding-right: 26px; appearance: none; background-image: linear-g
 
 /* ---------- top bar */
 .top { position: sticky; top: 0; z-index: 15; display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 18px;
-       background: rgba(15, 16, 18, .86); backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px); border-bottom: 1px solid var(--line); }
+       background: rgba(19, 16, 14, .88); backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px); border-bottom: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 9px; font-weight: 650; font-size: 15px; letter-spacing: -.01em; margin-right: 8px; white-space: nowrap; }
 .brand img { width: 26px; height: 26px; }
 .views { display: flex; gap: 2px; padding: 3px; background: var(--surface); border: 1px solid var(--line); border-radius: 9px; }
@@ -78,7 +80,7 @@ select.field { padding-right: 26px; appearance: none; background-image: linear-g
 .qbtn .badge { min-width: 18px; height: 18px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; padding: 0 5px; }
 .engine { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-2); white-space: nowrap; }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
-.dot.on { background: var(--ok); box-shadow: 0 0 0 3px rgba(92, 192, 143, .15); }
+.dot.on { background: var(--ok); box-shadow: 0 0 0 3px rgba(134, 199, 156, .15); }
 .dot.off { background: var(--bad); }
 
 /* ---------- feed */
@@ -89,36 +91,51 @@ select.field { padding-right: 26px; appearance: none; background-image: linear-g
 .day { margin-bottom: 26px; }
 .day h2 { position: sticky; top: 56px; z-index: 4; margin: 0 0 10px; padding: 8px 0; font-size: 13px; font-weight: 600; color: var(--text-2); background: linear-gradient(var(--bg) 70%, transparent); }
 .day h2 span { color: var(--text-3); font-weight: 400; margin-left: 6px; }
-.grid { columns: 4 250px; column-gap: 12px; }
-.tile { break-inside: avoid; margin: 0 0 12px; position: relative; border-radius: var(--r); background: var(--surface); overflow: hidden; display: block;
-        border: 1px solid var(--line); transition: border-color .2s, transform .25s var(--ease); }
-.tile.done.media-tile { border-color: transparent; background: #08090a; cursor: zoom-in; }
-.tile.done.media-tile:hover { border-color: var(--line-2); }
-.tmedia { position: relative; width: 100%; aspect-ratio: var(--ar, auto); background: #08090a; }
+.grid { display: flex; flex-wrap: wrap; align-items: flex-start; row-gap: 22px; --unit: 190px; }
+.grid::after { content: ""; flex-grow: 1000; }   /* the last strip keeps its height instead of stretching */
+.tile { flex: var(--g, 1.4) 1 calc(var(--g, 1.4) * var(--unit) + 10px); min-width: 0; position: relative; border-radius: var(--r); background: var(--surface); display: block;
+        border: 1px solid var(--line); margin: 0 5px; transition: border-color .2s, transform .25s var(--ease); }
+.tile.active, .tile.failed, .tile.cancelled, .tile.plan { overflow: hidden; }
+.tile.done.media-tile { border: 0; margin: 0; padding: 7px 5px 0; border-radius: 0; background: #0b0908; cursor: zoom-in; }   /* adjacent frames share one strip */
+.tile.done.media-tile:hover .tmedia { box-shadow: 0 0 0 1px var(--line-2), 0 14px 30px -14px rgba(0, 0, 0, .8); }
+.tmedia { position: relative; width: 100%; aspect-ratio: var(--ar, auto); background: #171310; border-radius: 3px; overflow: hidden; transition: box-shadow .2s; }
+/* film rebate under each frame: number, NEW until seen, kind */
+.rebate { display: flex; align-items: center; gap: 8px; padding: 6px 2px 7px; font: 600 11px/1 var(--mono); letter-spacing: .06em; color: var(--accent); }
+.rebate .rk { margin-left: auto; color: var(--text-3); font-weight: 500; }
+.rebate .new { color: var(--bg); background: var(--accent); padding: 2px 4px; border-radius: 2px; }
+/* the pick: a grease-pencil loop drawn around the frame */
+.grease { position: absolute; left: -4px; right: -4px; top: -2px; width: calc(100% + 8px); height: calc(100% - 18px); pointer-events: none; overflow: visible; }
+.grease path { fill: none; stroke: var(--grease); stroke-width: 3.2px; stroke-linecap: round; vector-effect: non-scaling-stroke; opacity: .92; }
+.grease.draw path { stroke-dasharray: 1; stroke-dashoffset: 1; animation: drawloop .7s cubic-bezier(.3, .7, .2, 1) forwards; }
+@keyframes drawloop { to { stroke-dashoffset: 0; } }
 .tmedia img, .tmedia video { width: 100%; height: 100%; display: block; object-fit: cover; }
 .tover { position: absolute; inset: auto 0 0 0; padding: 34px 10px 9px; display: flex; align-items: flex-end; gap: 8px;
-         background: linear-gradient(transparent, rgba(0, 0, 0, .82)); opacity: 0; transition: opacity .2s var(--ease); }
+         background: linear-gradient(transparent, rgba(12, 9, 7, .86)); opacity: 0; transition: opacity .2s var(--ease); }
 .tile:hover .tover, .tile:focus-within .tover { opacity: 1; }
-.tover p { margin: 0; flex: 1; font-size: 12.5px; line-height: 1.35; color: #f2efea; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.tover p { margin: 0; flex: 1; font-size: 12.5px; line-height: 1.35; color: var(--text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .tacts { display: flex; gap: 4px; }
-.tacts button { width: 30px; height: 30px; border-radius: 8px; border: 0; background: rgba(20, 22, 25, .72); color: #f2efea; display: inline-flex; align-items: center; justify-content: center;
+.tacts button { width: 30px; height: 30px; border-radius: 8px; border: 0; background: rgba(24, 20, 17, .74); color: var(--text); display: inline-flex; align-items: center; justify-content: center;
                 backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
-.tacts button:hover { background: rgba(40, 44, 50, .9); }
+.tacts button:hover { background: rgba(52, 44, 38, .92); }
 .tag { position: absolute; top: 8px; left: 8px; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px; border-radius: 6px;
-       background: rgba(10, 11, 12, .66); color: #f2efea; font-size: 11.5px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+       background: rgba(14, 11, 9, .66); color: var(--text); font-size: 11.5px; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 .tag + .tag { left: auto; right: 8px; }
-.like { position: absolute; top: 7px; right: 7px; width: 30px; height: 30px; border-radius: 8px; border: 0; background: rgba(10, 11, 12, .55); color: #fff;
+.like { position: absolute; top: 7px; right: 7px; width: 30px; height: 30px; border-radius: 8px; border: 0; background: rgba(14, 11, 9, .55); color: var(--text);
         display: inline-flex; align-items: center; justify-content: center; opacity: 0; transition: opacity .2s; }
 .tile:hover .like, .like.on { opacity: 1; }
-.like.on { color: #ff6b81; }
+.like.on { color: var(--grease); background: rgba(19, 16, 14, .8); }
 .tile .editing { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px;
-                 background: rgba(8, 9, 10, .62); backdrop-filter: blur(2px); font-size: 12.5px; text-align: center; }
+                 background: rgba(12, 9, 7, .62); backdrop-filter: blur(2px); font-size: 12.5px; text-align: center; }
 /* in-progress tile */
 .tile.active { border-color: var(--line); }
-.skel { position: relative; aspect-ratio: var(--ar, 16 / 10); display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; padding: 12px;
-        background: linear-gradient(110deg, var(--surface) 30%, #1d2024 50%, var(--surface) 70%) 0 0 / 250% 100%; }
-.tile.running .skel { animation: sheen 2.2s linear infinite; }
-@keyframes sheen { to { background-position: -250% 0; } }
+.skel { position: relative; aspect-ratio: var(--ar, 16 / 10); display: flex; flex-direction: column; justify-content: flex-end; gap: 8px; padding: 12px; background: var(--surface); }
+.tile.running { border-color: var(--accent-line); }
+.tile.running .skel { background: radial-gradient(120% 90% at 50% 0%, rgba(240, 164, 58, .22), transparent 65%), #1d1611; }
+.tile.running .skel::before { content: ""; position: absolute; inset: 0; background: radial-gradient(60% 50% at 50% 30%, rgba(240, 164, 58, .16), transparent 70%); animation: safelight 3.2s ease-in-out infinite alternate; }
+@keyframes safelight { from { opacity: .35; } to { opacity: 1; } }
+.skel > * { position: relative; }
+.tile.queued .skel { aspect-ratio: auto; padding: 10px 12px; gap: 6px; }
+.tile.queued .skel .p { -webkit-line-clamp: 1; }
 .skel .stage { font-size: 12.5px; color: var(--text); display: flex; align-items: center; gap: 8px; }
 .skel .stage .pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 .tile.queued .skel .stage .pulse { background: var(--text-3); }
@@ -128,18 +145,29 @@ select.field { padding-right: 26px; appearance: none; background-image: linear-g
 .bar { height: 3px; background: rgba(255, 255, 255, .08); border-radius: 3px; overflow: hidden; }
 .bar > div { height: 100%; background: var(--accent); border-radius: 3px; transition: width .6s var(--ease); }
 /* failed / cancelled tile */
-.tile.failed, .tile.cancelled { padding: 12px; }
-.tile.failed { border-color: rgba(236, 111, 100, .3); background: linear-gradient(var(--bad-soft), var(--bad-soft)), var(--surface); }
+.slips { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; max-width: 720px; }
+.slips:empty { display: none; }
+.slipline { align-self: flex-start; display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px; border-radius: 14px; border: 1px dashed var(--line-2);
+            background: transparent; color: var(--text-3); font-size: 12.5px; }
+.slipline span { color: var(--text-2); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-2); }
+.slipline:hover { color: var(--text-2); border-color: var(--cream-line); }
+.tile.slip { display: flex; align-items: center; gap: 7px; padding: 4px 4px 4px 10px; font-size: 12.5px; border-style: dashed; background: transparent; margin: 0; }
+.tile.slip .st { font-weight: 600; white-space: nowrap; }
+.tile.slip .fp { flex: 1; min-width: 0; margin: 0; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+.tile.slip .btn { width: 28px; height: 28px; }
+.tile.failed.slip { color: var(--bad); border-color: rgba(239, 106, 92, .4); }
+.tile.cancelled.slip { color: var(--text-2); }
+
 .tile .fh { display: flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 600; }
 .tile.failed .fh { color: var(--bad); }
 .tile.cancelled .fh { color: var(--text-2); }
 .tile .fp { margin: 6px 0 0; font-size: 12px; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.tile .ferr { margin-top: 6px; font: 11.5px/1.4 ui-monospace, "SF Mono", Menlo, monospace; color: #e7b3ad; max-height: 3.2em; overflow: hidden; white-space: pre-wrap; }
+.tile .ferr { margin-top: 6px; font: 11.5px/1.4 var(--mono); color: #f0b4ab; max-height: 3.2em; overflow: hidden; white-space: pre-wrap; }
 .tile .facts { display: flex; gap: 6px; margin-top: 10px; }
 .tile .facts .btn { height: 28px; font-size: 12px; padding: 0 10px; }
 /* shot plan tile */
-.tile.plan { padding: 14px; border-color: var(--accent-line); }
-.plan .ph { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--accent); font-weight: 600; margin-bottom: 8px; }
+.tile.plan { padding: 14px; border-color: var(--line-2); }
+.plan .ph { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--cream); font-weight: 600; margin-bottom: 8px; }
 .plan input.ptitle { font-size: 15px; font-weight: 650; border-color: transparent; background: transparent; padding: 4px 6px; margin: 0 -6px 4px; width: calc(100% + 12px); }
 .plan input.ptitle:hover { border-color: var(--line); }
 .plan label { display: block; font-size: 11.5px; color: var(--text-2); margin: 9px 0 4px; }
@@ -156,32 +184,44 @@ select.field { padding-right: 26px; appearance: none; background-image: linear-g
 
 /* ---------- composer dock */
 .dock { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); width: min(940px, calc(100vw - 28px)); z-index: 12;
-        background: rgba(24, 26, 30, .94); backdrop-filter: saturate(1.3) blur(18px); -webkit-backdrop-filter: saturate(1.3) blur(18px);
+        background: rgba(30, 25, 21, .95); backdrop-filter: saturate(1.3) blur(18px); -webkit-backdrop-filter: saturate(1.3) blur(18px);
         border: 1px solid var(--line-2); border-radius: 16px; box-shadow: var(--shadow); transition: border-color .2s; }
-.dock:focus-within { border-color: #4a515a; }
-.dock.drop { border-color: var(--accent); box-shadow: var(--shadow), 0 0 0 4px var(--accent-soft); }
+.dock:focus-within { border-color: #5c4e43; }
+.dock.drop { border-color: var(--cream); box-shadow: var(--shadow), 0 0 0 4px var(--cream-soft); }
 .dtop { display: flex; align-items: center; gap: 10px; padding: 10px 12px 0; }
 .modes { display: flex; gap: 2px; padding: 3px; background: var(--bg); border: 1px solid var(--line); border-radius: 9px; }
 .modes button { border: 0; background: none; color: var(--text-2); height: 26px; padding: 0 10px; border-radius: 6px; font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px; }
 .modes button:hover { color: var(--text); }
 .modes button.active { background: var(--raised); color: var(--text); }
-.modes button.active .i { color: var(--accent); }
+.modes button.active .i { color: var(--cream); }
 .dtop .hint { font-size: 12px; color: var(--text-3); margin-left: auto; display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dbody { display: flex; gap: 10px; padding: 8px 12px 0; align-items: flex-start; }
 .slots { display: flex; gap: 6px; flex: none; padding-top: 4px; }
 .slot { position: relative; width: 54px; height: 54px; border-radius: 9px; border: 1px dashed var(--line-2); background: var(--bg); color: var(--text-3);
         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 10.5px; line-height: 1.1; padding: 0; text-align: center; }
-.slot:hover { border-color: var(--accent-line); color: var(--text-2); }
+.slot:hover { border-color: var(--cream-line); color: var(--text-2); }
 .slot.filled { border: 1px solid var(--line-2); overflow: visible; }
 .slot.filled img { width: 100%; height: 100%; object-fit: cover; border-radius: 8px; }
-.slot .lbl { position: absolute; left: 3px; right: 3px; bottom: 3px; background: rgba(10, 11, 12, .78); border-radius: 4px; color: #f2efea; font-size: 10px; padding: 1px 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.slot .lbl { position: absolute; left: 3px; right: 3px; bottom: 3px; background: rgba(14, 11, 9, .78); border-radius: 4px; color: var(--text); font-size: 10px; padding: 1px 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .slot .x { position: absolute; top: -6px; right: -6px; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line-2); background: var(--raised); color: var(--text);
            display: none; align-items: center; justify-content: center; padding: 0; }
 .slot.filled:hover .x, .slot .x:focus-visible { display: flex; }
 .ptext { flex: 1; min-width: 0; }
 .ptext textarea { width: 100%; resize: none; border: 0; background: transparent; padding: 6px 2px; font-size: 14.5px; line-height: 1.45; max-height: 30vh; min-height: 48px; display: block; }
 .ptext textarea::placeholder { color: var(--text-3); }
-.ptext > textarea:focus-visible { outline: none; }   /* the dock border carries focus */
+.ptext > textarea:focus-visible { outline: none; }
+.sparks { display: flex; gap: 6px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 2px 0;
+          mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); }
+.sparks::-webkit-scrollbar { display: none; }
+.spark { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px 0 7px; border-radius: 13px; border: 1px dashed var(--line-2);
+         background: transparent; color: var(--text-2); font-size: 12.5px; white-space: nowrap; transition: color .15s, border-color .15s, background .15s; }
+.spark:hover { color: var(--text); border-color: var(--cream-line); background: var(--cream-soft); }
+.spark .i { color: var(--text-3); }
+.spark:hover .i { color: var(--cream); }
+.spark.dice { border-style: solid; border-color: var(--cream-line); color: var(--cream); background: var(--cream-soft); }
+.spark.dice .i { color: var(--cream); }
+.spark.more { width: 26px; padding: 0; justify-content: center; border-style: solid; border-color: transparent; }
+.dock:not(:focus-within) .ptext textarea:not(:placeholder-shown) ~ .sparks { display: none; }   /* the dock border carries focus */
 .plan .sum { font-size: 12.5px; color: var(--text-2); margin: 2px 0 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .plan .sum b { color: var(--text); font-weight: 600; }
 .plan .cm { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); margin: 2px 0 8px; }
@@ -198,8 +238,8 @@ body.viewing .toasts { right: 398px; bottom: 24px; }
 .chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid transparent; background: transparent;
         color: var(--text-2); font-size: 12.5px; white-space: nowrap; transition: background .15s, color .15s, border-color .15s; }
 .chip:hover { background: var(--raised); color: var(--text); }
-.chip.set { color: var(--accent); }
-.chip.set:hover { color: var(--accent-2); }
+.chip.set { color: var(--text); background: var(--cream-soft); box-shadow: inset 0 0 0 1px var(--cream-line); }
+.chip.set:hover { background: var(--hover); }
 .chip.ic { width: 30px; padding: 0; justify-content: center; }
 .sep { width: 1px; height: 18px; background: var(--line); margin: 0 3px; }
 .stepper { display: inline-flex; align-items: center; height: 30px; border-radius: 8px; color: var(--text-2); font-size: 12.5px; }
@@ -218,12 +258,12 @@ body.viewing .toasts { right: 398px; bottom: 24px; }
 
 /* ---------- popovers */
 .pop { position: fixed; z-index: 60; min-width: 200px; max-width: min(560px, calc(100vw - 16px)); max-height: min(70vh, 560px); overflow: auto; padding: 6px;
-       background: #1f2226; border: 1px solid var(--line-2); border-radius: 12px; box-shadow: var(--shadow); animation: popin .16s var(--ease); }
+       background: #221d19; border: 1px solid var(--line-2); border-radius: 12px; box-shadow: var(--shadow); animation: popin .16s var(--ease); }
 @keyframes popin { from { opacity: 0; transform: translateY(4px) scale(.98); } }
 .pop h4 { margin: 8px 8px 5px; font-size: 11.5px; color: var(--text-3); font-weight: 600; }
 .pop .opt { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 32px; text-align: left; border: 0; background: none; padding: 6px 9px; border-radius: 7px; font-size: 13px; color: var(--text); }
 .pop .opt:hover, .pop .opt.hl { background: var(--hover); }
-.pop .opt.active { color: var(--accent); }
+.pop .opt.active { color: var(--cream); background: var(--cream-soft); }
 .pop .opt small { color: var(--text-3); margin-left: auto; font-size: 11.5px; padding-left: 12px; }
 .pop .opt img { width: 28px; height: 28px; border-radius: 6px; object-fit: cover; }
 .pop .note { font-size: 12px; color: var(--text-2); padding: 4px 9px 8px; max-width: 300px; }
@@ -236,13 +276,13 @@ body.viewing .toasts { right: 398px; bottom: 24px; }
 .cams { display: grid; grid-template-columns: repeat(4, 112px); gap: 6px; padding: 4px; }
 .cam { border: 1px solid var(--line); background: var(--bg); border-radius: 9px; padding: 6px; text-align: left; color: var(--text); font-size: 12px; }
 .cam:hover { border-color: var(--line-2); }
-.cam.active { border-color: var(--accent); color: var(--accent); }
-.cam .viz { position: relative; height: 54px; border-radius: 6px; overflow: hidden; background: #0b0c0d; margin-bottom: 6px; perspective: 120px; }
+.cam.active { border-color: var(--cream); color: var(--cream); }
+.cam .viz { position: relative; height: 54px; border-radius: 6px; overflow: hidden; background: #0e0b09; margin-bottom: 6px; perspective: 120px; }
 .cam .scene { position: absolute; inset: -30%; transform-origin: 50% 55%; }
-.cam .scene::before { content: ""; position: absolute; left: 0; right: 0; top: 64%; border-top: 1px solid #3a3f46; }
-.cam .scene i { position: absolute; width: 6px; height: 14px; border-radius: 3px; background: #4a5059; top: calc(64% - 14px); }
+.cam .scene::before { content: ""; position: absolute; left: 0; right: 0; top: 64%; border-top: 1px solid #4a3f37; }
+.cam .scene i { position: absolute; width: 6px; height: 14px; border-radius: 3px; background: #5a4c41; top: calc(64% - 14px); }
 .cam .scene i:nth-child(1) { left: 22%; } .cam .scene i:nth-child(2) { left: 74%; height: 20px; top: calc(64% - 20px); }
-.cam .scene b { position: absolute; left: calc(50% - 6px); top: calc(64% - 22px); width: 12px; height: 22px; border-radius: 6px 6px 2px 2px; background: var(--accent); }
+.cam .scene b { position: absolute; left: calc(50% - 6px); top: calc(64% - 22px); width: 12px; height: 22px; border-radius: 6px 6px 2px 2px; background: var(--cream); }
 .cam .frame { position: absolute; inset: 8px 14px; border: 1px solid rgba(244, 230, 212, .55); border-radius: 2px; }
 .cam:hover .scene, .cam.active .scene { animation: var(--anim) 2.4s var(--ease) infinite alternate; }
 @keyframes c-push { to { transform: scale(1.45); } }
@@ -260,23 +300,26 @@ body.viewing .toasts { right: 398px; bottom: 24px; }
 @keyframes c-bullet { from { transform: rotateY(-70deg); } to { transform: rotateY(70deg); } }
 .cam[data-k="dolly-zoom"] .scene b { animation: inherit; }
 /* style picker */
-.styles { display: grid; grid-template-columns: 180px 150px 150px; gap: 6px; }
+.styles { display: grid; grid-template-columns: 210px 200px 150px; gap: 6px; }
+.pop .opt .two { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.pop .opt .desc { font-size: 11.5px; color: var(--text-3); white-space: nowrap; }
+.pop .opt:hover .desc { color: var(--text-2); }
 .styles > div { min-width: 0; }
 
 /* ---------- viewer */
-.viewer { position: fixed; inset: 0; z-index: 40; display: grid; grid-template-columns: 1fr 380px; background: rgba(6, 7, 8, .97); animation: fade .2s var(--ease); }
+.viewer { position: fixed; inset: 0; z-index: 40; display: grid; grid-template-columns: 1fr 380px; background: rgba(12, 9, 7, .97); animation: fade .2s var(--ease); }
 @keyframes fade { from { opacity: 0; } }
 .stage { position: relative; min-width: 0; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 56px 64px 40px; }
 .stage .wrap { position: relative; display: inline-block; max-width: 100%; max-height: 100%; line-height: 0; }
 .stage .wrap img, .stage .wrap video { max-width: calc(100vw - 380px - 128px); max-height: calc(100vh - 96px); display: block; border-radius: 6px; box-shadow: 0 30px 80px rgba(0, 0, 0, .5); }
 .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 6px; cursor: crosshair; touch-action: none; }
 .stage .brushcur { position: absolute; pointer-events: none; border: 1.5px solid #fff; border-radius: 50%; mix-blend-mode: difference; transform: translate(-50%, -50%); }
-.stage .nav { position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: rgba(28, 31, 35, .8);
+.stage .nav { position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); background: rgba(36, 31, 27, .85);
               color: var(--text); display: flex; align-items: center; justify-content: center; }
 .stage .nav:hover { background: var(--hover); }
 .stage .nav.prev { left: 14px; } .stage .nav.next { right: 14px; }
 .stage .vtop { position: absolute; top: 12px; left: 16px; right: 16px; display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-2); }
-.stage .editing { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: rgba(6, 7, 8, .6); border-radius: 6px; line-height: 1.4; }
+.stage .editing { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: rgba(12, 9, 7, .6); border-radius: 6px; line-height: 1.4; }
 .stage .editing .bar { width: 60%; }
 .panel { border-left: 1px solid var(--line); background: var(--surface); overflow-y: auto; display: flex; flex-direction: column; }
 .panel .phead { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--surface); z-index: 2; }
@@ -299,8 +342,27 @@ body.viewing .toasts { right: 398px; bottom: 24px; }
 .vers span { flex: 1; font-size: 12.5px; color: var(--text-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .editbox textarea { min-height: 64px; resize: vertical; }
 .editbox .row { display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
-.editbox .row input[type=range] { width: 90px; accent-color: var(--accent); }
+.editbox .row input[type=range] { width: 90px; accent-color: var(--grease); }
 .editbox .tip { font-size: 12px; color: var(--text-2); margin-top: 8px; }
+.nexts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.next { display: flex; align-items: flex-start; gap: 9px; text-align: left; padding: 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--raised); color: var(--text);
+        transition: border-color .15s, background .15s, transform .12s; }
+.next:hover { border-color: var(--cream-line); background: var(--hover); }
+.next:active { transform: translateY(1px); }
+.next .i { color: var(--cream); margin-top: 1px; }
+.next b { display: block; font-size: 13px; font-weight: 600; }
+.next small { display: block; font-size: 11.5px; color: var(--text-2); margin-top: 2px; line-height: 1.3; }
+.next.on { border-color: var(--cream-line); background: var(--cream-soft); }
+.next.on.mark { border-color: var(--grease); background: var(--grease-soft); }
+.next.on.mark .i { color: var(--grease); }
+.tools { display: flex; gap: 6px; flex-wrap: wrap; }
+details.psec summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--text-2); list-style: none; display: flex; align-items: center; gap: 6px; }
+details.psec summary::-webkit-details-marker { display: none; }
+details.psec summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform .15s; }
+details.psec[open] summary::before { transform: rotate(45deg); }
+.phead .fno { font: 600 12px var(--mono); color: var(--accent); letter-spacing: .06em; }
+.phead .pickbtn { margin-left: auto; }
+.pickbtn.on { color: var(--grease); }
 .acts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .acts .btn { justify-content: flex-start; }
 .acts .btn.wide { grid-column: 1 / -1; }
@@ -339,14 +401,14 @@ body.viewing .toasts { right: 398px; bottom: 24px; }
 .cats button.active { background: var(--raised); color: var(--text); }
 .lib { padding: 14px; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; align-content: start; }
 .ltile { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--bg); position: relative; text-align: left; padding: 0; color: var(--text); }
-.ltile:hover { border-color: var(--accent-line); }
+.ltile:hover { border-color: var(--cream-line); }
 .ltile img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
 .ltile div { padding: 7px 9px; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ltile div small { color: var(--text-3); display: block; font-size: 11.5px; }
 .ltile.new { border-style: dashed; display: flex; align-items: center; justify-content: center; flex-direction: column; aspect-ratio: 1 / 1.2; color: var(--text-2); gap: 8px; font-size: 13px; }
 .ltile.new .circ { width: 42px; height: 42px; border-radius: 50%; background: var(--raised); display: flex; align-items: center; justify-content: center; color: var(--text); }
 .ltile.tpl { display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; padding: 14px; min-height: 132px; border-style: solid;
-             background: radial-gradient(120% 90% at 100% 0%, rgba(232, 162, 58, .10), transparent 60%), var(--bg); }
+             background: radial-gradient(120% 90% at 100% 0%, rgba(244, 230, 212, .07), transparent 60%), var(--bg); }
 .ltile.tpl b { font-size: 13.5px; font-weight: 650; }
 .ltile.tpl span { font-size: 12px; color: var(--text-2); }
 .newform { padding: 20px; display: flex; flex-direction: column; gap: 10px; max-width: 440px; }
@@ -357,9 +419,9 @@ body.viewing .toasts { right: 398px; bottom: 24px; }
 
 /* ---------- toasts, dialogs, drop overlay */
 .toasts { position: fixed; right: 18px; bottom: calc(var(--dock-h) + 30px); z-index: 70; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; pointer-events: none; }
-.toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; max-width: 420px; padding: 10px 12px; border-radius: 10px; background: #24282d; border: 1px solid var(--line-2);
+.toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; max-width: 420px; padding: 10px 12px; border-radius: 10px; background: #2a2420; border: 1px solid var(--line-2);
          box-shadow: var(--shadow); font-size: 13px; animation: popin .2s var(--ease); }
-.toast.bad { border-color: rgba(236, 111, 100, .5); }
+.toast.bad { border-color: rgba(239, 106, 92, .5); }
 .toast.bad .i { color: var(--bad); }
 .toast.ok .i { color: var(--ok); }
 .toast .btn { height: 26px; font-size: 12px; padding: 0 9px; }
@@ -386,15 +448,15 @@ body.viewing .toasts { right: 398px; bottom: 24px; }
   .views button { padding: 0 8px; }
   .feed { padding: 12px 10px calc(var(--dock-h) + 30px); }
   .day h2 { top: 52px; }
-  .grid { columns: 2 150px; column-gap: 8px; }
-  .tile { margin-bottom: 8px; }
-  .tover { opacity: 1; padding-top: 26px; }
   .tover p { display: none; }
-  .like { opacity: 1; }
+  .grid { --unit: 95px; row-gap: 14px; }
+  .dbar { flex-wrap: wrap; row-gap: 6px; }
+  .dbar .chips { flex: 1 0 100%; order: 0; }
+  .dbar .end { flex: 1 0 100%; justify-content: flex-end; }
+  .tile { margin: 0 3px; }
   .dock { bottom: 8px; width: calc(100vw - 16px); border-radius: 14px; }
   .dtop .hint { display: none; }
   .dfields { grid-template-columns: 1fr; }
-  .chip .lbl { display: none; }
   .viewer { grid-template-columns: 1fr; grid-template-rows: 52vh 1fr; }
   .stage { padding: 44px 10px 10px; }
   .stage .wrap img, .stage .wrap video { max-width: calc(100vw - 20px); max-height: calc(52vh - 60px); }
@@ -464,7 +526,7 @@ body.viewing .toasts { right: 398px; bottom: 24px; }
 </svg>
 
 <header class="top">
-  <div class="brand"><img src="/static/icon.png" alt=""><span>Local Studio</span></div>
+  <div class="brand"><img src="/static/icon.png" alt=""><span>Backlot</span></div>
   <nav class="views" id="views" aria-label="Show">
     <button data-f="all" class="active"><span>All</span></button>
     <button data-f="image"><svg class="i sm"><use href="#i-image"/></svg><span class="lbl">Images</span></button>
@@ -474,10 +536,10 @@ body.viewing .toasts { right: 398px; bottom: 24px; }
   <label class="search"><svg class="i"><use href="#i-search"/></svg><span class="sr">Search prompts</span>
     <input class="field" id="q" type="search" placeholder="Search prompts and collections" autocomplete="off"></label>
   <div class="spacer"></div>
-  <span class="engine" title="ComfyUI runs FLUX images. LTX video and the planner run without it."><span class="dot" id="comfyDot"></span><span id="comfyText">Checking</span></span>
+  <span class="engine" id="engine" title="Everything runs on this Mac"><span class="dot" id="comfyDot"></span><span id="comfyText">Checking</span></span>
   <button class="btn qbtn" id="qbtn" onclick="openQueue()" title="Queue"><svg class="i"><use href="#i-list"/></svg><span class="lbl" id="qlabel">Queue</span><span class="badge hidden" id="qcount"></span><span class="qfill" id="qfill" style="width:0"></span></button>
-  <button class="btn" onclick="openLib('elements')" title="Elements, uploads and templates"><svg class="i"><use href="#i-grid"/></svg><span class="lbl">Assets</span></button>
-  <button class="btn icon ghost" onclick="quitStudio()" title="Quit Local Studio"><svg class="i"><use href="#i-power"/></svg></button>
+  <button class="btn" onclick="openLib('elements')" title="Your Library: Elements, uploads, Generations and templates"><svg class="i"><use href="#i-grid"/></svg><span class="lbl">Library</span></button>
+  <button class="btn icon ghost" onclick="quitStudio()" title="Quit Backlot"><svg class="i"><use href="#i-power"/></svg></button>
 </header>
 
 <main class="feed">
@@ -495,21 +557,22 @@ body.viewing .toasts { right: 398px; bottom: 24px; }
 <section class="dock" id="dock" aria-label="Create">
   <div class="dtop">
     <div class="modes" id="modes" role="tablist">
-      <button data-m="image" class="active"><svg class="i sm"><use href="#i-image"/></svg>Image</button>
-      <button data-m="video"><svg class="i sm"><use href="#i-video"/></svg>Video</button>
-      <button data-m="director"><svg class="i sm"><use href="#i-clap"/></svg>Director</button>
+      <button data-m="image" class="active" title="A still picture"><svg class="i sm"><use href="#i-image"/></svg>Image</button>
+      <button data-m="video" title="A short clip with sound"><svg class="i sm"><use href="#i-video"/></svg>Video</button>
+      <button data-m="director" title="A planned shot: Backlot proposes, you approve, then it renders"><svg class="i sm"><use href="#i-clap"/></svg>Director</button>
     </div>
     <span class="hint" id="dhint"></span>
   </div>
   <div class="dbody">
     <div class="slots" id="slots"></div>
     <div class="ptext">
-      <textarea id="prompt" class="mentionable" rows="2" placeholder="Describe an image. Type @ to bring in a saved character, location or prop."></textarea>
+      <textarea id="prompt" class="mentionable" rows="2" aria-label="Your idea" placeholder="What do you want to see?"></textarea>
       <div class="dfields hidden" id="dfields">
         <label>Who is in the scene<textarea id="dWho" class="field mentionable" placeholder="@Mika, a courier with a red scarf"></textarea></label>
         <label>Where<textarea id="dWhere" class="field mentionable" placeholder="A rain-soaked rooftop in neon Tokyo at night"></textarea></label>
         <label>What happens<textarea id="dWhat" class="field mentionable" placeholder="She leaps the gap as a train roars below"></textarea></label>
       </div>
+      <div class="sparks" id="sparks" aria-label="Idea sparks"></div>
     </div>
   </div>
   <div class="dbar" id="dbar"></div>
@@ -592,6 +655,15 @@ const LABEL = {
            'comic': 'Comic book', 'pixel-art': 'Pixel art' },
   tempo: { slow: 'Slow and calm', moderate: 'Moderate', fast: 'Fast-paced', slowmo: 'Slow motion', 'speed-ramp': 'Speed ramp', timelapse: 'Timelapse' },
 };
+const STYLE_DESC = { 'cinematic': 'real film look, natural light', 'modern-anime': 'clean lines, bright TV anime', 'retro-cel': '90s anime, painted backdrops',
+  'shoujo': 'soft sparkle, delicate faces', 'shounen': 'bold action, speed lines', 'dark-sakuga': 'high contrast, intense', 'dark-fantasy': 'gothic and moody',
+  '3d-animation': 'feature film 3D', 'watercolor': 'soft washes on paper', 'oil-painting': 'thick brushstrokes', 'comic': 'ink outlines, halftone', 'pixel-art': 'retro game pixels' };
+const GENRE_DESC = { action: 'big movement, high stakes', romance: 'tender, close and warm', family: 'gentle and heartfelt', thriller: 'tense, something is wrong',
+  horror: 'dread in the shadows', fantasy: 'magic and wonder', 'sci-fi': 'future tech, vast scale', comedy: 'light and playful', sports: 'speed and effort',
+  supernatural: 'eerie, otherworldly', drama: 'emotional, quiet weight' };
+const TEMPO_DESC = { slow: 'calm, steady moves', moderate: 'natural pace', fast: 'energetic, quick cuts of motion', slowmo: 'everything stretched out',
+  'speed-ramp': 'real time, then slows at the key moment', timelapse: 'time races by' };
+const DESC = { style: STYLE_DESC, genre: GENRE_DESC };
 const COLOR_SW = { vibrant: 'linear-gradient(135deg,#ff3d6e,#ffc400,#00c2ff)', pastel: 'linear-gradient(135deg,#f9c6d3,#c9e4f6,#d8f2c9)', muted: 'linear-gradient(135deg,#8d8a7f,#6f7a76)',
   monochrome: 'linear-gradient(135deg,#eee,#222)', duotone: 'linear-gradient(135deg,#2b2d84 50%,#ff7a59 50%)', warm: 'linear-gradient(135deg,#f6b04b,#c8502b)',
   cool: 'linear-gradient(135deg,#2bb3c0,#1d3f8f)', neon: 'linear-gradient(135deg,#0b0b1a 30%,#ff2bd6,#29f3ff)' };
@@ -668,14 +740,63 @@ function setMode(m) {
   document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('active', b.dataset.m === m));
   $('prompt').classList.toggle('hidden', director());
   $('dfields').classList.toggle('hidden', !director());
-  $('prompt').placeholder = m === 'image' ? 'Describe an image. Type @ to bring in a saved character, location or prop.'
-                                          : 'Describe the shot: the action, the camera, the sound. Type @ for saved elements.';
+  $('prompt').placeholder = m === 'image' ? 'What do you want to see? Describe it in your own words, or tap an idea below.'
+                                          : 'What happens in the clip? Say what moves, and what we hear.';
   drawComposer();
   (director() ? $('dWho') : $('prompt')).focus({ preventScroll: true });
 }
 document.querySelectorAll('#modes button').forEach(b => b.onclick = () => setMode(b.dataset.m));
 
-function drawComposer() { drawSlots(); drawBar(); drawHint(); autoGrow(); refreshDirectorEstimate(); }
+function drawComposer() { drawSlots(); drawSparks(); drawBar(); drawHint(); autoGrow(); refreshDirectorEstimate(); }
+
+// ---------- idea sparks: tap a phrase to add it; Surprise me fills a whole idea
+const SPARKS = {
+  image: ['at golden hour', 'on a rainy neon night', 'in soft morning mist', 'as a close-up portrait', 'as a wide, epic view', 'seen from above',
+          'shot on 35 mm film', 'as a dreamy watercolor', 'made of paper cutouts', 'as a tiny diorama', 'in a snow globe', 'underwater',
+          'with floating lanterns', 'in a bustling night market', 'cozy and warm', 'eerie and quiet', 'with dramatic shadows', 'in pastel colors'],
+  video: ['the camera slowly pushes in', 'wind moves through the scene', 'rain starts to fall', 'they turn and smile at the camera', 'a light flickers on',
+          'snow drifts down', 'soft footsteps and birdsong', 'a door creaks open', 'leaves swirl past', 'they laugh, then look up', 'distant thunder rolls',
+          'everything slows to slow motion'],
+};
+const SURPRISE = {
+  image: ['A red fox asleep on a stack of old books in a lamplit library', 'A tiny greenhouse on a windowsill at sunrise, dew on the glass',
+          'A lighthouse keeper feeding cats during a storm', 'A paper boat sailing down a flooded city street at night, neon reflections',
+          'An astronaut picnicking on the moon with a checkered blanket', 'A bakery run by owls, warm bread on wooden shelves',
+          'A whale drifting through clouds above a quiet village', 'A girl reading under a giant mushroom in a glowing forest',
+          'A vintage train crossing a bridge of autumn trees', 'A robot gardener watering sunflowers on a rooftop'],
+  video: ['A paper lantern drifts up into a starry sky as music swells', 'Waves roll onto black sand at dusk, seabirds cry overhead',
+          'A cat leaps from a bookshelf and lands softly on a sunlit rug', 'Steam rises from a ramen bowl as chopsticks lift the noodles',
+          'Cherry blossom petals swirl around a girl on a quiet bridge', 'Rain streaks down a cafe window while a candle flickers inside'],
+  director: [['@Foxy, a small orange fox in a red scarf', 'a snowy pine forest at dusk hung with unlit paper lanterns', 'Foxy blows on one lantern and every lantern lights up gold'],
+             ['a young courier with a red scarf', 'a rain-soaked rooftop in neon Tokyo at night', 'she leaps the gap to the next roof as a train roars below'],
+             ['an old fisherman and his dog', 'a tiny wooden boat on a misty lake at dawn', 'a huge glowing fish rises beside the boat and the dog barks'],
+             ['two kids in yellow raincoats', 'a flooded street lined with lantern-lit shops', 'they launch a paper boat and it sails off into the night']],
+};
+let sparkSeed = Math.floor(Math.random() * 100);
+function drawSparks() {
+  const el = $('sparks');
+  if (director()) { el.innerHTML = `<button class="spark dice" onclick="surprise()">${ic('dice', 'sm')}Surprise me</button>`; return; }
+  const pool = SPARKS[kind()], pick = [];
+  for (let i = 0; i < 6; i++) pick.push(pool[(sparkSeed + i * 7) % pool.length]);
+  el.innerHTML = `<button class="spark dice" onclick="surprise()" title="Fill in a whole idea">${ic('dice', 'sm')}Surprise me</button>` +
+    `<button class="spark more" onclick="sparkSeed+=6;drawSparks()" title="Other ideas" aria-label="Other ideas">${ic('retry', 'sm')}</button>` +
+    [...new Set(pick)].map(t => `<button class="spark" onclick="addSpark(this.dataset.t)" data-t="${esc(t)}">${ic('plus', 'sm')}${esc(t)}</button>`).join('');
+}
+function addSpark(t) {
+  const ta = $('prompt'), v = ta.value.trim();
+  ta.value = v ? v.replace(/[.\s]*$/, '') + ', ' + t : cap(t);
+  autoGrow(); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+function surprise() {
+  if (director()) {
+    const [w, h, x] = SURPRISE.director[Math.floor(Math.random() * SURPRISE.director.length)];
+    $('dWho').value = elements.some(e => w.startsWith('@' + e.name)) || !w.startsWith('@') ? w : w.replace(/^@/, '');
+    $('dWhere').value = h; $('dWhat').value = x; return;
+  }
+  const pool = SURPRISE[kind()];
+  let t; do { t = pool[Math.floor(Math.random() * pool.length)]; } while (pool.length > 1 && t === $('prompt').value);
+  $('prompt').value = t; autoGrow(); $('prompt').focus();
+}
 
 function drawSlots() {
   let h = '';
@@ -699,38 +820,39 @@ function drawBar() {
   const p = S.preset, s = S[kind()];
   const look = [p.style, p.genre, p.color].filter(v => v !== 'auto');
   let h = `<button class="chip ic" title="Saved elements (type @)" onclick="openLib('elements')">${ic('at')}</button><span class="sep"></span>`;
-  h += `<button class="chip" onclick="aspectPop(this)" title="Aspect ratio">${arIcon(s.aspect)}<span class="lbl">${s.aspect === 'ref' ? 'Match ref' : s.aspect}</span></button>`;
-  if (mode === 'image') h += chip('qualityPop(this)', 'gauge', S.image.quality === 'max' ? 'Base model' : 'Standard', S.image.quality === 'max', 'Model');
+  h += `<button class="chip" onclick="aspectPop(this)" title="Shape: ${s.aspect}">${arIcon(s.aspect)}<span class="lbl">${shapeName(s.aspect)}</span></button>`;
+  if (mode === 'image') h += chip('qualityPop(this)', 'gauge', S.image.quality === 'max' ? 'Best detail' : 'Quick', S.image.quality === 'max', 'Quality');
   else {
-    h += chip('qualityPop(this)', 'gauge', `${s.res} · ${s.quality === 'final' ? 'Final' : 'Draft'}`, s.quality === 'final' || s.res !== '720p', 'Resolution and quality');
+    h += chip('qualityPop(this)', 'gauge', `${SIZE_NAME[s.res]} · ${s.quality === 'final' ? 'Final' : 'Preview'}`, s.quality === 'final' || s.res !== '720p', 'Size and quality');
     h += chip('durationPop(this)', 'clock', s.seconds === 'auto' ? 'Auto length' : s.seconds + ' s', false, 'Length');
   }
   if (mode !== 'image') h += chip('cameraPop(this)', 'camera', p.camera === 'auto' ? 'Camera' : camLabel(p.camera), p.camera !== 'auto', 'Camera move');
-  h += chip('stylePop(this)', 'palette', look.length ? look.map((v, i) => lab(['style', 'genre', 'color'][[p.style, p.genre, p.color].indexOf(v)], v)).join(' · ') : 'Style', look.length > 0, 'Style, genre and color');
+  h += chip('stylePop(this)', 'palette', look.length ? look.map((v, i) => lab(['style', 'genre', 'color'][[p.style, p.genre, p.color].indexOf(v)], v)).join(' · ') : 'Look', look.length > 0, 'Look, mood and colors');
   if (mode !== 'image') {
     h += chip('tempoPop(this)', 'speed', p.tempo === 'auto' ? 'Pacing' : lab('tempo', p.tempo), p.tempo !== 'auto', 'Pacing and speed effects');
     h += chip('languagePop(this)', 'globe', p.language === 'auto' ? 'Dialogue' : p.language, p.language !== 'auto', 'Spoken language');
   }
   if (mode === 'image') h += chip('openTemplates()', 'book', 'Templates', false, 'Starting points');
   if (!director()) h += `<span class="stepper" title="How many to make"><button onclick="setCount(-1)" aria-label="Fewer">${ic('minus', 'sm')}</button><span class="num">${s.count}×</span><button onclick="setCount(1)" aria-label="More">${ic('plus', 'sm')}</button></span>`;
-  h += `<button class="chip ic ${S.seed >= 0 || (kind() === 'video' && S.video.fps !== 24) ? 'set' : ''}" onclick="advPop(this)" title="Seed${kind() === 'video' ? ' and frame rate' : ''}">${ic('sliders')}</button>`;
+  h += `<button class="chip ${S.seed >= 0 || (kind() === 'video' && S.video.fps !== 24) ? 'set' : ''}" onclick="advPop(this)" title="Fine-tuning: seed${kind() === 'video' ? ' and frame rate' : ''}">${ic('sliders')}<span class="lbl">More</span></button>`;
   h = `<div class="chips">${h}</div><div class="end">`;
-  if (!director()) h += `<button class="chip ${enhanceJob ? 'set' : ''} enh ${enhanceJob ? 'busy' : ''}" id="enh" onclick="enhance()" title="Rewrite the prompt with more detail (local Qwen)">${ic('spark')}<span class="lbl">${enhanceJob ? 'Enhancing' : 'Enhance'}</span></button>`;
+  if (!director()) h += `<button class="chip ${enhanceJob ? 'set' : ''} enh ${enhanceJob ? 'busy' : ''}" id="enh" onclick="enhance()" title="Backlot rewrites your idea with richer detail. You can undo it.">${ic('spark')}<span class="lbl">${enhanceJob ? 'Improving' : 'Improve'}</span></button>`;
   h += `<button class="go" id="go" onclick="submitJob()">${goLabel()}</button></div>`;
   $('dbar').innerHTML = h;
 }
 function goLabel() {
-  if (director()) return `Plan shot${dirEst ? ` <small>render ${approx(dirEst)}</small>` : ''}`;
+  if (director()) return `Plan the shot${dirEst ? ` <small>then ${approx(dirEst)}</small>` : ''}`;
   const n = S[kind()].count, p = currentParams();
   const t = estimateFor(kind(), p) * n;
-  return `Generate${n > 1 ? ' ' + n : ''} <small>${approx(t)}</small>`;
+  return `Create${n > 1 ? ' ' + n : ''} <small>${approx(t)}</small>`;
 }
 function drawHint() {
   const run = jobsCache.find(j => j.status === 'running'), waiting = jobsCache.filter(j => j.status === 'queued').length;
   let t = '';
-  if (run) t = `${waiting ? waiting + ' waiting · ' : ''}current job done in ${approx(remaining(run))}`;
-  else t = mode === 'director' ? 'Plans one shot for review, then renders start frame, final frame and video' : `${ic('clock', 'sm')} Runs on this Mac, one job at a time`;
-  $('dhint').innerHTML = run ? `${ic('clock', 'sm')} ${esc(t)}` : t;
+  if (run) t = `Developing now, ready in ${approx(remaining(run))}${waiting ? ` · ${waiting} waiting` : ''}. Keep creating, new ideas wait in line.`;
+  else t = mode === 'director' ? 'Say who, where and what happens. Backlot plans the shot and you approve it before it renders.'
+         : mode === 'video' ? 'Add a start frame to animate a picture, or just describe the clip.' : 'Everything is made on this Mac. Nothing is uploaded.';
+  $('dhint').innerHTML = (run ? ic('clock', 'sm') + ' ' : '') + esc(t);
 }
 function currentParams() {
   const s = S[kind()], p = S.preset;
@@ -744,26 +866,29 @@ function autoGrow() {
 $('prompt').addEventListener('input', autoGrow);
 addEventListener('resize', autoGrow);
 
+const SHAPES = { '16:9': 'Wide', '9:16': 'Tall', '1:1': 'Square', '4:3': 'Classic', '3:4': 'Portrait', '21:9': 'Cinema', ref: 'Same as photo' };
+const shapeName = a => SHAPES[a] || a;
+const SIZE_NAME = { '480p': 'Small', '720p': 'Medium', '1080p': 'Large' };
 function aspectPop(el) {
   const cur = S[kind()].aspect;
-  let html = '<h4>Aspect ratio</h4><div class="grid2">' + OPT.aspects.map(a =>
-    `<button class="opt ${a === cur ? 'active' : ''}" onclick="S[kind()].aspect='${a}';drawBar();closePop()">${arIcon(a)} ${a}</button>`).join('') + '</div>';
-  if (mode === 'image') html += optList([{ label: 'Match first reference', on: "S.image.aspect='ref';drawBar();closePop()", active: cur === 'ref' }]);
+  let html = '<h4>Shape</h4><div class="grid2">' + OPT.aspects.map(a =>
+    `<button class="opt ${a === cur ? 'active' : ''}" onclick="S[kind()].aspect='${a}';drawBar();closePop()">${arIcon(a)} ${shapeName(a)}<small>${a}</small></button>`).join('') + '</div>';
+  if (mode === 'image') html += optList([{ label: 'Same shape as my first photo', on: "S.image.aspect='ref';drawBar();closePop()", active: cur === 'ref' }]);
   openPop(el, html);
 }
 function qualityPop(el) {
   if (mode === 'image') {
-    openPop(el, '<h4>Model</h4>' + optList([
-      { label: 'Standard', sub: `FLUX 3 Klein distilled, ${approx(estimateFor('image', { quality: 'fast' }))}`, on: "S.image.quality='fast';drawBar();closePop()", active: S.image.quality === 'fast' },
-      { label: 'Base model', sub: `50 steps, ${approx(estimateFor('image', { quality: 'max' }))}`, on: "S.image.quality='max';drawBar();closePop()", active: S.image.quality === 'max' }]));
+    openPop(el, '<h4>Quality</h4>' + optList([
+      { label: 'Quick', sub: `great for trying ideas, ${approx(estimateFor('image', { quality: 'fast' }))}`, on: "S.image.quality='fast';drawBar();closePop()", active: S.image.quality === 'fast' },
+      { label: 'Best detail', sub: `slower, finer detail, ${approx(estimateFor('image', { quality: 'max' }))}`, on: "S.image.quality='max';drawBar();closePop()", active: S.image.quality === 'max' }]));
     return;
   }
   const v = S.video, e = (res, q) => approx(estimateFor('video', { ...v, res, quality: q }));
-  openPop(el, '<h4>Resolution</h4>' + optList(['480p', '720p', '1080p'].map(r =>
-      ({ label: r, sub: e(r, v.quality), on: `S.video.res='${r}';drawComposer();closePop()`, active: v.res === r }))) +
+  openPop(el, '<h4>Size</h4>' + optList(['480p', '720p', '1080p'].map(r =>
+      ({ label: SIZE_NAME[r], sub: `${r}, ${e(r, v.quality)}`, on: `S.video.res='${r}';drawComposer();closePop()`, active: v.res === r }))) +
     '<h4>Quality</h4>' + optList([
-      { label: 'Draft', sub: 'distilled, fast', on: "S.video.quality='draft';drawComposer();closePop()", active: v.quality === 'draft' },
-      { label: 'Final', sub: 'two-stage, about 6× longer', on: "S.video.quality='final';drawComposer();closePop()", active: v.quality === 'final' }]));
+      { label: 'Preview', sub: 'fast, to try the idea', on: "S.video.quality='draft';drawComposer();closePop()", active: v.quality === 'draft' },
+      { label: 'Final', sub: 'cleaner motion, about 6× longer', on: "S.video.quality='final';drawComposer();closePop()", active: v.quality === 'final' }]));
 }
 function durationPop(el) {
   const p = openPop(el, `<h4>Length</h4><div class="grid2">${[2, 3, 4, 5, 6, 8, 10, 15, 20].map(n =>
@@ -785,12 +910,12 @@ function cameraPop(el) {
 function stylePop(el) {
   const p = S.preset, set = (k, v) => `setPreset('${k}','${v}',true)`;
   const col = (key, title, vals, sw) => `<div><h4>${title}</h4>` + optList([{ label: 'Auto', on: set(key, 'auto'), active: p[key] === 'auto' },
-    ...vals.map(v => ({ html: (sw ? `<span class="swatch" style="background:${COLOR_SW[v] || '#555'}"></span>` : '') + esc(lab(key, v)), on: set(key, v), active: p[key] === v }))]) + '</div>';
-  openPop(el, `<div class="styles">${col('style', 'Style', OPT.styles)}${col('genre', 'Genre', OPT.genres)}${col('color', 'Color', OPT.colors, true)}</div>`);
+    ...vals.map(v => ({ html: (sw ? `<span class="swatch" style="background:${COLOR_SW[v] || '#555'}"></span>` : '') + (DESC[key] && DESC[key][v] ? `<span class="two"><span>${esc(lab(key, v))}</span><span class="desc">${esc(DESC[key][v])}</span></span>` : esc(lab(key, v))), on: set(key, v), active: p[key] === v }))]) + '</div>';
+  openPop(el, `<div class="styles">${col('style', 'Look', OPT.styles)}${col('genre', 'Mood', OPT.genres)}${col('color', 'Colors', OPT.colors, true)}</div>`);
 }
 function tempoPop(el) {
   openPop(el, '<h4>Pacing and speed</h4>' + optList([{ label: 'Auto', on: "setPreset('tempo','auto')", active: S.preset.tempo === 'auto' },
-    ...OPT.tempos.map(v => ({ label: lab('tempo', v), on: `setPreset('tempo','${v}')`, active: S.preset.tempo === v }))]));
+    ...OPT.tempos.map(v => ({ html: `<span class="two"><span>${esc(lab('tempo', v))}</span><span class="desc">${esc(TEMPO_DESC[v] || '')}</span></span>`, on: `setPreset('tempo','${v}')`, active: S.preset.tempo === v }))]));
 }
 function languagePop(el) {
   openPop(el, '<h4>Spoken dialogue</h4>' + optList([{ label: 'Auto', sub: 'match the prompt', on: "setPreset('language','auto')", active: S.preset.language === 'auto' },
@@ -964,10 +1089,18 @@ function checkEnhance() {
 }
 
 // ============================================================ feed
+const arSeen = {};   // natural aspect of frames whose shape came from a photo
 function aspectOf(job) {
+  if (arSeen[job.id]) return arSeen[job.id].join(' / ');
   const p = job.params, a = LEGACY[p.size] || p.size;
   if (!a || a === 'ref' || !/^\d+:\d+$/.test(a)) return null;
   const [w, h] = a.split(':'); return `${w} / ${h}`;
+}
+function arWeight(job) { const a = aspectOf(job); if (!a) return 1; const [w, h] = a.split(' / ').map(Number); return +(w / h).toFixed(3); }
+function fitFrame(img) {
+  const t = img.closest('.tile'); if (!t || !img.naturalWidth || arSeen[t.id.slice(2)]) return;
+  arSeen[t.id.slice(2)] = [img.naturalWidth, img.naturalHeight];
+  t.style.setProperty('--g', (img.naturalWidth / img.naturalHeight).toFixed(3)); img.parentNode.style.setProperty('--ar', `${img.naturalWidth} / ${img.naturalHeight}`);
 }
 function describe(job) {
   const p = job.params;
@@ -991,44 +1124,68 @@ const took = j => j.finished && j.started ? j.finished - j.started : 0;
 let shownList = [];
 
 function tile(job, ej) {
-  const ar = aspectOf(job), style = ar ? `style="--ar:${ar}"` : '';
+  const ar = aspectOf(job), style = ar ? `style="--ar:${ar}"` : '', weight = `style="--g:${job.type === 'plan' ? 1.6 : arWeight(job)}"`;
   const id = job.id;
   if (isMedia(job)) {
     const media = job.result.kind === 'image' || job.type === 'image'
-      ? `<img src="${job.result.url}" alt="${esc(promptOf(job).slice(0, 120))}" loading="lazy" decoding="async">`
+      ? `<img src="${job.result.url}" alt="${esc(promptOf(job).slice(0, 120))}" loading="lazy" decoding="async" onload="fitFrame(this)">`
       : `<video src="${job.result.url}#t=0.1" muted loop playsinline preload="metadata"></video>`;
     const tags = [];
     if (job.type !== 'image') tags.push(`<span class="tag">${ic(job.type === 'director' ? 'clap' : 'video', 'sm')}${job.params.seconds && job.params.seconds !== 'auto' ? job.params.seconds + ' s' : ''}</span>`);
     else if (job.versions && job.versions.length > 1) tags.push(`<span class="tag">${ic('layers', 'sm')}${job.vidx + 1}/${job.versions.length}</span>`);
     let edit = '';
-    if (ej) edit = `<div class="editing">${ej.status === 'queued' ? 'Edit waiting in queue' : esc(ej.stage || 'Editing')}<div class="bar" style="width:70%"><div style="width:${Math.round((ej.progress || 0) * 100)}%"></div></div></div>`;
-    return `<article class="tile done media-tile" id="c_${id}" data-open="${id}" tabindex="0">
+    if (ej) edit = `<div class="editing">${ej.status === 'queued' ? 'Edit waiting in line' : esc(ej.stage || 'Editing')}<div class="bar" style="width:70%"><div style="width:${Math.round((ej.progress || 0) * 100)}%"></div></div></div>`;
+    const fresh = !seen.has(id);
+    const kindTag = job.type === 'image' ? (job.params.quality === 'max' ? 'BEST' : 'IMAGE') : job.type === 'director' ? 'SHOT' : 'VIDEO';
+    return `<article class="tile done media-tile ${job.liked ? 'picked' : ''}" id="c_${id}" ${weight} data-open="${id}" tabindex="0" aria-label="Frame ${frameNo(job)}: ${esc(promptOf(job).slice(0, 80))}">
       <div class="tmedia" ${style}>${media}${tags.join('')}
-        <button class="like ${job.liked ? 'on' : ''}" data-like="${id}" aria-label="${job.liked ? 'Unlike' : 'Like'}">${ic(job.liked ? 'heartf' : 'heart')}</button>
+        <button class="like ${job.liked ? 'on' : ''}" data-like="${id}" aria-label="${job.liked ? 'Unlike' : 'Like this one'}" title="${job.liked ? 'Liked. Click to unlike' : 'Like this one (L)'}">${ic(job.liked ? 'heartf' : 'heart')}</button>
         <div class="tover"><p>${esc(promptOf(job))}</p><div class="tacts">
-          ${job.type === 'image' ? `<button data-act="animate" title="Animate">${ic('play')}</button>` : ''}
-          <button data-act="vary" title="Variation">${ic('shuffle')}</button>
-          <button data-act="more" title="More">${ic('more')}</button></div></div>${edit}</div></article>`;
+          ${job.type === 'image' ? `<button data-act="animate" title="Turn into a video">${ic('play')}</button>` : ''}
+          <button data-act="vary" title="More like this">${ic('shuffle')}</button>
+          <button data-act="more" title="More">${ic('more')}</button></div></div>${edit}</div>
+      <div class="rebate num"><span class="fno">${frameNo(job)}</span>${fresh ? '<span class="new">NEW</span>' : ''}<span class="rk">${kindTag}</span></div>
+      ${job.liked ? greaseLoop(id) : ''}</article>`;
   }
-  if (job.type === 'plan' && job.status === 'done') return `<article class="tile plan" id="c_${id}">${planBox(job)}</article>`;
+  if (job.type === 'plan' && job.status === 'done') return `<article class="tile plan" id="c_${id}" ${weight}>${planBox(job)}</article>`;
   if (isActive(job)) {
     const pct = Math.round((job.progress || 0) * 100);
-    const label = job.status === 'queued' ? `Waiting · #${queuePos(job) + 1} in line` : esc(job.stage || 'Working');
+    const label = job.status === 'queued' ? `Waiting · #${queuePos(job) + 1} in line` : `Developing · ${esc(friendlyStage(job.stage))}`;
     const t = job.status === 'running' && job.started ? `${fmtTime(Date.now() / 1000 - job.started)} · ${approx(remaining(job))} left` : `starts after ${approx(waitBefore(job))}`;
-    return `<article class="tile active ${job.status}" id="c_${id}"><div class="skel" ${style}>
+    return `<article class="tile active ${job.status}" id="c_${id}" ${weight}><div class="skel" ${style}>
       <div class="stage"><span class="pulse"></span>${label}</div>
       <div class="p">${esc(promptOf(job))}</div>
       ${job.status === 'running' ? `<div class="bar"><div style="width:${pct}%"></div></div>` : ''}
       <div class="row num">${ic(job.type === 'image' ? 'image' : job.type === 'plan' ? 'clap' : 'video', 'sm')} ${t}<button class="btn" data-act="cancel">Cancel</button></div></div></article>`;
   }
   const failed = job.status === 'failed';
-  return `<article class="tile ${job.status}" id="c_${id}">
-    <div class="fh">${ic(failed ? 'alert' : 'x', 'sm')}${failed ? 'Failed' : 'Cancelled'} · ${({ image: 'Image', video: 'Video', plan: 'Shot plan', director: 'Director' })[job.type] || 'Job'}</div>
-    <p class="fp">${esc(promptOf(job))}</p>
-    ${failed && job.error ? `<div class="ferr">${esc(job.error.split('\n').slice(0, 3).join('\n'))}</div>` : ''}
-    <div class="facts"><button class="btn" data-act="retry">${ic('retry', 'sm')}Retry</button><button class="btn" data-act="reuse">Edit prompt</button>
-      <button class="btn ghost" data-act="dismiss">Dismiss</button></div></article>`;
+  // a slip, not a frame: small, so failures never crowd out the work
+  return `<article class="tile slip ${job.status}" id="c_${id}" title="${esc(failed && job.error ? job.error.split('\n')[0] : '')}">
+    ${ic(failed ? 'alert' : 'x', 'sm')}<span class="st">${failed ? 'Didn\'t finish' : 'Cancelled'}</span><span class="fp">${esc(promptOf(job))}</span>
+    <button class="btn icon ghost" data-act="retry" title="Try again">${ic('retry', 'sm')}</button>
+    <button class="btn icon ghost" data-act="reuse" title="Change the idea first">${ic('wand', 'sm')}</button>
+    <button class="btn icon ghost" data-act="dismiss" title="Dismiss">${ic('x', 'sm')}</button></article>`;
 }
+// contact-sheet frame numbers: every Generation keeps its place in the order it was made
+let frameIndex = {};
+function indexFrames() { frameIndex = {}; jobsCache.filter(isMedia).sort((a, b) => a.created - b.created).forEach((j, i) => frameIndex[j.id] = i + 1); }
+const frameNo = j => String(frameIndex[j.id] || '').padStart(2, '0');
+// a hand-drawn grease-pencil loop around a picked frame; it draws itself only when just picked
+const justPicked = new Set();
+function greaseLoop(id) {
+  return `<svg class="grease ${justPicked.has(id) ? 'draw' : ''}" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M52 3C78 2 97 14 97 47c0 33-21 50-50 50C18 97 3 79 3 50 3 22 20 4 49 4c9 0 17 2 24 6" pathLength="1"/></svg>`;
+}
+// plain words for the engine's stage names
+function friendlyStage(s) {
+  s = s || 'Starting';
+  return s.replace(/^Generating, step (\d+)\/(\d+)/, 'step $1 of $2').replace('Loading models', 'warming up').replace(/Stage 1 \(half resolution\)/, 'first pass')
+          .replace(/Stage 2 \(full resolution\)/, 'final pass').replace(/, step (\d+)\/(\d+)/, ', step $1 of $2').replace('Starting Comfy Desktop', 'starting the image engine');
+}
+// frames stay marked NEW until the Creator has looked at them
+const seen = new Set(JSON.parse(localStorage.getItem('backlot.seen') || 'null') || []);
+let seenReady = localStorage.getItem('backlot.seen') !== null;
+function markSeen(id) { if (seen.has(id)) return; seen.add(id); localStorage.setItem('backlot.seen', JSON.stringify([...seen])); delete rendered[id]; }
 function queuePos(job) { return jobsCache.filter(j => j.status === 'queued').sort((a, b) => a.created - b.created).findIndex(j => j.id === job.id); }
 function waitBefore(job) {
   const run = jobsCache.find(j => j.status === 'running');
@@ -1039,7 +1196,7 @@ function tileKey(job, ej) {
   return [job.status, job.status === 'running' ? (job.stage || '') + Math.round((job.progress || 0) * 50) + Math.round((Date.now() / 1000 - (job.started || 0)) / 5) : '',
           job.status === 'queued' ? queuePos(job) : '', job.vidx ?? '', job.versions ? job.versions.length : 0, job.liked ? 1 : 0,
           ej ? ej.status + ej.stage + Math.round((ej.progress || 0) * 50) : '', job.rendered || '', job.result && job.result.url || '',
-          openPlans.has(job.id) ? 'open' : ''].join('|');
+          openPlans.has(job.id) ? 'open' : '', seen.has(job.id) ? 's' : '', frameIndex[job.id], justPicked.has(job.id) ? 'j' : ''].join('|');
 }
 const rendered = {};
 function dayLabel(ts) {
@@ -1051,7 +1208,7 @@ function dayLabel(ts) {
   return [key, d.toLocaleDateString(undefined, { weekday: days < 7 ? 'long' : undefined, month: 'long', day: 'numeric', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' })];
 }
 function drawFeed(edits) {
-  const vis = jobsCache.filter(j => j.type !== 'enhance' && !(j.params.edit_of && isActive(j)))
+  const vis = jobsCache.filter(j => j.type !== 'enhance' && !(j.params.edit_of && isActive(j)) && !(j.type === 'plan' && j.rendered && !openPlans.has(j.id)))
     .filter(j => view === 'all' || (view === 'liked' ? j.liked : view === 'video' ? j.type !== 'image' : j.type === 'image'))
     .filter(j => !collFilter || (j.collections || []).includes(collFilter))
     .filter(j => !query || searchText(j).includes(query))
@@ -1065,17 +1222,25 @@ function drawFeed(edits) {
   for (const j of vis) {
     const [k, l] = sortBy === 'new' || sortBy === 'old' ? dayLabel(j.created) : ['all', sortBy === 'liked' ? 'Liked first' : 'Longest render first'];
     let g = groups[groups.length - 1];
-    if (!g || g.k !== k) groups.push(g = { k, l, items: [] });
-    g.items.push(j);
+    if (!g || g.k !== k) groups.push(g = { k, l, items: [], slips: [] });
+    (j.status === 'failed' || j.status === 'cancelled' ? g.slips : g.items).push(j);
   }
   const root = $('days'), want = new Set(groups.map(g => 'd_' + g.k));
   [...root.children].forEach(c => { if (!want.has(c.id)) c.remove(); });
   groups.forEach((g, gi) => {
     let sec = $('d_' + g.k);
-    if (!sec) { sec = document.createElement('section'); sec.className = 'day'; sec.id = 'd_' + g.k; sec.innerHTML = '<h2></h2><div class="grid"></div>'; }
+    if (!sec) { sec = document.createElement('section'); sec.className = 'day'; sec.id = 'd_' + g.k; sec.innerHTML = '<h2></h2><div class="grid"></div><div class="slips"></div>'; }
     if (root.children[gi] !== sec) root.insertBefore(sec, root.children[gi] || null);
-    const n = g.items.length;
-    sec.querySelector('h2').innerHTML = `${esc(g.l)}<span class="num">${n}</span>`;
+    const n = g.items.filter(isMedia).length;
+    sec.querySelector('h2').innerHTML = `${esc(g.l)}<span class="num">${n} ${n === 1 ? 'frame' : 'frames'}</span>`;
+    const sl = sec.querySelector('.slips'), nf = g.slips.filter(j => j.status === 'failed').length, nc = g.slips.length - nf;
+    const sk = g.slips.map(j => j.id).join() + openSlips.has(g.k);
+    if (sl.dataset.k !== sk) {
+      sl.dataset.k = sk;
+      sl.innerHTML = !g.slips.length ? '' : `<button class="slipline" onclick="toggleSlips('${g.k}')">${ic(nf ? 'alert' : 'x', 'sm')}
+        ${[nf && `${nf} didn't finish`, nc && `${nc} cancelled`].filter(Boolean).join(', ')}<span>${openSlips.has(g.k) ? 'Hide' : 'Show'}</span></button>` +
+        (openSlips.has(g.k) ? g.slips.map(j => tile(j)).join('') : '');
+    }
     const grid = sec.querySelector('.grid'), ids = new Set(g.items.map(j => 'c_' + j.id));
     [...grid.children].forEach(c => { if (!ids.has(c.id)) c.remove(); });
     g.items.forEach((job, i) => {
@@ -1094,6 +1259,8 @@ function drawFeed(edits) {
     });
   });
 }
+const openSlips = new Set();
+function toggleSlips(k) { openSlips.has(k) ? openSlips.delete(k) : openSlips.add(k); refresh(); }
 function drawEmpty(on) {
   const e = $('empty'); e.classList.toggle('hidden', !on);
   if (!on) return;
@@ -1101,10 +1268,10 @@ function drawEmpty(on) {
   e.innerHTML = filtered
     ? `${ic('search', 'lg')}<h3>Nothing matches</h3><p>No results for these filters. Clear the search or pick another view.</p>
        <div class="sugg"><button class="btn" onclick="clearFilters()">Clear filters</button></div>`
-    : `<img src="/static/icon.png" alt="" width="56" height="56"><h3>Make your first image</h3>
-       <p>Everything runs on this Mac: FLUX 3 Klein for images, LTX-2.5 for video with sound. Try a starting point:</p>
-       <div class="sugg">${['A red fox asleep on a stack of old books, warm lamplight', 'Rain on a neon street in Tokyo at night, reflections, cinematic',
-         'A tiny greenhouse on a windowsill, morning light, macro photo'].map(s => `<button class="btn" onclick="usePrompt(this.textContent)">${esc(s)}</button>`).join('')}
+    : `<img src="/static/icon.png" alt="" width="56" height="56"><h3>Your first frame starts with an idea</h3>
+       <p>Describe anything you can imagine, or start from one of these. Backlot makes it right here on your Mac, then you can bring it to life, change any part of it, or turn it into a short film.</p>
+       <div class="sugg">${SURPRISE.image.slice(0, 3).map(s => `<button class="btn" onclick="usePrompt(this.textContent)">${esc(s)}</button>`).join('')}
+         <button class="btn" onclick="setMode('image');surprise()">${ic('dice', 'sm')}Surprise me</button>
          <button class="btn" onclick="openTemplates()">${ic('book', 'sm')}Templates</button></div>`;
 }
 function usePrompt(t) { setMode('image'); $('prompt').value = t; autoGrow(); $('prompt').focus(); }
@@ -1211,12 +1378,12 @@ async function replan(id) { try { await post('/api/director/plan', { ...byId[id]
 // ============================================================ viewer
 let vid = null, brush = null;
 function openViewer(id) {
-  vid = id; brush = null; document.body.classList.add('viewing');
+  vid = id; brush = null; editMode = null; document.body.classList.add('viewing'); markSeen(id);
   let v = $('viewer');
   if (!v) { v = document.createElement('div'); v.id = 'viewer'; v.className = 'viewer'; v.setAttribute('role', 'dialog'); v.setAttribute('aria-modal', 'true'); document.body.appendChild(v); }
   drawViewer(true);
 }
-function closeViewer() { const v = $('viewer'); if (v) v.remove(); vid = null; brush = null; document.body.classList.remove('viewing'); }
+function closeViewer() { const v = $('viewer'); if (v) v.remove(); vid = null; brush = null; editMode = null; document.body.classList.remove('viewing'); }
 let viewerKey = '';
 function drawViewer(force = false) {
   const v = $('viewer'); if (!v || !vid) return;
@@ -1234,40 +1401,49 @@ function drawViewer(force = false) {
   const editing = ej ? `<div class="editing">${ej.status === 'queued' ? 'Edit waiting in queue' : esc(ej.stage || 'Editing')}<div class="bar"><div style="width:${Math.round((ej.progress || 0) * 100)}%"></div></div></div>` : '';
   const when = new Date(job.created * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
   const kindLabel = ({ image: 'Image', video: 'Video', director: 'Director shot' })[job.type];
-  let ph = `<div class="phead"><b>${kindLabel}</b><span class="muted">${esc(when)}</span><button class="btn icon ghost" onclick="closeViewer()" aria-label="Close">${ic('x')}</button></div>`;
-  ph += `<div class="psec"><h3>${job.params.instruction ? 'Last edit' : job.type === 'director' ? 'Shot' : 'Prompt'}<button class="btn ghost" onclick="copyText(byId['${vid}'].params.instruction||byId['${vid}'].params.prompt)">${ic('copy', 'sm')}Copy</button></h3>
-    <p class="prompt">${esc(job.params.instruction || job.params.prompt)}</p></div>`;
-  ph += `<div class="psec"><div class="specs">${describe(job).map(s => `<span>${esc(s)}</span>`).join('')}
-    <button onclick="copyText('${job.seed}')" title="Copy seed">seed <span class="num">${job.seed}</span></button>${took(job) ? `<span class="num">${fmtTime(took(job))}</span>` : ''}</div></div>`;
-  if (job.type === 'director') {
-    const f = (x, l) => x ? `<figure><img src="${x.url}" alt="${l}" onclick="zoom('${x.url}')"><figcaption>${l}</figcaption></figure>` : '';
-    ph += `<div class="psec"><h3>Frames</h3><div class="frames">${f(r.start, 'Start frame')}${f(r.final, 'Final frame')}</div>
-      ${job.params.plan ? `<p class="prompt" style="margin-top:10px;font-size:12.5px;color:var(--text-2)">${esc(job.params.plan.motion)}</p>` : ''}</div>`;
+  let ph = `<div class="phead"><span class="fno num">${frameNo(job)}</span><b>${kindLabel}</b><span class="muted">${esc(when)}</span>
+    <button class="btn icon ghost pickbtn ${job.liked ? 'on' : ''}" onclick="likeJob('${vid}')" title="${job.liked ? 'Liked. Click to unlike (L)' : 'Like this one (L)'}" aria-label="${job.liked ? 'Unlike' : 'Like'}">${ic(job.liked ? 'heartf' : 'heart')}</button>
+    <button class="btn icon ghost" onclick="closeViewer()" aria-label="Close" style="margin-left:0">${ic('x')}</button></div>`;
+  // what next: every frame is a doorway to the next creative step
+  const nx = (icon, t, d, on, cls = '') => `<button class="next ${cls}" onclick="${on}">${ic(icon)}<span><b>${t}</b><small>${d}</small></span></button>`;
+  ph += `<div class="psec"><h3>What next?</h3><div class="nexts">` + (isImg
+    ? nx('play', 'Bring it to life', 'Turn this picture into a video', `closeViewer();animateJob('${vid}')`) +
+      nx('brush', 'Change one part', 'Paint over it, say what to change', `openEdit(true)`, editMode === 'area' ? 'on mark' : '') +
+      nx('wand', 'Change the whole picture', 'Describe it, keep the rest', `openEdit(false)`, editMode === 'all' ? 'on' : '') +
+      nx('palette', 'Try another look', 'Same idea in a new style', `restylePop(this,'${vid}')`) +
+      nx('shuffle', 'More like this', 'Same idea, a new take', `variationPop(this,'${vid}')`) +
+      nx('user', 'Make it a character', 'Reuse it anywhere with @', `makeElement('${vid}')`)
+    : nx('shuffle', 'More like this', 'Same idea, a new take', `variationPop(this,'${vid}')`) +
+      nx('palette', 'Try another look', 'Same idea in a new style', `restylePop(this,'${vid}')`) +
+      nx('reuse', job.type === 'director' ? 'Plan a new take' : 'Start from this idea', 'Load it into the composer', `closeViewer();reuse('${vid}')`)) + `</div></div>`;
+  if (isImg && (editMode || ej)) {
+    ph += `<div class="psec editbox"><h3>${ic(brush ? 'brush' : 'wand', 'sm')}${brush ? 'Change one part' : 'Change the picture'}</h3>
+      <textarea class="field" id="editIn" placeholder="${brush ? 'What goes in the painted area? e.g. a red umbrella' : 'What should change? e.g. make the sky stormy'}" ${ej ? 'disabled' : ''}>${esc(instr)}</textarea>
+      ${brush ? `<div class="row"><span class="muted" style="font-size:12px">Brush size</span><input type="range" min="10" max="160" value="${brushSize}" oninput="brushSize=+this.value" aria-label="Brush size"><button class="btn ghost" onclick="clearMask()">Clear</button></div>` : ''}
+      <div class="row"><button class="btn ghost" style="margin-left:auto" onclick="closeEdit()">Cancel</button><button class="btn primary" onclick="applyEdit()" ${ej ? 'disabled' : ''}>Change it</button></div>
+      <div class="tip">${ej ? 'A change is developing on this picture.' : brush ? 'Paint over the part to change. Everything outside it stays exactly as it is.' : 'Your change becomes a new version. You can always step back.'}</div></div>`;
   }
   if (job.versions && job.versions.length > 1) {
     const vi = job.vidx, n = job.versions.length, ins = job.versions[vi].instruction;
-    ph += `<div class="psec"><h3>Versions</h3><div class="vers"><button class="btn icon" ${vi === 0 ? 'disabled' : ''} onclick="stepVersion('${vid}','undo')" title="Undo edit">${ic('undo')}</button>
-      <span title="${esc(ins || 'original')}"><span class="num">${vi + 1} of ${n}</span> · ${ins ? esc(ins) : 'original'}</span>
-      <button class="btn icon" ${vi === n - 1 ? 'disabled' : ''} onclick="stepVersion('${vid}','redo')" title="Redo edit">${ic('redo')}</button></div></div>`;
+    ph += `<div class="psec"><h3>Versions</h3><div class="vers"><button class="btn icon" ${vi === 0 ? 'disabled' : ''} onclick="stepVersion('${vid}','undo')" title="Step back">${ic('undo')}</button>
+      <span title="${esc(ins || 'original')}"><span class="num">${vi + 1} of ${n}</span> · ${ins ? esc(ins) : 'the original'}</span>
+      <button class="btn icon" ${vi === n - 1 ? 'disabled' : ''} onclick="stepVersion('${vid}','redo')" title="Step forward">${ic('redo')}</button></div></div>`;
   }
-  if (isImg) {
-    ph += `<div class="psec editbox"><h3>${ic('wand', 'sm')}Edit this image</h3>
-      <textarea class="field" id="editIn" placeholder="${brush ? 'What should change in the painted area? e.g. a red umbrella' : 'Describe the change, e.g. make the sky stormy'}" ${ej ? 'disabled' : ''}>${esc(instr)}</textarea>
-      <div class="row"><button class="btn ${brush ? 'on' : ''}" onclick="toggleBrush()" ${ej ? 'disabled' : ''}>${ic('brush', 'sm')}${brush ? 'Painting area' : 'Select area'}</button>
-        ${brush ? `<input type="range" min="10" max="160" value="${brushSize}" oninput="brushSize=+this.value" title="Brush size" aria-label="Brush size"><button class="btn ghost" onclick="clearMask()">Clear</button>` : ''}
-        <button class="btn primary" style="margin-left:auto" onclick="applyEdit()" ${ej ? 'disabled' : ''}>Apply</button></div>
-      <div class="tip">${ej ? 'An edit is running on this image.' : brush ? 'Paint over the part to change. Everything outside it stays exactly as it is.' : 'Edits become new versions. Undo and redo step between them.'}</div></div>`;
+  ph += `<div class="psec"><h3>${job.params.instruction ? 'Last change' : job.type === 'director' ? 'The shot' : 'The idea'}<button class="btn ghost" onclick="copyText(byId['${vid}'].params.instruction||byId['${vid}'].params.prompt)">${ic('copy', 'sm')}Copy</button></h3>
+    <p class="prompt">${esc(job.params.instruction || job.params.prompt)}</p></div>`;
+  if (job.type === 'director') {
+    const f = (x, l) => x ? `<figure><img src="${x.url}" alt="${l}" onclick="zoom('${x.url}')"><figcaption>${l}</figcaption></figure>` : '';
+    ph += `<div class="psec"><h3>From and to</h3><div class="frames">${f(r.start, 'Start frame')}${f(r.final, 'Final frame')}</div>
+      ${job.params.plan ? `<p class="prompt" style="margin-top:10px;font-size:12.5px;color:var(--text-2)">${esc(job.params.plan.motion)}</p>` : ''}</div>`;
   }
-  ph += `<div class="psec"><div class="acts">
-    ${isImg ? `<button class="btn" onclick="closeViewer();animateJob('${vid}')">${ic('play', 'sm')}Animate</button>` : ''}
-    <button class="btn" onclick="variationPop(this,'${vid}')">${ic('shuffle', 'sm')}Variation</button>
-    <button class="btn" onclick="closeViewer();reuse('${vid}')">${ic('reuse', 'sm')}Reuse</button>
-    ${isImg ? `<button class="btn" onclick="useResult('${vid}',this)">${ic('image', 'sm')}Use as</button>` : ''}
-    <button class="btn ${job.liked ? 'on' : ''}" onclick="likeJob('${vid}')">${ic(job.liked ? 'heartf' : 'heart', 'sm')}${job.liked ? 'Liked' : 'Like'}</button>
-    <button class="btn" onclick="collectPop(this,'${vid}')">${ic('book', 'sm')}${(job.collections || []).length ? esc(job.collections.join(', ')) : 'Collect'}</button>
-    <button class="btn" onclick="downloadJob('${vid}')">${ic('down', 'sm')}Download</button>
-    <button class="btn" onclick="reveal('${vid}')">${ic('folder', 'sm')}Finder</button>
-    <button class="btn danger wide" onclick="deleteJob('${vid}')">${ic('trash', 'sm')}Delete</button></div></div>`;
+  ph += `<details class="psec"><summary>Details</summary><div class="specs" style="margin-top:10px">${describe(job).map(s => `<span>${esc(s)}</span>`).join('')}
+    <button onclick="copyText('${job.seed}')" title="The seed repeats a result when reused with the same idea">seed <span class="num">${job.seed}</span></button>${took(job) ? `<span class="num">took ${fmtTime(took(job))}</span>` : ''}</div></details>`;
+  ph += `<div class="psec"><div class="tools">
+    <button class="btn" onclick="collectPop(this,'${vid}')">${ic('book', 'sm')}${(job.collections || []).length ? esc(job.collections.join(', ')) : 'Add to collection'}</button>
+    ${isImg ? `<button class="btn" onclick="useResult('${vid}',this)">${ic('image', 'sm')}Use in a new one</button>` : ''}
+    <button class="btn icon" onclick="downloadJob('${vid}')" title="Download">${ic('down', 'sm')}</button>
+    <button class="btn icon" onclick="reveal('${vid}')" title="Show in Finder">${ic('folder', 'sm')}</button>
+    <button class="btn icon danger" onclick="deleteJob('${vid}')" title="Move to Trash">${ic('trash', 'sm')}</button></div></div>`;
   const keepVideo = !isImg && v.querySelector('.stage video') && v.dataset.vid === vid;
   if (keepVideo) { v.querySelector('.panel').innerHTML = ph; }
   else {
@@ -1282,12 +1458,33 @@ function drawViewer(force = false) {
   }
   const ta = v.querySelector('#editIn'); if (ta) { ta.onkeydown = e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || !e.shiftKey)) { e.preventDefault(); applyEdit(); } }; if (instr) { ta.focus(); ta.setSelectionRange(instr.length, instr.length); } }
 }
-function stepViewer(d) { const i = shownList.findIndex(j => j.id === vid); const n = shownList[i + d]; if (n) { vid = n.id; brush = null; drawViewer(true); } }
+function stepViewer(d) { const i = shownList.findIndex(j => j.id === vid); const n = shownList[i + d]; if (n) { vid = n.id; brush = null; editMode = null; markSeen(n.id); drawViewer(true); } }
 function copyText(t) { navigator.clipboard.writeText(String(t)).then(() => toast('Copied.', 'ok')).catch(() => toast('Could not copy.', 'bad')); }
 
 // ---------- select-area brush: paint a mask, the edit only lands inside it
+let editMode = null;   // null | 'area' | 'all'
+function openEdit(area) { editMode = area ? 'area' : 'all'; brush = area; painted = false; drawViewer(true); setTimeout(() => $('editIn')?.focus(), 30); }
+function closeEdit() { editMode = null; brush = null; drawViewer(true); }
+function restylePop(el, id) {
+  const job = byId[id];
+  openPop(el, '<h4>Try another look</h4>' + optList(OPT.styles.filter(v => v !== job.params.style).map(v => ({ html: `${esc(lab('style', v))}<small>${esc(STYLE_DESC[v] || '')}</small>`, on: `restyle('${id}','${v}')` }))));
+}
+async function restyle(id, v) {
+  closePop();
+  const job = byId[id], body = { ...job.params, style: v, seed: -1, count: 1 };
+  delete body.edit_of; delete body.instruction; delete body.mask;
+  try {
+    if (job.type === 'director') await post('/api/director/render', { ...body, plan_id: null });
+    else await post('/api/' + job.type, body);
+    toast(`Making it again as ${lab('style', v)}.`, 'ok'); refresh();
+  } catch (e) { fail(e); }
+}
+async function makeElement(id) {
+  try { const r = await api('/api/image-path/' + id); const job = byId[id]; closeViewer(); await openLib('elements'); startNewElement({ path: r.path, url: job.result.url }); }
+  catch (e) { fail(e); }
+}
 let brushSize = 48, maskCv = null, maskCtx = null, viewCtx = null, painted = false;
-function toggleBrush() { brush = !brush; painted = false; drawViewer(true); }
+function toggleBrush() { openEdit(!brush); }
 function setupBrush() {
   const img = $('vimg'), cv = $('maskCv');
   const init = () => {
@@ -1300,7 +1497,7 @@ function setupBrush() {
   let last = null;
   const pt = e => { const r = cv.getBoundingClientRect(), s = cv.width / r.width; return [(e.clientX - r.left) * s, (e.clientY - r.top) * s, s]; };
   const stroke = (a, b, s) => {
-    for (const [ctx, col] of [[viewCtx, '#e8a23a'], [maskCtx, '#fff']]) {   // the overlay canvas itself is faded in CSS
+    for (const [ctx, col] of [[viewCtx, '#ea4b3c'], [maskCtx, '#fff']]) {   // the overlay canvas itself is faded in CSS
       ctx.strokeStyle = col; ctx.lineWidth = brushSize * s; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
     }
@@ -1331,11 +1528,17 @@ async function applyEdit() {
   if (brush && !painted) { toast('Paint the area to change, or turn off Select area to edit the whole image.'); return; }
   const body = { instruction, quality: byId[vid].params.quality || 'fast' };
   if (brush) body.mask = maskDataUrl();
-  try { await post(`/api/jobs/${vid}/edit`, body); ta.value = ''; brush = null; toast('Edit queued. It becomes the next version.', 'ok'); refresh(); } catch (e) { fail(e); }
+  try { await post(`/api/jobs/${vid}/edit`, body); ta.value = ''; brush = null; editMode = null; toast('Developing your change. It becomes the next version.', 'ok'); drawViewer(true); refresh(); } catch (e) { fail(e); }
 }
 
 // ============================================================ result actions
-async function likeJob(id) { try { await post(`/api/jobs/${id}/like`); refresh(); } catch (e) { fail(e); } }
+async function likeJob(id) {
+  try {
+    const r = await post(`/api/jobs/${id}/like`);
+    if (r.liked) { justPicked.add(id); setTimeout(() => { justPicked.delete(id); }, 1200); }
+    markSeen(id); refresh();
+  } catch (e) { fail(e); }
+}
 async function stepVersion(id, dir) { try { await post(`/api/jobs/${id}/${dir}`); } catch (e) { fail(e); } refresh(); }
 async function animateJob(id) {
   const job = byId[id];
@@ -1459,7 +1662,7 @@ function drawQueue() {
   const name = j => esc(j.type === 'enhance' ? 'Enhance prompt' : promptOf(j) || 'Untitled');
   let h = `<div class="dh"><b>Queue</b><span class="muted">${run.length + wait.length ? `${run.length + wait.length} active` : 'idle'}</span>
     <button class="btn icon ghost" onclick="closeQueue()" aria-label="Close">${ic('x')}</button></div><div class="db">`;
-  if (!run.length && !wait.length) h += `<div class="qempty">Nothing running. Jobs run one at a time so FLUX, LTX and the planner never fight over memory.</div>`;
+  if (!run.length && !wait.length) h += `<div class="qempty">Nothing developing. Backlot makes one thing at a time so your Mac stays responsive; new ideas wait their turn here.</div>`;
   if (run.length) h += '<h4>Running</h4>' + run.map(j => `<div class="qi run"><div class="thumb">${qThumb(j)}</div><div class="t"><p>${name(j)}</p>
       <small class="num">${esc(j.stage || 'Working')} · ${approx(remaining(j))} left</small><div class="bar"><div style="width:${Math.round((j.progress || 0) * 100)}%"></div></div></div>
       <button class="btn" onclick="cancelJob('${j.id}')">Cancel</button></div>`).join('');
@@ -1484,7 +1687,7 @@ async function openLib(t, forSlot = null) {
   closeLib();
   const w = document.createElement('div'); w.className = 'sheet-wrap'; w.id = 'libWrap';
   w.onclick = e => { if (e.target === w) closeLib(); };
-  w.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Assets"><div class="sheet-top">
+  w.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Library"><div class="sheet-top">
     <nav class="views" id="ltabs">${[['elements', 'Elements'], ['uploads', 'Uploads'], ['generations', 'Results'], ['liked', 'Liked'], ['templates', 'Templates']]
       .map(([k, l]) => `<button data-t="${k}">${l}</button>`).join('')}</nav>
     <label class="search"><svg class="i"><use href="#i-search"/></svg><span class="sr">Search</span><input class="field" id="libSearch" type="search" placeholder="Search"></label>
@@ -1603,7 +1806,7 @@ addEventListener('keydown', e => {
     if (popEl) { closePop(); return; }
     if ($('libWrap')) { closeLib(); return; }
     if ($('qdrawer')) { closeQueue(); return; }
-    if (brush) { brush = null; drawViewer(true); return; }
+    if (editMode) { closeEdit(); return; }
     if (vid) { closeViewer(); return; }
     return;
   }
@@ -1611,7 +1814,7 @@ addEventListener('keydown', e => {
     if (e.key === 'ArrowRight') stepViewer(1);
     else if (e.key === 'ArrowLeft') stepViewer(-1);
     else if (e.key.toLowerCase() === 'l') likeJob(vid);
-    else if (e.key.toLowerCase() === 'e' && byId[vid].type === 'image') { e.preventDefault(); $('editIn')?.focus(); }
+    else if (e.key.toLowerCase() === 'e' && byId[vid].type === 'image') { e.preventDefault(); openEdit(false); }
     return;
   }
   if (!typing && e.key === '/') { e.preventDefault(); $('q').focus(); }
@@ -1625,9 +1828,12 @@ async function refresh() {
   if (comfyOn !== data.comfy) {
     comfyOn = data.comfy;
     $('comfyDot').className = 'dot ' + (data.comfy ? 'on' : 'off');
-    $('comfyText').textContent = data.comfy ? 'ComfyUI ready' : 'ComfyUI off · opens for images';
+    $('comfyText').textContent = 'On this Mac';
+    $('engine').title = data.comfy ? 'Everything runs on this Mac. The image engine is warm.' : 'Everything runs on this Mac. The image engine starts by itself with your first image.';
   }
   jobsCache = data.jobs;
+  indexFrames();
+  if (!seenReady) { jobsCache.filter(isMedia).forEach(j => seen.add(j.id)); localStorage.setItem('backlot.seen', JSON.stringify([...seen])); seenReady = true; }
   for (const k in byId) delete byId[k];
   const edits = {};
   data.jobs.forEach(j => { byId[j.id] = j; if (j.params.edit_of && isActive(j)) edits[j.params.edit_of] = j; });
@@ -1636,9 +1842,9 @@ async function refresh() {
 }
 async function quitStudio() {
   const busy = jobsCache.some(isActive);
-  if (!await ask('Quit Local Studio?', busy ? 'Running and queued jobs will be cancelled. ComfyUI memory is freed.' : 'The studio stops and frees its memory. Open it again from the Dock.', 'Quit', busy)) return;
+  if (!await ask('Quit Backlot?', busy ? 'Anything still developing or waiting will be cancelled, and the memory it used is freed.' : 'Backlot stops and frees its memory. Start it again any time.', 'Quit', busy)) return;
   try { await post('/api/quit'); } catch {}
-  document.body.innerHTML = '<div class="stopped"><img src="/static/icon.png" alt=""><b style="color:var(--text)">Local Studio has stopped.</b><span>Open it again from the Dock.</span></div>';
+  document.body.innerHTML = '<div class="stopped"><img src="/static/icon.png" alt=""><b style="color:var(--text)">Backlot has stopped.</b><span>Run <code>backlot</code> in Terminal to start it again.</span></div>';
 }
 
 (async () => {

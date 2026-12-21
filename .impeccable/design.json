@@ -1,0 +1,597 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-21T09:29:03+00:00",
+  "title": "Design System: Backlot",
+  "extensions": {
+    "colorMeta": {
+      "film-base": {
+        "role": "neutral",
+        "displayName": "Film Base",
+        "canonical": "oklch(17.6% 0.006 56)",
+        "tonalRamp": [
+          "#0c0b0a",
+          "#272523",
+          "#444140",
+          "#64605e",
+          "#85817f",
+          "#a8a4a2",
+          "#ccc8c6",
+          "#f0eeec"
+        ]
+      },
+      "sheet": {
+        "role": "neutral",
+        "displayName": "Sheet",
+        "canonical": "oklch(20.8% 0.009 59)",
+        "tonalRamp": [
+          "#0c0b09",
+          "#272423",
+          "#45413f",
+          "#65605d",
+          "#86817d",
+          "#a9a4a0",
+          "#ccc8c5",
+          "#f1eeeb"
+        ]
+      },
+      "raised": {
+        "role": "neutral",
+        "displayName": "Raised",
+        "canonical": "oklch(24.4% 0.011 61)",
+        "tonalRamp": [
+          "#0d0b09",
+          "#272422",
+          "#45413e",
+          "#65605c",
+          "#87817c",
+          "#a9a49f",
+          "#cdc8c4",
+          "#f2eeea"
+        ]
+      },
+      "hover": {
+        "role": "neutral",
+        "displayName": "Hover",
+        "canonical": "oklch(27.9% 0.014 58)",
+        "tonalRamp": [
+          "#0d0a09",
+          "#282421",
+          "#46413d",
+          "#67605b",
+          "#89807a",
+          "#aba39e",
+          "#cec8c3",
+          "#f3ede9"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Rule",
+        "canonical": "oklch(30.4% 0.016 59)",
+        "tonalRamp": [
+          "#0e0a08",
+          "#292420",
+          "#47413c",
+          "#675f5a",
+          "#8a8079",
+          "#aca39d",
+          "#cfc7c2",
+          "#f3ede8"
+        ]
+      },
+      "rule-strong": {
+        "role": "neutral",
+        "displayName": "Rule Strong",
+        "canonical": "oklch(37.7% 0.020 58)",
+        "tonalRamp": [
+          "#0e0a07",
+          "#2a241f",
+          "#48403a",
+          "#695f58",
+          "#8c8077",
+          "#aea39b",
+          "#d1c7c0",
+          "#f5ede7"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "canonical": "oklch(94.6% 0.015 77)",
+        "tonalRamp": [
+          "#0d0b08",
+          "#282520",
+          "#45413b",
+          "#666059",
+          "#888178",
+          "#aaa49c",
+          "#cdc8c1",
+          "#f2eee8"
+        ]
+      },
+      "paper-dim": {
+        "role": "neutral",
+        "displayName": "Paper Dim",
+        "canonical": "oklch(78.2% 0.025 74)",
+        "tonalRamp": [
+          "#0e0a06",
+          "#2a241d",
+          "#484137",
+          "#696054",
+          "#8c8072",
+          "#ada397",
+          "#d0c8bd",
+          "#f5ede4"
+        ]
+      },
+      "paper-faint": {
+        "role": "neutral",
+        "displayName": "Paper Faint",
+        "canonical": "oklch(65.4% 0.026 69)",
+        "tonalRamp": [
+          "#0f0a06",
+          "#2a241d",
+          "#494037",
+          "#6a5f54",
+          "#8d8072",
+          "#aea397",
+          "#d1c7bd",
+          "#f5ede4"
+        ]
+      },
+      "edge-amber": {
+        "role": "primary",
+        "displayName": "Edge Amber",
+        "canonical": "oklch(77.6% 0.146 71)",
+        "tonalRamp": [
+          "#1c0300",
+          "#3f1a00",
+          "#653400",
+          "#8d5100",
+          "#b77000",
+          "#d69642",
+          "#f5bd7a",
+          "#ffe5af"
+        ]
+      },
+      "edge-amber-bright": {
+        "role": "primary",
+        "displayName": "Edge Amber Bright",
+        "canonical": "oklch(82.5% 0.131 75)",
+        "tonalRamp": [
+          "#190500",
+          "#3b1d00",
+          "#5f3800",
+          "#865600",
+          "#af7500",
+          "#ce9a4e",
+          "#edc182",
+          "#ffe8b5"
+        ]
+      },
+      "amber-ink": {
+        "role": "primary",
+        "displayName": "Amber Ink",
+        "canonical": "oklch(19.6% 0.030 75)",
+        "tonalRamp": [
+          "#0f0a05",
+          "#2a241b",
+          "#494135",
+          "#6a5f51",
+          "#8d806f",
+          "#afa393",
+          "#d2c7ba",
+          "#f6ede2"
+        ]
+      },
+      "amber-soft": {
+        "role": "primary",
+        "displayName": "Amber Soft (13% amber)",
+        "tonalRamp": [
+          "#1c0300",
+          "#3f1a00",
+          "#653400",
+          "#8d5100",
+          "#b77000",
+          "#d69642",
+          "#f5bd7a",
+          "#ffe5af"
+        ]
+      },
+      "amber-line": {
+        "role": "primary",
+        "displayName": "Amber Line (45% amber)",
+        "tonalRamp": [
+          "#1c0300",
+          "#3f1a00",
+          "#653400",
+          "#8d5100",
+          "#b77000",
+          "#d69642",
+          "#f5bd7a",
+          "#ffe5af"
+        ]
+      },
+      "grease": {
+        "role": "tertiary",
+        "displayName": "Grease Pencil Red",
+        "canonical": "oklch(63.5% 0.198 29)",
+        "tonalRamp": [
+          "#270000",
+          "#510000",
+          "#7e0c07",
+          "#ae271d",
+          "#df4234",
+          "#fd7564",
+          "#ffa392",
+          "#ffd1c1"
+        ]
+      },
+      "grease-soft": {
+        "role": "tertiary",
+        "displayName": "Grease Soft (14% grease)",
+        "tonalRamp": [
+          "#270000",
+          "#510000",
+          "#7e0c07",
+          "#ae271d",
+          "#df4234",
+          "#fd7564",
+          "#ffa392",
+          "#ffd1c1"
+        ]
+      },
+      "cream": {
+        "role": "secondary",
+        "displayName": "Cream",
+        "canonical": "oklch(93.1% 0.028 74)",
+        "tonalRamp": [
+          "#0f0a06",
+          "#2a241c",
+          "#494136",
+          "#6a5f52",
+          "#8d8070",
+          "#aea395",
+          "#d1c7bb",
+          "#f5ede2"
+        ]
+      },
+      "cream-soft": {
+        "role": "secondary",
+        "displayName": "Cream Soft (8% cream)",
+        "tonalRamp": [
+          "#0f0a06",
+          "#2a241c",
+          "#494136",
+          "#6a5f52",
+          "#8d8070",
+          "#aea395",
+          "#d1c7bb",
+          "#f5ede2"
+        ]
+      },
+      "cream-line": {
+        "role": "secondary",
+        "displayName": "Cream Line (32% cream)",
+        "tonalRamp": [
+          "#0f0a06",
+          "#2a241c",
+          "#494136",
+          "#6a5f52",
+          "#8d8070",
+          "#aea395",
+          "#d1c7bb",
+          "#f5ede2"
+        ]
+      },
+      "ok": {
+        "role": "status",
+        "displayName": "Ok",
+        "canonical": "oklch(77.4% 0.091 155)",
+        "tonalRamp": [
+          "#001004",
+          "#092d19",
+          "#214c32",
+          "#396e4d",
+          "#53926a",
+          "#7eb490",
+          "#a8d6b7",
+          "#d3fadf"
+        ]
+      },
+      "bad": {
+        "role": "status",
+        "displayName": "Bad",
+        "canonical": "oklch(68.4% 0.167 28)",
+        "tonalRamp": [
+          "#240000",
+          "#4b0404",
+          "#761d18",
+          "#a4362d",
+          "#d35246",
+          "#f17f71",
+          "#ffaa9c",
+          "#ffd6c9"
+        ]
+      },
+      "bad-soft": {
+        "role": "status",
+        "displayName": "Bad Soft (12% bad)",
+        "tonalRamp": [
+          "#240000",
+          "#4b0404",
+          "#761d18",
+          "#a4362d",
+          "#d35246",
+          "#f17f71",
+          "#ffaa9c",
+          "#ffd6c9"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Empty-state heading only."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Brand name, plan title, dialog title."
+      },
+      "prompt": {
+        "displayName": "Prompt",
+        "purpose": "The composer main textarea."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Page default."
+      },
+      "control": {
+        "displayName": "Control",
+        "purpose": "Buttons, fields, popover options, segmented controls."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Chips, sparks, tile overlays, stage lines, toasts."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Hints, field labels, section and group heads."
+      },
+      "edge-print": {
+        "displayName": "Edge Print",
+        "purpose": "Frame numbers and kind tag in the rebate; mono is reserved for this."
+      }
+    },
+    "shadows": [
+      {
+        "name": "float",
+        "value": "0 18px 48px -12px rgba(0, 0, 0, .6), 0 2px 8px rgba(0, 0, 0, .35)",
+        "purpose": "Dock, popovers, drawers, sheets, dialogs, toasts: furniture above the sheet."
+      },
+      {
+        "name": "frame-lift",
+        "value": "0 0 0 1px #4a3f37, 0 14px 30px -14px rgba(0, 0, 0, .8)",
+        "purpose": "A finished frame under the pointer."
+      },
+      {
+        "name": "segment",
+        "value": "0 1px 0 rgba(255, 255, 255, .04) inset, 0 1px 3px rgba(0, 0, 0, .4)",
+        "purpose": "Active segment in the top bar view switch."
+      },
+      {
+        "name": "create-highlight",
+        "value": "0 1px 0 rgba(255, 255, 255, .25) inset",
+        "purpose": "Faint top highlight on the Create button."
+      },
+      {
+        "name": "focus-ring",
+        "value": "outline: 2px solid #f0a43a; outline-offset: 2px",
+        "purpose": "Keyboard focus on every control."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease",
+        "value": "cubic-bezier(.16, 1, .3, 1)",
+        "purpose": "Default easing for overlays, progress and reveals."
+      },
+      {
+        "name": "state",
+        "value": ".15s",
+        "purpose": "Hover and state color transitions on controls."
+      },
+      {
+        "name": "popin",
+        "value": ".16s ease (translateY 4px, scale .98 to rest)",
+        "purpose": "Popovers and toasts appearing."
+      },
+      {
+        "name": "fade",
+        "value": ".2s ease",
+        "purpose": "Viewer, scrims, sheets, dialogs."
+      },
+      {
+        "name": "slidein",
+        "value": ".28s ease (translateX 30px to rest)",
+        "purpose": "Queue drawer."
+      },
+      {
+        "name": "grease-draw",
+        "value": ".7s cubic-bezier(.3, .7, .2, 1)",
+        "purpose": "The like loop drawing itself once when a frame is picked."
+      },
+      {
+        "name": "safelight",
+        "value": "3.2s ease-in-out infinite alternate",
+        "purpose": "Breathing amber glow on the developing tile."
+      },
+      {
+        "name": "camera-diagram",
+        "value": "2.4s ease infinite alternate",
+        "purpose": "Camera move diagrams playing on hover."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "durations .01ms, one iteration",
+        "purpose": "prefers-reduced-motion collapses every animation to its end state."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "compact",
+        "value": "1100px"
+      },
+      {
+        "name": "narrow",
+        "value": "820px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "Default warm raised button for secondary actions.",
+      "html": "<button class=\"ds-btn\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z\"/></svg>Library</button>",
+      "css": ":host { --bg:#13100e; --surface:#1b1714; --raised:#241f1b; --hover:#2e2722; --line:#352d27; --line-2:#4a3f37; --text:#f3ece2; --text-2:#c2b6a7; --text-3:#9b8e80; --accent:#f0a43a; --accent-2:#f7b95c; --accent-ink:#1d1305; --accent-line:rgba(240,164,58,.45); --grease:#ea4b3c; --cream:#f4e6d4; --cream-soft:rgba(244,230,212,.08); --cream-line:rgba(244,230,212,.32); --bad:#ef6a5c; --mono:ui-monospace,\"SF Mono\",Menlo,monospace; --ease:cubic-bezier(.16,1,.3,1); } .ds-btn{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 12px;border-radius:6px;border:1px solid var(--line);background:var(--raised);color:var(--text);font:13px/1.45 -apple-system, BlinkMacSystemFont, \"SF Pro Text\", system-ui, sans-serif;transition:background .15s,border-color .15s;cursor:pointer}.ds-btn:hover{background:var(--hover);border-color:var(--line-2)}.ds-btn:active{transform:translateY(1px)}.ds-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
+    },
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Amber primary action in dialogs and plans.",
+      "html": "<button class=\"ds-btn-primary\">Render this shot</button>",
+      "css": ":host { --bg:#13100e; --surface:#1b1714; --raised:#241f1b; --hover:#2e2722; --line:#352d27; --line-2:#4a3f37; --text:#f3ece2; --text-2:#c2b6a7; --text-3:#9b8e80; --accent:#f0a43a; --accent-2:#f7b95c; --accent-ink:#1d1305; --accent-line:rgba(240,164,58,.45); --grease:#ea4b3c; --cream:#f4e6d4; --cream-soft:rgba(244,230,212,.08); --cream-line:rgba(244,230,212,.32); --bad:#ef6a5c; --mono:ui-monospace,\"SF Mono\",Menlo,monospace; --ease:cubic-bezier(.16,1,.3,1); } .ds-btn-primary{display:inline-flex;align-items:center;gap:7px;height:32px;padding:0 12px;border-radius:6px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-ink);font:650 13px/1.45 -apple-system, BlinkMacSystemFont, \"SF Pro Text\", system-ui, sans-serif;transition:background .15s;cursor:pointer}.ds-btn-primary:hover{background:var(--accent-2);border-color:var(--accent-2)}.ds-btn-primary:active{transform:translateY(1px)}.ds-btn-primary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
+    },
+    {
+      "name": "Create",
+      "kind": "button",
+      "refersTo": "create",
+      "description": "The composer primary action with its time estimate.",
+      "html": "<button class=\"ds-go\">Create <small>~1:30</small></button>",
+      "css": ":host { --bg:#13100e; --surface:#1b1714; --raised:#241f1b; --hover:#2e2722; --line:#352d27; --line-2:#4a3f37; --text:#f3ece2; --text-2:#c2b6a7; --text-3:#9b8e80; --accent:#f0a43a; --accent-2:#f7b95c; --accent-ink:#1d1305; --accent-line:rgba(240,164,58,.45); --grease:#ea4b3c; --cream:#f4e6d4; --cream-soft:rgba(244,230,212,.08); --cream-line:rgba(244,230,212,.32); --bad:#ef6a5c; --mono:ui-monospace,\"SF Mono\",Menlo,monospace; --ease:cubic-bezier(.16,1,.3,1); } .ds-go{height:36px;padding:0 16px;border-radius:10px;border:0;background:var(--accent);color:var(--accent-ink);font:650 13.5px/1 -apple-system, BlinkMacSystemFont, \"SF Pro Text\", system-ui, sans-serif;display:inline-flex;align-items:center;gap:8px;box-shadow:0 1px 0 rgba(255,255,255,.25) inset;transition:background .15s,transform .1s;cursor:pointer}.ds-go small{font-weight:500;opacity:.72;font-size:12px}.ds-go:hover{background:var(--accent-2)}.ds-go:active{transform:translateY(1px)}.ds-go:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
+    },
+    {
+      "name": "Field",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "Film-base well with an amber focus border.",
+      "html": "<input class=\"ds-field\" placeholder=\"Search prompts and collections\">",
+      "css": ":host { --bg:#13100e; --surface:#1b1714; --raised:#241f1b; --hover:#2e2722; --line:#352d27; --line-2:#4a3f37; --text:#f3ece2; --text-2:#c2b6a7; --text-3:#9b8e80; --accent:#f0a43a; --accent-2:#f7b95c; --accent-ink:#1d1305; --accent-line:rgba(240,164,58,.45); --grease:#ea4b3c; --cream:#f4e6d4; --cream-soft:rgba(244,230,212,.08); --cream-line:rgba(244,230,212,.32); --bad:#ef6a5c; --mono:ui-monospace,\"SF Mono\",Menlo,monospace; --ease:cubic-bezier(.16,1,.3,1); } .ds-field{width:260px;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 10px;color:var(--text);font:13px/1.45 -apple-system, BlinkMacSystemFont, \"SF Pro Text\", system-ui, sans-serif;transition:border-color .15s}.ds-field::placeholder{color:var(--text-3)}.ds-field:hover{border-color:var(--line-2)}.ds-field:focus{border-color:var(--accent);outline:none}"
+    },
+    {
+      "name": "Chip",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "Composer setting chip; cream once changed from auto.",
+      "html": "<div style=\"display:flex;gap:4px\"><button class=\"ds-chip\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M4 7.5h3l1.5-2.5h7L17 7.5h3a1 1 0 0 1 1 1V18a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8.5a1 1 0 0 1 1-1z\"/><circle cx=\"12\" cy=\"13\" r=\"3.5\"/></svg>Camera</button><button class=\"ds-chip ds-set\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 3.5a8.5 8.5 0 0 0 0 17c1.4 0 1.9-1 1.4-2.1-.6-1.3.2-2.4 1.6-2.4H17a3.5 3.5 0 0 0 3.5-3.5c0-5-3.8-9-8.5-9z\"/></svg>Film noir</button></div>",
+      "css": ":host { --bg:#13100e; --surface:#1b1714; --raised:#241f1b; --hover:#2e2722; --line:#352d27; --line-2:#4a3f37; --text:#f3ece2; --text-2:#c2b6a7; --text-3:#9b8e80; --accent:#f0a43a; --accent-2:#f7b95c; --accent-ink:#1d1305; --accent-line:rgba(240,164,58,.45); --grease:#ea4b3c; --cream:#f4e6d4; --cream-soft:rgba(244,230,212,.08); --cream-line:rgba(244,230,212,.32); --bad:#ef6a5c; --mono:ui-monospace,\"SF Mono\",Menlo,monospace; --ease:cubic-bezier(.16,1,.3,1); } .ds-chip{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--text-2);font:12.5px/1 -apple-system, BlinkMacSystemFont, \"SF Pro Text\", system-ui, sans-serif;transition:background .15s,color .15s;cursor:pointer}.ds-chip:hover{background:var(--raised);color:var(--text)}.ds-chip.ds-set{color:var(--text);background:var(--cream-soft);box-shadow:inset 0 0 0 1px var(--cream-line)}.ds-chip.ds-set:hover{background:var(--hover)}.ds-chip:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
+    },
+    {
+      "name": "Idea Sparks",
+      "kind": "chip",
+      "refersTo": "spark",
+      "description": "Dashed suggestion pills under the prompt; Surprise me is solid cream.",
+      "html": "<div style=\"display:flex;gap:6px\"><button class=\"ds-spark ds-dice\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"4\" y=\"4\" width=\"16\" height=\"16\" rx=\"3.5\"/><circle cx=\"9\" cy=\"9\" r=\".9\"/><circle cx=\"15\" cy=\"15\" r=\".9\"/></svg>Surprise me</button><button class=\"ds-spark\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 5v14M5 12h14\"/></svg>golden hour light</button></div>",
+      "css": ":host { --bg:#13100e; --surface:#1b1714; --raised:#241f1b; --hover:#2e2722; --line:#352d27; --line-2:#4a3f37; --text:#f3ece2; --text-2:#c2b6a7; --text-3:#9b8e80; --accent:#f0a43a; --accent-2:#f7b95c; --accent-ink:#1d1305; --accent-line:rgba(240,164,58,.45); --grease:#ea4b3c; --cream:#f4e6d4; --cream-soft:rgba(244,230,212,.08); --cream-line:rgba(244,230,212,.32); --bad:#ef6a5c; --mono:ui-monospace,\"SF Mono\",Menlo,monospace; --ease:cubic-bezier(.16,1,.3,1); } .ds-spark{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px 0 7px;border-radius:13px;border:1px dashed var(--line-2);background:transparent;color:var(--text-2);font:12.5px/1 -apple-system, BlinkMacSystemFont, \"SF Pro Text\", system-ui, sans-serif;transition:color .15s,border-color .15s,background .15s;cursor:pointer}.ds-spark svg{color:var(--text-3)}.ds-spark:hover{color:var(--text);border-color:var(--cream-line);background:var(--cream-soft)}.ds-spark:hover svg{color:var(--cream)}.ds-spark.ds-dice{border-style:solid;border-color:var(--cream-line);color:var(--cream);background:var(--cream-soft)}.ds-spark.ds-dice svg{color:var(--cream)}.ds-spark:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
+    },
+    {
+      "name": "View Switch",
+      "kind": "nav",
+      "description": "Segmented top bar view switch; active segment raised.",
+      "html": "<nav class=\"ds-views\"><button class=\"ds-on\">All</button><button>Images</button><button>Videos</button><button>Liked</button></nav>",
+      "css": ":host { --bg:#13100e; --surface:#1b1714; --raised:#241f1b; --hover:#2e2722; --line:#352d27; --line-2:#4a3f37; --text:#f3ece2; --text-2:#c2b6a7; --text-3:#9b8e80; --accent:#f0a43a; --accent-2:#f7b95c; --accent-ink:#1d1305; --accent-line:rgba(240,164,58,.45); --grease:#ea4b3c; --cream:#f4e6d4; --cream-soft:rgba(244,230,212,.08); --cream-line:rgba(244,230,212,.32); --bad:#ef6a5c; --mono:ui-monospace,\"SF Mono\",Menlo,monospace; --ease:cubic-bezier(.16,1,.3,1); } .ds-views{display:inline-flex;gap:2px;padding:3px;background:var(--surface);border:1px solid var(--line);border-radius:9px}.ds-views button{border:0;background:none;color:var(--text-2);height:28px;padding:0 11px;border-radius:6px;font:13px/1 -apple-system, BlinkMacSystemFont, \"SF Pro Text\", system-ui, sans-serif;cursor:pointer}.ds-views button:hover{color:var(--text)}.ds-views button.ds-on{background:var(--raised);color:var(--text);box-shadow:0 1px 0 rgba(255,255,255,.04) inset,0 1px 3px rgba(0,0,0,.4)}.ds-views button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
+    },
+    {
+      "name": "Frame with Rebate",
+      "kind": "custom",
+      "refersTo": "rebate",
+      "description": "A finished Generation: picture, grease loop when liked, amber edge print with NEW stamp.",
+      "html": "<article class=\"ds-frame\"><div class=\"ds-media\"></div><div class=\"ds-rebate\"><span>07</span><span class=\"ds-new\">NEW</span><span class=\"ds-k\">IMAGE</span></div><svg class=\"ds-grease\" viewBox=\"0 0 100 100\" preserveAspectRatio=\"none\"><path d=\"M52 3C78 2 97 14 97 47c0 33-21 50-50 50C18 97 3 79 3 50 3 22 20 4 49 4c9 0 17 2 24 6\"/></svg></article>",
+      "css": ":host { --bg:#13100e; --surface:#1b1714; --raised:#241f1b; --hover:#2e2722; --line:#352d27; --line-2:#4a3f37; --text:#f3ece2; --text-2:#c2b6a7; --text-3:#9b8e80; --accent:#f0a43a; --accent-2:#f7b95c; --accent-ink:#1d1305; --accent-line:rgba(240,164,58,.45); --grease:#ea4b3c; --cream:#f4e6d4; --cream-soft:rgba(244,230,212,.08); --cream-line:rgba(244,230,212,.32); --bad:#ef6a5c; --mono:ui-monospace,\"SF Mono\",Menlo,monospace; --ease:cubic-bezier(.16,1,.3,1); } .ds-frame{position:relative;width:240px;padding:7px 5px 0;background:#0b0908;cursor:zoom-in}.ds-media{aspect-ratio:3/2;border-radius:3px;background:radial-gradient(80% 70% at 60% 40%,#6b4a2a,#2a1d14 60%,#171310);transition:box-shadow .2s}.ds-frame:hover .ds-media{box-shadow:0 0 0 1px var(--line-2),0 14px 30px -14px rgba(0,0,0,.8)}.ds-rebate{display:flex;align-items:center;gap:8px;padding:6px 2px 7px;font:600 11px/1 var(--mono);letter-spacing:.06em;color:var(--accent);font-variant-numeric:tabular-nums}.ds-new{color:var(--bg);background:var(--accent);padding:2px 4px;border-radius:2px}.ds-k{margin-left:auto;color:var(--text-3);font-weight:500}.ds-grease{position:absolute;left:-4px;top:-2px;width:calc(100% + 8px);height:calc(100% - 18px);overflow:visible;pointer-events:none}.ds-grease path{fill:none;stroke:var(--grease);stroke-width:3.2px;stroke-linecap:round;vector-effect:non-scaling-stroke;opacity:.92}"
+    },
+    {
+      "name": "Developing Tile",
+      "kind": "card",
+      "description": "The one running job, glowing with amber safelight.",
+      "html": "<article class=\"ds-dev\"><div class=\"ds-skel\"><div class=\"ds-stage\"><span class=\"ds-pulse\"></span>Developing · step 12 of 28</div><div class=\"ds-p\">A fox reading by lantern light in a mossy forest</div><div class=\"ds-bar\"><div style=\"width:43%\"></div></div><div class=\"ds-row\">0:41 · ~0:54 left</div></div></article>",
+      "css": ":host { --bg:#13100e; --surface:#1b1714; --raised:#241f1b; --hover:#2e2722; --line:#352d27; --line-2:#4a3f37; --text:#f3ece2; --text-2:#c2b6a7; --text-3:#9b8e80; --accent:#f0a43a; --accent-2:#f7b95c; --accent-ink:#1d1305; --accent-line:rgba(240,164,58,.45); --grease:#ea4b3c; --cream:#f4e6d4; --cream-soft:rgba(244,230,212,.08); --cream-line:rgba(244,230,212,.32); --bad:#ef6a5c; --mono:ui-monospace,\"SF Mono\",Menlo,monospace; --ease:cubic-bezier(.16,1,.3,1); } .ds-dev{width:280px;border-radius:10px;border:1px solid var(--accent-line);overflow:hidden}.ds-skel{position:relative;aspect-ratio:16/10;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;padding:12px;background:radial-gradient(120% 90% at 50% 0%,rgba(240,164,58,.22),transparent 65%),#1d1611}.ds-skel::before{content:\"\";position:absolute;inset:0;background:radial-gradient(60% 50% at 50% 30%,rgba(240,164,58,.16),transparent 70%);animation:ds-safelight 3.2s ease-in-out infinite alternate}.ds-skel>*{position:relative}@keyframes ds-safelight{from{opacity:.35}to{opacity:1}}.ds-stage{font:12.5px -apple-system, BlinkMacSystemFont, \"SF Pro Text\", system-ui, sans-serif;color:var(--text);display:flex;align-items:center;gap:8px}.ds-pulse{width:7px;height:7px;border-radius:50%;background:var(--accent)}.ds-p{font:12px -apple-system, BlinkMacSystemFont, \"SF Pro Text\", system-ui, sans-serif;color:var(--text-2)}.ds-bar{height:3px;background:rgba(255,255,255,.08);border-radius:3px;overflow:hidden}.ds-bar>div{height:100%;background:var(--accent);border-radius:3px}.ds-row{font:11.5px -apple-system, BlinkMacSystemFont, \"SF Pro Text\", system-ui, sans-serif;color:var(--text-3);font-variant-numeric:tabular-nums}@media (prefers-reduced-motion:reduce){.ds-skel::before{animation:none}}"
+    },
+    {
+      "name": "Slip",
+      "kind": "custom",
+      "refersTo": "slip",
+      "description": "A failed job collapsed to a dashed slip.",
+      "html": "<article class=\"ds-slip\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"12\" r=\"8.5\"/><path d=\"M12 7.8v5M12 16.2v.1\"/></svg><span class=\"ds-st\">Didn't finish</span><span class=\"ds-fp\">A brass lamp on a library desk</span><button aria-label=\"Try again\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M19.5 12a7.5 7.5 0 1 1-2.2-5.3\"/><path d=\"M19.5 4.5v4h-4\"/></svg></button></article>",
+      "css": ":host { --bg:#13100e; --surface:#1b1714; --raised:#241f1b; --hover:#2e2722; --line:#352d27; --line-2:#4a3f37; --text:#f3ece2; --text-2:#c2b6a7; --text-3:#9b8e80; --accent:#f0a43a; --accent-2:#f7b95c; --accent-ink:#1d1305; --accent-line:rgba(240,164,58,.45); --grease:#ea4b3c; --cream:#f4e6d4; --cream-soft:rgba(244,230,212,.08); --cream-line:rgba(244,230,212,.32); --bad:#ef6a5c; --mono:ui-monospace,\"SF Mono\",Menlo,monospace; --ease:cubic-bezier(.16,1,.3,1); } .ds-slip{display:flex;align-items:center;gap:7px;width:360px;padding:4px 4px 4px 10px;border-radius:10px;border:1px dashed rgba(239,106,92,.4);color:var(--bad);font:12.5px -apple-system, BlinkMacSystemFont, \"SF Pro Text\", system-ui, sans-serif}.ds-st{font-weight:600;white-space:nowrap}.ds-fp{flex:1;min-width:0;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ds-slip button{width:28px;height:28px;border:0;border-radius:6px;background:transparent;color:var(--text-2);display:inline-flex;align-items:center;justify-content:center;cursor:pointer}.ds-slip button:hover{background:var(--raised);color:var(--text)}.ds-slip button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Darkroom Contact Sheet",
+    "overview": "Backlot is a contact sheet on a light table in a darkroom. Every Generation is a numbered frame printed on warm film-base black, its frame number and kind burned into the rebate in amber edge print. The Creator scans the sheet, circles picks with a grease pencil, and sends the next idea from a composer docked at the foot of the sheet like a loupe and a notepad. The one job developing right now glows with safelight amber; everything else waits quietly in line.\n\nIt is an Operate surface, not a showroom. Density is moderate: a justified strip of frames that keeps each picture at its true aspect, compact 30 to 32px controls, and system type that never competes with the pictures. Character comes from the materials of film (edge print, rebate strips, safelight, grease pencil, dashed slips) rather than from decoration. The world refuses the grey SaaS dashboard: no cold greys, no purple gradient \"AI\" button, no settings-form first screen.",
+    "keyCharacteristics": [
+      "Warm film-base black ground; every neutral is warm and derived from it.",
+      "Three reserved signal colors, each with one meaning: amber (edge print and action), cream (set and selected), grease red (marks).",
+      "Frames sit flat on the sheet; only furniture that floats above it (dock, popovers, drawers, dialogs, toasts) casts shadow.",
+      "System sans for all UI; platform mono only for edge print.",
+      "Failures shrink to dashed slips so they never crowd out the work."
+    ],
+    "rules": [
+      {
+        "name": "The Reserved Amber Rule",
+        "body": "Amber is the film edge and the go signal. It appears on frame numbers, the NEW stamp, primary actions, the one developing job and the focus ring, and nowhere else. If something is amber, it is either edge print or the next thing to press.",
+        "section": "colors"
+      },
+      {
+        "name": "The Cream Means Set Rule",
+        "body": "A control that has been changed from its default, or an option that is currently chosen, turns cream. Selection is never shown in amber.",
+        "section": "colors"
+      },
+      {
+        "name": "The Grease Is For Marks Rule",
+        "body": "Grease red belongs to the Creator's hand: likes and the region brush. It is never a button fill, a status, or an error.",
+        "section": "colors"
+      },
+      {
+        "name": "The Film Base Rule",
+        "body": "No stray greys. Every neutral is a warm step from film base toward paper; a new surface or border takes an existing step rather than a fresh grey.",
+        "section": "colors"
+      },
+      {
+        "name": "The Edge Print Rule",
+        "body": "Monospace is reserved for film-edge print: frame numbers and the kind tag in the rebate (and the raw error excerpt in a failed job). It never sets UI labels, buttons or headings.",
+        "section": "typography"
+      },
+      {
+        "name": "The Tabular Count Rule",
+        "body": "Every changing number (counts, timers, steps, frame numbers) uses tabular figures so values do not jitter while a job develops.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat Sheet Rule",
+        "body": "Nothing printed on the sheet casts a shadow at rest. Shadow means \"this floats above the work\".",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** keep amber for edge print, the NEW stamp, primary actions, the developing job and the focus ring.",
+      "**Do** mark chosen and changed-from-default states in cream (cream-soft fill, cream-line border or ring).",
+      "**Do** take every new neutral from the existing warm steps (film base, sheet, raised, hover, rule, rule strong).",
+      "**Do** give every Generation a frame number in mono edge print and keep it marked NEW until seen.",
+      "**Do** show proof in pickers: a swatch, a drawn shape, an animated diagram or a one-line effect.",
+      "**Do** state time in plain minutes next to the action that spends it.",
+      "**Do** respect reduced motion: the grease loop, safelight and camera diagrams collapse to their end state."
+    ],
+    "donts": [
+      "**Don't** use amber for selection, decoration or secondary buttons.",
+      "**Don't** use grease red for anything but the Creator's marks (likes and the region brush).",
+      "**Don't** introduce cool or neutral greys, or a purple or gradient \"AI\" button.",
+      "**Don't** set UI labels, buttons or headings in monospace.",
+      "**Don't** put shadows on frames or panels that sit on the sheet.",
+      "**Don't** let failures take frame space; they become slips.",
+      "**Don't** write em or en dashes in any copy."
+    ]
+  }
+}
