@@ -26,30 +26,31 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from websockets.sync.client import connect as ws_connect
 
-HOME = Path.home()
-APP_DIR = Path(__file__).resolve().parent  # this repo; runtime data lives here too
+import config
+
+APP_DIR = Path(__file__).resolve().parent  # this repo (Backlot's folder); config.json lives here
 COMFY = "http://127.0.0.1:8188"
 COMFY_WS = "ws://127.0.0.1:8188/ws"
 # STUDIO_TEST=1: a separate test server (port 8766 or STUDIO_TEST_PORT, state in .test/) where FLUX and LTX are replaced by
-# instant ffmpeg stand-ins, for checking code paths without loading the real models.
+# instant ffmpeg stand-ins, for checking code paths without loading the real models. It has its own config in .test/
+# with every location under .test/, so it never reads or writes the real Library or outputs.
 TEST_MODE = os.environ.get("STUDIO_TEST") == "1"
 TEST_DIR = APP_DIR / ".test"
-IMAGE_DIR = TEST_DIR / "images" if TEST_MODE else HOME / "ComfyUI-Shared" / "output"
-VIDEO_DIR = TEST_DIR / "videos" if TEST_MODE else HOME / "video-gen" / "outputs"
-UPLOAD_DIR = APP_DIR / "uploads"
-LTX_DIR = HOME / "video-gen" / "ltx-2-mlx"
-LTX_MODEL = HOME / "video-gen" / "models" / "ltx-2.5-mlx-q8"
-STATE_FILE = (TEST_DIR if TEST_MODE else APP_DIR) / "jobs.json"
+CONFIG_FILE = (TEST_DIR if TEST_MODE else APP_DIR) / "config.json"
+CFG = config.load(CONFIG_FILE, migrate=not TEST_MODE)
+LIBRARY_DIR = CFG["library"]
+IMAGE_DIR = CFG["images"]
+VIDEO_DIR = CFG["videos"]
+UPLOAD_DIR = LIBRARY_DIR / "uploads"
+LTX_DIR = CFG["ltx_runner"]
+LTX_MODEL = CFG["ltx_model"]
+PLANNER_MODEL = CFG["planner_model"]
+STATE_FILE = LIBRARY_DIR / "jobs.json"
+ELEMENTS_FILE = LIBRARY_DIR / "elements.json"
 STATIC = Path(__file__).parent / "static"
 
-for d in (VIDEO_DIR, UPLOAD_DIR, IMAGE_DIR):
+for d in (LIBRARY_DIR, VIDEO_DIR, UPLOAD_DIR, IMAGE_DIR):
     d.mkdir(parents=True, exist_ok=True)
-
-ELEMENTS_FILE = APP_DIR / "elements.json"
-if TEST_MODE:  # work on a copy so tests never change the real element library
-    if ELEMENTS_FILE.exists() and not (TEST_DIR / "elements.json").exists():
-        shutil.copy2(ELEMENTS_FILE, TEST_DIR / "elements.json")
-    ELEMENTS_FILE = TEST_DIR / "elements.json"
 
 # FLUX 3 Klein sizes, about 1 megapixel, multiples of 16. The old names stay for jobs saved before aspect ratios.
 IMAGE_SIZES = {
@@ -493,6 +494,11 @@ DIRECTOR_SYSTEM = STUDIO_DIR / "director_system.txt"
 PLAN_KEYS = ["title", "camera_move", "start_frame", "final_frame", "motion", "why"]
 
 
+def planner_env():
+    """The planner reads its model from STUDIO_PLANNER_MODEL; an explicit override (a tiny test model) wins over the config."""
+    return dict(os.environ, STUDIO_PLANNER_MODEL=os.environ.get("STUDIO_PLANNER_MODEL") or str(PLANNER_MODEL))
+
+
 def plain_names(text):
     """@Mika -> Mika for text that goes to the planner (the element images are added later)."""
     return MENTION_RE.sub(lambda m: m.group(1), text)
@@ -564,7 +570,7 @@ def run_plan(job):
     update(job["id"], stage="Planning the shot (Qwen 3.5 9B)", progress=0.1)
     req = {"system": DIRECTOR_SYSTEM.read_text(), "brief": director_brief(p), "seed": job["seed"]}
     proc = subprocess.Popen(["uv", "run", "python", str(PLANNER)], cwd=LTX_DIR, stdin=subprocess.PIPE,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True, env=planner_env())
     current["proc"] = proc
     out, err = proc.communicate(json.dumps(req))
     current["proc"] = None
@@ -641,7 +647,7 @@ def run_enhance(job):
     update(job["id"], stage="Enhancing the prompt (Qwen 3.5 9B)", progress=0.2)
     req = {"system": ENHANCE_SYSTEM[p["kind"]], "brief": p["prompt"], "seed": job["seed"], "raw": True, "max_tokens": 400}
     proc = subprocess.Popen(["uv", "run", "python", str(PLANNER)], cwd=LTX_DIR, stdin=subprocess.PIPE,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True, env=planner_env())
     current["proc"] = proc
     out, err = proc.communicate(json.dumps(req))
     current["proc"] = None

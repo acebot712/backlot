@@ -1,5 +1,5 @@
-"""Fast end-to-end smoke test, no real models: starts a test-mode server (port 8766, state in .test/),
-drives image, video and the Director flow through the API, and checks the outputs.
+"""Fast end-to-end smoke test, no real models: starts a test-mode server (port 8766, state and config in .test/),
+drives image, video and the Director flow through the API, and checks the outputs and the config file.
 
 Run: cd ~/Projects/local-studio && uv run python smoke_test.py
 Add STUDIO_PLANNER_MODEL=/path/to/tiny-mlx-model to also check the planner's JSON with a tiny LLM.
@@ -9,6 +9,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
@@ -40,19 +41,64 @@ def check(name, ok, detail=""):
     return ok
 
 
+def start_server():
+    srv = subprocess.Popen([sys.executable, str(APP / "server.py")], cwd=APP, env=dict(os.environ, STUDIO_TEST="1"),
+                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    for _ in range(60):
+        try:
+            call("/api/jobs")
+            break
+        except Exception:
+            time.sleep(0.2)
+    return srv
+
+
+def stop_server(srv):
+    srv.terminate()
+    srv.wait(timeout=10)
+
+
+def config_checks():
+    """Unit-level: the migration reads the home folder, which the API under test mode must never touch."""
+    sys.path.insert(0, str(APP))
+    import config
+    results = []
+    with tempfile.TemporaryDirectory() as tmp:
+        old, new = Path(tmp) / "old", Path(tmp) / "new"
+        old.mkdir()
+        (old / "jobs.json").write_text("{}")
+        c = config.load(old / "config.json")
+        written = json.loads((old / "config.json").read_text())
+        results.append(check("existing install keeps today's locations", written == config.LEGACY and c["library"] == old.resolve()
+                             and c["images"] == (Path.home() / "ComfyUI-Shared" / "output").resolve()
+                             and c["ltx_model"] == (Path.home() / "video-gen" / "models" / "ltx-2.5-mlx-q8").resolve(), str(written)))
+        c = config.load(new / "config.json")
+        results.append(check("new install defaults under Backlot's folder", all(v.is_relative_to(new.resolve()) for v in c.values()), str(c)))
+        ext = Path(tmp) / "external-drive" / "models"
+        cfg = json.loads((new / "config.json").read_text())
+        cfg["models"] = str(ext)
+        (new / "config.json").write_text(json.dumps(cfg))
+        c = config.load(new / "config.json")
+        results.append(check("model storage can move", c["ltx_model"] == ext.resolve() / "ltx-2.5-mlx-q8"
+                             and c["planner_model"] == ext.resolve() / "qwen3.5-9b-mlx-8bit" and json.loads((new / "config.json").read_text()) == cfg,
+                             str(c)))
+    return results
+
+
 def main():
     shutil.rmtree(APP / ".test", ignore_errors=True)
-    env = dict(os.environ, STUDIO_TEST="1")
-    srv = subprocess.Popen([sys.executable, str(APP / "server.py")], cwd=APP, env=env,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
-    results = []
+    real_cfg = APP / "config.json"
+    real_before = real_cfg.read_bytes() if real_cfg.exists() else None
+    results = config_checks()
+    srv = start_server()
     try:
-        for _ in range(60):
-            try:
-                call("/api/jobs")
-                break
-            except Exception:
-                time.sleep(0.2)
+        test_cfg = APP / ".test" / "config.json"
+        results.append(check("test config written when missing", test_cfg.is_file()))
+        sys.path.insert(0, str(APP))
+        import config
+        cfg = config.load(test_cfg, migrate=False)
+        results.append(check("test mode locations stay in .test", all(v.is_relative_to((APP / ".test").resolve()) for v in cfg.values()), str(cfg)))
+        images, videos = cfg["images"], cfg["videos"]
         img = wait(call("/api/image", {"prompt": "a test cube", "size": "16:9"})[0]["id"])
         results.append(check("image job", img["status"] == "done", img.get("error", "")))
         vid = wait(call("/api/video", {"prompt": "a test clip", "seconds": "2"})[0]["id"])
@@ -68,8 +114,8 @@ def main():
 
         d = wait(call("/api/director/render", dict(brief, plan_id=plan["id"], plan=pl))["id"])
         r = d.get("result") or {}
-        files = [APP / ".test" / "images" / r.get("start", {}).get("file", "x"), APP / ".test" / "images" / r.get("final", {}).get("file", "x"),
-                 APP / ".test" / "videos" / r.get("file", "x")]
+        files = [images / r.get("start", {}).get("file", "x"), images / r.get("final", {}).get("file", "x"),
+                 videos / r.get("file", "x")]
         results.append(check("director render", d["status"] == "done" and all(f.is_file() for f in files), d.get("error", "")))
 
         c = call(f"/api/jobs/{img['id']}/collections", {"names": ["Tests", "tests", " Picks "]})
@@ -103,15 +149,35 @@ def main():
                              f"mask={mask} versions={len(root.get('versions', []))} edit={edit_job and edit_job.get('error')}"))
         ups = call("/api/uploads")
         results.append(check("masks hidden from uploads", not any("/mask_" in u["path"] for u in ups), str(ups)[:200]))
-        Path(mask).unlink(missing_ok=True)  # uploads/ is shared with the real studio
+        results.append(check("test uploads stay in .test", Path(mask).resolve().is_relative_to(cfg["library"]), mask))
         try:
             call(f"/api/jobs/{img['id']}/edit", {"instruction": "x", "mask": "data:image/jpeg;base64,AAAA"})
             results.append(check("bad mask rejected", False, "accepted a JPEG mask"))
         except urllib.error.HTTPError as err:
             results.append(check("bad mask rejected", err.code == 400, str(err.code)))
+
+        # a relocated output folder, set by editing the config, is where new images land and are served from
+        stop_server(srv)
+        moved = Path(tempfile.mkdtemp(prefix="backlot-images-"))
+        raw = json.loads(test_cfg.read_text())
+        raw["images"] = str(moved)
+        test_cfg.write_text(json.dumps(raw))
+        srv = start_server()
+        img2 = wait(call("/api/image", {"prompt": "a relocated cube", "size": "1:1"})[0]["id"])
+        f = (img2.get("result") or {}).get("file", "x")
+        try:
+            served = urllib.request.urlopen(BASE + img2["result"]["url"], timeout=10).status == 200
+        except Exception:
+            served = False
+        results.append(check("relocated image folder is honored", img2["status"] == "done" and (moved / f).is_file() and served,
+                             img2.get("error", "") or f))
+        old = next((x for x in call("/api/jobs")["jobs"] if x["id"] == img["id"]), None)
+        results.append(check("job list survives a restart", old is not None))
+        shutil.rmtree(moved, ignore_errors=True)
     finally:
-        srv.terminate()
-        srv.wait(timeout=10)
+        stop_server(srv)
+    after = real_cfg.read_bytes() if real_cfg.exists() else None
+    results.append(check("test mode leaves the real config alone", after == real_before))
     print(f"{sum(results)}/{len(results)} passed")
     sys.exit(0 if all(results) else 1)
 

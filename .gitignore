@@ -18,3 +18,8 @@ static/index.v1.html
 .impeccable/review/
 # test-mode state and stand-in outputs
 .test/
+config.json
+config.json.tmp
+/library/
+/models/
+/tools/
