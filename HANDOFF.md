@@ -22,7 +22,7 @@ Updated 2026-12-21. Model setup, measured timings and commands below the app lay
 - Fixed after that test: the final FLUX frame copied the start frame's pose (lantern stayed on the ground, so the video lifted it and put it back). The final-frame prefix now keeps only identity, outfits, colors and style from `<ref_image_0>`. A single-frame check was queued; confirm it (and restart the server so the fix applies) before trusting it.
 
 ## Testing (user rule: tiny models or stubs for code tests)
-- `uv run python smoke_test.py`: starts a `STUDIO_TEST=1` server on port 8766 with state in `.test/` (copies of jobs and elements, never the real ones), replaces FLUX, LTX and the planner with instant ffmpeg stand-ins and a canned plan, and drives image, video, plan, Director render, collections and estimate. About 2 s, 6 checks.
+- `uv run python smoke_test.py`: starts a `STUDIO_TEST=1` server on port 8766 with its own state in `.test/` (a fresh job list and a copy of the elements, never the real files), replaces FLUX, LTX and the planner with instant ffmpeg stand-ins and a canned plan, and drives image, video, plan, Director render, collections and estimate. About 2 s, 6 checks.
 - For planner JSON format checks set `STUDIO_PLANNER_MODEL` to a tiny MLX model. Candidate: `mlx-community/Qwen3.5-0.8B-4bit` (0.65 GB). Not downloaded yet; ask first.
 - Use the full models only for real quality checks the user wants to see.
 
@@ -31,7 +31,7 @@ Updated 2026-12-21. Model setup, measured timings and commands below the app lay
 - Library search. Results: search, sort (newest, oldest, liked first, longest render), collections ("Add to..." on any result, filter by collection).
 
 ## Higgsfield
-- Read-only connector only in that session. The user added the full connector (`mcp.higgsfield.ai/mcp`, `/anime-studio`) mid-session; it loads in a new session. Their balance was 0 credits on the free plan, so ask before any paid generation.
+- The full Higgsfield connector (`mcp.higgsfield.ai/mcp`) works in new and forked sessions. Balance: 0 credits, free plan, so ask before any paid generation. Its `/anime-studio` reference guides are free to read with `get_preset_instructions` and were the source for the planner rewrite.
 - Taken from their model catalog into the planner prompt: genre-driven camera grammar (Cinema Studio genres), one move per shot, optional slow-motion beat at the payoff.
 
 ## Other sessions
