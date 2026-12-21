@@ -1,7 +1,7 @@
 """Director shot planner: runs a local instruct LLM on the GPU through mlx-lm and prints one JSON plan.
 
 Run inside the ltx-2-mlx environment (it has mlx-lm):
-  cd ~/video-gen/ltx-2-mlx && uv run python ~/video-gen/studio/planner.py < request.json
+  cd ~/video-gen/ltx-2-mlx && uv run python ~/Projects/local-studio/planner.py < request.json
 request.json: {"system": "...", "brief": "...", "seed": 1}
 Prints a single line: {"plan": {...} or null, "raw": "...", "seconds": n}
 """

@@ -1,6 +1,6 @@
 """Local Studio: one local page for FLUX 3 Klein images (via ComfyUI) and LTX-2.5 video (via ltx-2-mlx).
 
-Run: cd ~/video-gen/studio && uv run python server.py   (serves http://127.0.0.1:8765)
+Run: cd ~/Projects/local-studio && uv run python server.py   (serves http://127.0.0.1:8765)
 """
 import json
 import math
@@ -26,20 +26,21 @@ from pydantic import BaseModel
 from websockets.sync.client import connect as ws_connect
 
 HOME = Path.home()
+APP_DIR = Path(__file__).resolve().parent  # this repo; runtime data lives here too
 COMFY = "http://127.0.0.1:8188"
 COMFY_WS = "ws://127.0.0.1:8188/ws"
 IMAGE_DIR = HOME / "ComfyUI-Shared" / "output"
 VIDEO_DIR = HOME / "video-gen" / "outputs"
-UPLOAD_DIR = HOME / "video-gen" / "studio" / "uploads"
+UPLOAD_DIR = APP_DIR / "uploads"
 LTX_DIR = HOME / "video-gen" / "ltx-2-mlx"
 LTX_MODEL = HOME / "video-gen" / "models" / "ltx-2.5-mlx-q8"
-STATE_FILE = HOME / "video-gen" / "studio" / "jobs.json"
+STATE_FILE = APP_DIR / "jobs.json"
 STATIC = Path(__file__).parent / "static"
 
 for d in (VIDEO_DIR, UPLOAD_DIR):
     d.mkdir(parents=True, exist_ok=True)
 
-ELEMENTS_FILE = HOME / "video-gen" / "studio" / "elements.json"
+ELEMENTS_FILE = APP_DIR / "elements.json"
 
 # FLUX 3 Klein sizes, about 1 megapixel, multiples of 16. The old names stay for jobs saved before aspect ratios.
 IMAGE_SIZES = {
@@ -408,7 +409,7 @@ def run_video(job, p=None, run=None, label="", span=(0.0, 1.0)):
 
 # ---------------------------------------------------------------- Director (plan a shot, then frames + video)
 
-STUDIO_DIR = HOME / "video-gen" / "studio"
+STUDIO_DIR = APP_DIR
 PLANNER = STUDIO_DIR / "planner.py"
 DIRECTOR_SYSTEM = STUDIO_DIR / "director_system.txt"
 PLAN_KEYS = ["title", "camera_move", "start_frame", "final_frame", "motion", "why"]
@@ -966,7 +967,7 @@ def image_path(job_id: str):
     return {"path": str(IMAGE_DIR / job["result"]["file"])}
 
 
-COMFY_FLAG = HOME / "video-gen" / "studio" / ".opened-comfy"  # written by start.sh when it launched Comfy Desktop
+COMFY_FLAG = APP_DIR / ".opened-comfy"  # written by start.sh when it launched Comfy Desktop
 
 
 def shutdown():
