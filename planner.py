@@ -11,7 +11,10 @@ import sys
 import time
 from pathlib import Path
 
-MODEL = Path.home() / "video-gen" / "models" / "qwen3.5-9b-mlx-8bit"
+import os
+
+# STUDIO_PLANNER_MODEL overrides the model, e.g. a tiny one for format tests.
+MODEL = Path(os.environ.get("STUDIO_PLANNER_MODEL") or Path.home() / "video-gen" / "models" / "qwen3.5-9b-mlx-8bit")
 KEYS = ["title", "camera_move", "start_frame", "final_frame", "motion", "why"]
 
 
@@ -47,10 +50,10 @@ def main():
         prompt = tok.apply_chat_template(msgs, add_generation_prompt=True, tokenize=False)
     sampler = make_sampler(temp=0.7, top_p=0.9)
     plan, raw = None, ""
-    for attempt in range(2):  # one retry if the reply is not valid JSON
-        raw = generate(model, tok, prompt=prompt, max_tokens=1400, sampler=sampler, verbose=False)
-        plan = parse(raw)
-        if plan:
+    for attempt in range(1 if req.get("raw") else 2):  # one retry if the reply is not valid JSON; raw text requests skip it
+        raw = generate(model, tok, prompt=prompt, max_tokens=int(req.get("max_tokens", 2000)), sampler=sampler, verbose=False)
+        plan = None if req.get("raw") else parse(raw)
+        if plan or req.get("raw"):
             break
     print(json.dumps({"plan": plan, "raw": raw, "seconds": round(time.time() - t, 1)}))
 

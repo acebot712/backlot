@@ -2,6 +2,7 @@
 
 Run: cd ~/Projects/local-studio && uv run python server.py   (serves http://127.0.0.1:8765)
 """
+import base64
 import json
 import math
 import os
@@ -29,18 +30,26 @@ HOME = Path.home()
 APP_DIR = Path(__file__).resolve().parent  # this repo; runtime data lives here too
 COMFY = "http://127.0.0.1:8188"
 COMFY_WS = "ws://127.0.0.1:8188/ws"
-IMAGE_DIR = HOME / "ComfyUI-Shared" / "output"
-VIDEO_DIR = HOME / "video-gen" / "outputs"
+# STUDIO_TEST=1: a separate test server (port 8766, state in .test/) where FLUX and LTX are replaced by
+# instant ffmpeg stand-ins, for checking code paths without loading the real models.
+TEST_MODE = os.environ.get("STUDIO_TEST") == "1"
+TEST_DIR = APP_DIR / ".test"
+IMAGE_DIR = TEST_DIR / "images" if TEST_MODE else HOME / "ComfyUI-Shared" / "output"
+VIDEO_DIR = TEST_DIR / "videos" if TEST_MODE else HOME / "video-gen" / "outputs"
 UPLOAD_DIR = APP_DIR / "uploads"
 LTX_DIR = HOME / "video-gen" / "ltx-2-mlx"
 LTX_MODEL = HOME / "video-gen" / "models" / "ltx-2.5-mlx-q8"
-STATE_FILE = APP_DIR / "jobs.json"
+STATE_FILE = (TEST_DIR if TEST_MODE else APP_DIR) / "jobs.json"
 STATIC = Path(__file__).parent / "static"
 
-for d in (VIDEO_DIR, UPLOAD_DIR):
+for d in (VIDEO_DIR, UPLOAD_DIR, IMAGE_DIR):
     d.mkdir(parents=True, exist_ok=True)
 
 ELEMENTS_FILE = APP_DIR / "elements.json"
+if TEST_MODE:  # work on a copy so tests never change the real element library
+    if ELEMENTS_FILE.exists() and not (TEST_DIR / "elements.json").exists():
+        shutil.copy2(ELEMENTS_FILE, TEST_DIR / "elements.json")
+    ELEMENTS_FILE = TEST_DIR / "elements.json"
 
 # FLUX 3 Klein sizes, about 1 megapixel, multiples of 16. The old names stay for jobs saved before aspect ratios.
 IMAGE_SIZES = {
@@ -83,6 +92,26 @@ TEMPOS = {
     "slow": "slow, calm pacing with gentle, steady camera movement",
     "moderate": "natural, moderate pacing",
     "fast": "fast-paced, energetic action with quick camera moves",
+    "slowmo": "shot in slow motion, every movement stretched and graceful",
+    "speed-ramp": "speed ramp: real-time action that slows into slow motion at the key moment, then snaps back",
+    "timelapse": "timelapse, time visibly compressed, light and crowds moving fast",
+}
+# Camera moves for video (Higgsfield-style presets): appended to the prompt as one clear instruction
+CAMERAS = {
+    "static": "static locked-off camera, no camera movement",
+    "push-in": "slow dolly push-in toward the subject",
+    "pull-out": "slow dolly pull-back that reveals the surroundings",
+    "pan-left": "smooth pan to the left across the scene",
+    "pan-right": "smooth pan to the right across the scene",
+    "tilt-up": "camera tilts up from the ground to the subject and sky",
+    "crane-up": "crane shot rising up and over the scene",
+    "orbit": "camera orbits around the subject in a smooth arc",
+    "tracking": "tracking shot moving alongside the subject as it moves",
+    "handheld": "handheld camera with natural, subtle shake",
+    "crash-zoom": "sudden fast crash zoom into the subject",
+    "dolly-zoom": "dolly zoom, vertigo effect: the background stretches while the subject stays the same size",
+    "fpv": "FPV drone shot flying fast and low through the scene",
+    "bullet-time": "bullet time: the action freezes while the camera sweeps around the subject",
 }
 LANGUAGES = ["English", "Japanese", "Spanish", "French", "German", "Hindi", "Korean", "Mandarin Chinese", "Portuguese", "Italian"]
 
@@ -101,6 +130,8 @@ def preset_text(p, kind):
     s = ". ".join(x[0].upper() + x[1:] for x in parts)
     if s:
         s = " Style: " + s + "."
+    if kind == "video" and p.get("camera") in CAMERAS:
+        s += f" Camera: {CAMERAS[p['camera']]}."
     if kind == "video" and p.get("language") in LANGUAGES:
         s += f" Any spoken dialogue is in {p['language']}."
     return s
@@ -229,7 +260,7 @@ def comfy_upload(path: str) -> str:
     return f"{res['subfolder']}/{res['name']}" if res.get("subfolder") else res["name"]
 
 
-def image_graph(p, seed, ref_names=(), prompt=None):
+def image_graph(p, seed, ref_names=(), prompt=None, mask_name=None, orig_size=None):
     W, H = IMAGE_SIZES.get(p["size"], IMAGE_SIZES["1:1"])
     base = p["quality"] == "max"
     shift = math.log(16.0)
@@ -262,7 +293,25 @@ def image_graph(p, seed, ref_names=(), prompt=None):
         ks["positive"], ks["negative"] = ["17", 0], ["17", 1]
         if p["size"] == "ref":  # output takes the first reference's size
             ks["latent_image"] = ["17", 2]
+        if mask_name and orig_size:
+            # area edit: paste the edited pixels back onto the original only where the mask is white
+            g["m1"] = {"class_type": "LoadImageMask", "inputs": {"image": mask_name, "channel": "red"}}
+            g["m2"] = {"class_type": "ImageScale", "inputs": {"image": ["108", 0], "upscale_method": "lanczos",
+                                                              "width": orig_size[0], "height": orig_size[1], "crop": "disabled"}}
+            g["m3"] = {"class_type": "ImageCompositeMasked", "inputs": {"destination": ["r0", 0], "source": ["m2", 0],
+                                                                        "x": 0, "y": 0, "resize_source": False, "mask": ["m1", 0]}}
+            g["9"]["inputs"]["images"] = ["m3", 0]
     return g
+
+
+def image_size(path):
+    """(width, height) of an image file, via macOS sips."""
+    out = subprocess.run(["sips", "-g", "pixelWidth", "-g", "pixelHeight", str(path)], capture_output=True, text=True).stdout
+    w = re.search(r"pixelWidth: (\d+)", out)
+    h = re.search(r"pixelHeight: (\d+)", out)
+    if not (w and h):
+        raise RuntimeError(f"Could not read the size of {Path(path).name}.")
+    return int(w.group(1)), int(h.group(1))
 
 
 def ensure_comfy(job):
@@ -277,10 +326,33 @@ def ensure_comfy(job):
             raise RuntimeError("ComfyUI is not reachable on port 8188. Open Comfy Desktop and try again.")
 
 
+def fake_image(job, p, run, label, span):
+    """Test mode: a flat 256 px image at the requested aspect, made instantly with ffmpeg."""
+    W, H = IMAGE_SIZES.get(p["size"], IMAGE_SIZES["1:1"])
+    name = f"test_{job['id'][:6]}_{uuid.uuid4().hex[:4]}.png"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c=0x{job['seed'] % 0xFFFFFF:06x}:s={W // 4}x{H // 4}",
+                    "-frames:v", "1", str(IMAGE_DIR / name)], check=True)
+    update(job["id"], progress=span[1], stage=label + "Test image")
+    return {"kind": "image", "file": name, "url": f"/files/images/{name}"}
+
+
+def fake_video(job, p, run, label, span):
+    """Test mode: a tiny clip of the requested length (the start image if given, else a test pattern) with a tone."""
+    secs = 2 if p["seconds"] == "auto" else float(p["seconds"])
+    name = f"test_{job['id'][:6]}.mp4"
+    src = ["-loop", "1", "-i", p["image"]] if p.get("image") else ["-f", "lavfi", "-i", "testsrc=s=160x96"]
+    subprocess.run(["ffmpeg", "-v", "error", "-y", *src, "-f", "lavfi", "-i", "sine=f=440", "-t", str(secs),
+                    "-vf", "scale=160:-2", "-pix_fmt", "yuv420p", "-shortest", str(VIDEO_DIR / name)], check=True)
+    update(job["id"], progress=span[1], stage=label + "Test video")
+    return {"kind": "video", "file": name, "url": f"/files/videos/{name}"}
+
+
 def run_image(job, p=None, run=None, label="", span=(0.0, 1.0)):
     """Render one FLUX image. Director jobs pass their own params, prompt, stage label and progress span."""
-    ensure_comfy(job)
     p = p or job["params"]
+    if TEST_MODE:
+        return fake_image(job, p, run, label, span)
+    ensure_comfy(job)
     lo, hi = span
     client = uuid.uuid4().hex
     with ws_connect(f"{COMFY_WS}?clientId={client}", open_timeout=10) as ws:
@@ -289,7 +361,11 @@ def run_image(job, p=None, run=None, label="", span=(0.0, 1.0)):
         if refs:
             update(job["id"], stage=f"{label}Uploading {len(refs)} reference image(s)")
         ref_names = [comfy_upload(r) for r in refs]
-        res = comfy("/prompt", {"prompt": image_graph(p, job["seed"], ref_names, run["prompt"]), "client_id": client})
+        mask_name = orig_size = None
+        if p.get("mask") and refs:  # area edit: the mask matches the original (ref 0) pixel for pixel
+            mask_name, orig_size = comfy_upload(p["mask"]), image_size(refs[0])
+        res = comfy("/prompt", {"prompt": image_graph(p, job["seed"], ref_names, run["prompt"], mask_name, orig_size),
+                                "client_id": client})
         pid = res["prompt_id"]
         update(job["id"], comfy_prompt_id=pid, stage=f"{label}Loading models")
         while True:
@@ -343,6 +419,8 @@ def video_dims(p):
 def run_video(job, p=None, run=None, label="", span=(0.0, 1.0)):
     p = p or job["params"]
     lo, hi = span
+    if TEST_MODE:
+        return fake_video(job, p, run, label, span)
     comfy_free()  # give LTX the memory ComfyUI was holding
     W, H = video_dims(p)
     fps = int(p.get("fps") or 24)
@@ -432,6 +510,8 @@ def director_brief(p):
         parts.append(f"TEMPO: {TEMPOS[p['tempo']]}")
     if p.get("language") in LANGUAGES:
         parts.append(f"DIALOGUE LANGUAGE: {p['language']}")
+    if p.get("camera") in CAMERAS:
+        parts.append(f"CAMERA MOVE (requested, use it): {CAMERAS[p['camera']]}")
     parts.append(f"ASPECT RATIO: {p['size']}")
     parts.append("LENGTH: " + ("about 5 seconds" if p["seconds"] == "auto" else f"{p['seconds']} seconds"))
     return "\n".join(parts)
@@ -470,6 +550,16 @@ def estimate(p):
 
 def run_plan(job):
     p = job["params"]
+    if TEST_MODE and not os.environ.get("STUDIO_PLANNER_MODEL"):  # wiring tests: no LLM at all
+        ents = director_elements(p)
+        who = plain_names(p["who"]).split(",")[0]
+        plan = {"title": "Test plan", "camera_move": "slow push-in",
+                "start_frame": f"Medium shot of {who} before the action. " + plain_names(p["where"]),
+                "final_frame": f"Close-up of {who} after the action. " + plain_names(p["where"]),
+                "motion": "SOUND. Room tone. ACTION. 0-1s " + plain_names(p["what"]) + " TALK. No dialogue.",
+                "why": f"Canned test plan ({len(ents)} element(s) mentioned)."}
+        update(job["id"], progress=1.0, stage="Test plan")
+        return {"kind": "plan", "plan": plan, "brief": director_brief(p), "seconds": 0, "estimate": estimate(p)}
     comfy_free()  # the planner needs GPU memory too
     update(job["id"], stage="Planning the shot (Qwen 3.5 9B)", progress=0.1)
     req = {"system": DIRECTOR_SYSTEM.read_text(), "brief": director_brief(p), "seed": job["seed"]}
@@ -504,9 +594,10 @@ def run_director(job):
                       "Start frame: ", (0.0, 0.08))
     update(job["id"], partial={"start": start})
     start_path = str(IMAGE_DIR / start["file"])
-    final_prompt = ("Same characters, outfits, setting and art style as <ref_image_0>. "
-                    + frame_prompt(plan["final_frame"], ents, 1) + style)
-    final = run_image(job, img_p, {"prompt": final_prompt, "refs": [start_path] + imgs}, "Final frame: ", (0.08, 0.16))
+    # The final frame gets identity from the Element images only. Passing the start frame as a reference made
+    # FLUX Klein copy its pose and composition (verified with a real render), so the payoff never appeared.
+    final_prompt = frame_prompt(plan["final_frame"], ents, 0) + style
+    final = run_image(job, img_p, {"prompt": final_prompt, "refs": imgs}, "Final frame: ", (0.08, 0.16))
     update(job["id"], partial={"start": start, "final": final})
     vp = dict(p, image=start_path, end_image=str(IMAGE_DIR / final["file"]), look_image=None)
     motion = plan["motion"].strip()
@@ -514,9 +605,55 @@ def run_director(job):
         motion = f"Camera: {plan['camera_move']}. " + motion
     if motion and motion[-1] not in ".!?":
         motion += "."
-    video = run_video(job, vp, {"prompt": plain_names(motion) + preset_text(p, "video"), "guides": []},
+    # the plan already carries the camera move, so the camera preset is not repeated here
+    video = run_video(job, vp, {"prompt": plain_names(motion) + preset_text(dict(p, camera="auto"), "video"), "guides": []},
                       "Video: ", (0.16, 1.0))
     return dict(video, kind="director", start=start, final=final)
+
+
+# ---------------------------------------------------------------- Enhance prompt (same local LLM as the planner)
+
+ENHANCE_SYSTEM = {
+    "image": ("You rewrite a short image idea into one vivid, specific prompt for an image model. Describe the subject, setting, "
+              "composition and framing, lighting, lens or medium, and mood, in 40 to 90 words of plain prose. Keep every subject, "
+              "detail, quoted text and style the user gave. Keep tokens like @Name and <ref_image_0> exactly as written. "
+              "Reply with the prompt only: no preamble, no quotes, no Markdown."),
+    "video": ("You rewrite a short video idea into one prompt for a text-to-video model with sound. In 50 to 110 words of plain prose, "
+              "in time order: the setting and light, the subject and what it does, one clear camera move, and the sounds (ambience, "
+              "effects, any short dialogue in quotes). Keep every subject and detail the user gave. Keep tokens like @Name exactly "
+              "as written. Reply with the prompt only: no preamble, no quotes, no Markdown."),
+}
+
+
+def clean_text(raw):
+    text = re.sub(r"<think>.*?</think>", "", raw, flags=re.S).strip()
+    text = re.sub(r"^```\w*|```$", "", text, flags=re.M).strip()
+    text = re.sub(r"^(here is|here's|prompt:|rewritten prompt:)[^\n]*\n", "", text, flags=re.I).strip()
+    return text.strip('"').strip()
+
+
+def run_enhance(job):
+    p = job["params"]
+    if TEST_MODE and not os.environ.get("STUDIO_PLANNER_MODEL"):  # wiring tests: no LLM at all
+        update(job["id"], progress=1.0, stage="Test enhance")
+        return {"kind": "text", "text": p["prompt"].strip() + ", enhanced with more detail (test)"}
+    comfy_free()  # the LLM needs GPU memory too
+    update(job["id"], stage="Enhancing the prompt (Qwen 3.5 9B)", progress=0.2)
+    req = {"system": ENHANCE_SYSTEM[p["kind"]], "brief": p["prompt"], "seed": job["seed"], "raw": True, "max_tokens": 400}
+    proc = subprocess.Popen(["uv", "run", "python", str(PLANNER)], cwd=LTX_DIR, stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+    current["proc"] = proc
+    out, err = proc.communicate(json.dumps(req))
+    current["proc"] = None
+    if job.get("cancel"):
+        raise RuntimeError("Cancelled")
+    line = next((l for l in reversed(out.splitlines()) if l.startswith("{")), None)
+    if proc.returncode != 0 or not line:
+        raise RuntimeError(f"Enhance failed (exit {proc.returncode}).\n{err[-800:]}")
+    text = clean_text(json.loads(line)["raw"])
+    if not text:
+        raise RuntimeError("The model returned an empty prompt. Try again.")
+    return {"kind": "text", "text": text}
 
 
 # ---------------------------------------------------------------- worker
@@ -537,7 +674,8 @@ def worker():
         current["id"] = job_id
         update(job_id, status="running", started=time.time(), stage="Starting", progress=0.0)
         try:
-            runner = {"image": run_image, "video": run_video, "plan": run_plan, "director": run_director}[job["type"]]
+            runner = {"image": run_image, "video": run_video, "plan": run_plan, "director": run_director,
+                      "enhance": run_enhance}[job["type"]]
             result = runner(job)
             update(job_id, status="done", finished=time.time(), result=result, progress=1.0, stage="Done")
             root_id = job["params"].get("edit_of")
@@ -571,6 +709,7 @@ class Presets(BaseModel):
     color: str = "auto"
     tempo: str = "auto"
     language: str = "auto"
+    camera: str = "auto"  # a CAMERAS key, video only
 
 
 class ImageReq(Presets):
@@ -728,6 +867,40 @@ async def upload(file: UploadFile = File(...)):
 class EditReq(BaseModel):
     instruction: str
     quality: str = "fast"
+    mask: str | None = None  # data:image/png;base64 at the image's own size: white = change, black = keep
+
+
+def save_mask(data_url):
+    """Store a browser-painted mask PNG in uploads and return its path."""
+    head, _, b64 = data_url.partition(",")
+    if head != "data:image/png;base64" or not b64:
+        raise HTTPException(400, "The area mask must be a PNG.")
+    try:
+        raw = base64.b64decode(b64, validate=True)
+    except ValueError:
+        raise HTTPException(400, "The area mask could not be read.")
+    if len(raw) > 40_000_000 or not raw.startswith(b"\x89PNG"):
+        raise HTTPException(400, "The area mask is not a valid PNG.")
+    dest = UPLOAD_DIR / f"mask_{uuid.uuid4().hex[:10]}.png"
+    dest.write_bytes(raw)
+    return str(dest)
+
+
+class EnhanceReq(BaseModel):
+    prompt: str
+    kind: str = "image"  # image or video
+
+
+@app.post("/api/enhance")
+def enhance(r: EnhanceReq):
+    """Queue a prompt rewrite. It runs next (front of the queue); the UI reads result.text and then removes the job."""
+    if not r.prompt.strip():
+        raise HTTPException(400, "Write a prompt to enhance.")
+    if r.kind not in ENHANCE_SYSTEM:
+        raise HTTPException(400, "Kind must be image or video.")
+    if len(r.prompt) > 4000:
+        raise HTTPException(400, "That prompt is too long to enhance.")
+    return enqueue("enhance", {"prompt": r.prompt.strip(), "kind": r.kind}, -1, front=True)
 
 
 def current_path(job):
@@ -748,6 +921,8 @@ def edit(job_id: str, r: EditReq):
               "Keep everything else in the image unchanged: composition, lighting, colors and all other details.")
     params = {"prompt": prompt, "size": "ref", "quality": r.quality, "seed": -1,
               "refs": [current_path(root)], "edit_of": job_id, "instruction": r.instruction.strip()}
+    if r.mask:
+        params["mask"] = save_mask(r.mask)
     return enqueue("image", params, -1, resolve("image", params))
 
 
@@ -816,7 +991,8 @@ def set_collections(job_id: str, r: CollectionsReq):
 
 @app.get("/api/uploads")
 def list_uploads():
-    files = sorted((f for f in UPLOAD_DIR.iterdir() if f.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")),
+    files = sorted((f for f in UPLOAD_DIR.iterdir() if f.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")
+                    and not f.name.startswith(("mask_", "element_"))),  # area masks and element copies are internal
                    key=lambda f: f.stat().st_mtime, reverse=True)
     return [{"path": str(f), "url": "/api/local-file?path=" + urllib.parse.quote(str(f))} for f in files]
 
@@ -864,7 +1040,7 @@ def delete_element(eid: str):
 
 @app.get("/api/options")
 def options():
-    return {"styles": list(STYLES), "genres": GENRES, "colors": list(COLORS), "tempos": list(TEMPOS),
+    return {"styles": list(STYLES), "genres": GENRES, "colors": list(COLORS), "tempos": list(TEMPOS), "cameras": list(CAMERAS),
             "languages": LANGUAGES, "aspects": ASPECTS, "video_sizes": VIDEO_SIZES,
             "image_sizes": {a: IMAGE_SIZES[a] for a in ASPECTS}}
 
@@ -1015,4 +1191,4 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 if __name__ == "__main__":
     load_state()
     threading.Thread(target=worker, daemon=True).start()
-    uvicorn.run(app, host="127.0.0.1", port=8765, log_level="warning")
+    uvicorn.run(app, host="127.0.0.1", port=8766 if TEST_MODE else 8765, log_level="warning")

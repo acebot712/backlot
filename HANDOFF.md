@@ -14,25 +14,43 @@ Updated 2026-12-21. Model setup, measured timings and commands below the app lay
 - Restart only when the queue is idle: `curl -s http://127.0.0.1:8765/api/jobs` (count queued/running), then `pkill -f "$HOME/Projects/local-studio/.venv/bin/python server.py"` and `~/Projects/local-studio/start.sh`.
 
 ## Director mode (built and tested end to end)
-- Video tab, model chip "✦ Director": Who / Where / What fields (`@elements` work), presets, aspect, resolution, length, quality.
+- Director mode in the composer: Who / Where / What fields (`@elements` work), presets, aspect, resolution, length, quality.
 - "Plan shot" queues a `plan` job at the FRONT of the queue (runs next, never alongside FLUX or LTX). `planner.py` runs Qwen 3.5 9B 8-bit through mlx-lm in the ltx-2-mlx venv (`~/video-gen/models/qwen3.5-9b-mlx-8bit`), ~19 s, lenient JSON parse with one retry; unparsed replies land in the Motion field for manual editing.
 - Plan card: editable title, camera move, start frame, final frame, motion, plus res/quality selects and a render-time estimate (from measured runs) instead of credits. "Approve and render" queues a `director` job: FLUX start frame (element images as refs), FLUX final frame (start frame + element images as refs), then LTX with start frame at 0 and final frame as `last ... guide`. One card shows the video plus both frames.
 - Measured: 480p 16:9 5 s draft render 365 s. Frames with references take ~2 min each, longer than the 75 s the estimate assumes; adjust `estimate()` after a few more runs.
-- Known quality issue: the planner's start frame sometimes already contains the payoff (e.g. lanterns already lit), so the final frame differs little. Fix by tightening `director_system.txt` (start frame must show the "before" state) and re-testing.
+- Planner prompt (`director_system.txt`) rewritten from Higgsfield Anime Studio's direction guides (summarized, not copied): ending first, a planted clue, start frame shows only the "before" state, motion as SOUND / SETTING / CHARACTERS / LOOK / timed ACTION beats / TALK, one staging approach by action type (movement, contact, quiet people, light and weather, change of reality). Re-test: before/after now reads clearly (dim lanterns to lit forest).
+- Fixed after that test: the final FLUX frame copied the start frame's pose (lantern stayed on the ground, so the video lifted it and put it back). Rewording the prompt did not help (verified). The fix: the final frame no longer gets the start frame as a reference at all; identity comes from the Element images, style from the shared style text and seed. Verified with a real render (89 s): the final frame now shows the payoff (Foxy holding the lantern high, forest lit) with the same character and style.
+
+## Testing (user rule: tiny models or stubs for code tests)
+- `uv run python smoke_test.py`: starts a `STUDIO_TEST=1` server on port 8766 with its own state in `.test/` (a fresh job list and a copy of the elements, never the real files), replaces FLUX, LTX and the planner with instant ffmpeg stand-ins and a canned plan, and drives image, video, plan, Director render, collections and estimate. About 2 s, 6 checks.
+- For planner JSON format checks set `STUDIO_PLANNER_MODEL` to a tiny MLX model. Candidate: `mlx-community/Qwen3.5-0.8B-4bit` (0.65 GB). Not downloaded yet; ask first.
+- Use the full models only for real quality checks the user wants to see.
 
 ## Also added this session
 - Templates gallery on the Image tab (12 starting points, photo ones ask for a photo as `<ref_image_0>`). No preview thumbnails yet.
 - Library search. Results: search, sort (newest, oldest, liked first, longest render), collections ("Add to..." on any result, filter by collection).
 
+## UI overhaul (branch `ui-overhaul`)
+- Layout: top bar (All / Images / Videos / Liked, search, ComfyUI status, Queue with live progress, Assets, Quit), a feed grouped by day in a masonry grid, and a composer docked at the bottom with three modes: Image, Video, Director.
+- Tiles show only the media; hover gives like, animate, variation and a More menu. Failed and cancelled jobs shrink to a small tile with Retry, Edit prompt and Dismiss. Running jobs show stage, progress, elapsed and time left. Shot plans are compact until "Review" expands the editor.
+- Viewer (click any result): large media, arrow keys to browse, L to like, Esc to close; prompt with copy, settings, seed, Director frames, version undo/redo, edit box, and all actions.
+- Area edit ("Select area" in the viewer): paint a mask; `/api/jobs/{id}/edit` takes `mask` (PNG data URL, saved as `uploads/mask_*.png`); the FLUX edit is pasted back over the original only inside the mask with `LoadImageMask` + `ImageScale` + `ImageCompositeMasked`. Checked in test mode only; confirm on a real image.
+- Enhance prompt: `/api/enhance` queues an `enhance` job at the front of the queue; it runs `planner.py` with `raw: true` (no JSON retry) and a rewrite system prompt; the UI swaps the text in with Undo and then deletes the job. Not run on the real model yet.
+- Camera moves (Higgsfield-style, 14 presets with animated diagrams) and speed effects (slow motion, speed ramp, timelapse) are new presets: `camera` in `Presets`, `CAMERAS` and extra `TEMPOS` in `server.py`. Director passes the camera to the planner as a requested move.
+- Time estimates on the Generate button and in the queue come from the median of your own past runs, with fixed fallbacks.
+- Drop or paste images onto the composer: image mode adds references, video mode fills start, end, then look.
+- `smoke_test.py` covers cameras, enhance, area edit, mask validation: 12 checks.
+
 ## Higgsfield
-- Read-only connector only in that session. The user added the full connector (`mcp.higgsfield.ai/mcp`, `/anime-studio`) mid-session; it loads in a new session. Their balance was 0 credits on the free plan, so ask before any paid generation.
+- The full Higgsfield connector (`mcp.higgsfield.ai/mcp`) works in new and forked sessions. Balance: 0 credits, free plan, so ask before any paid generation. Its `/anime-studio` reference guides are free to read with `get_preset_instructions` and were the source for the planner rewrite.
 - Taken from their model catalog into the planner prompt: genre-driven camera grammar (Cinema Studio genres), one move per shot, optional slow-motion beat at the payoff.
 
 ## Other sessions
-- A "Local studio app UI/UX overhaul" session worked in the old folder (it only made `*.pre-overhaul.*` backups, no edits). Its cwd now resolves through the symlink. Coordinate before both edit `static/index.html`.
+- The "Local studio app UI/UX overhaul" session rebuilt `static/index.html` and added the server endpoints above on branch `ui-overhaul`. Coordinate before two sessions edit `static/index.html` or `server.py` at once.
 
 ## Backlog
 - Template thumbnails (generate one sample each with FLUX).
 - Planner prompt tuning (see above); 1080p Director timing and memory not measured yet.
-- ChatGPT Images parity: resize/outpaint, point edits (`CreateBoundingBoxes`, `Flux3LayoutPrompt`), remove brush, transparent background, sketch, looping GIFs, prompt sharing. Video: extend/retake (LTX `extend`/`retake`), stitching, trim editor.
+- ChatGPT Images parity: resize/outpaint, point edits (`CreateBoundingBoxes`, `Flux3LayoutPrompt`), remove brush, transparent background, sketch, looping GIFs, prompt sharing. Video: extend/retake (LTX `extend`/`retake`), stitching, trim editor. (Area edit and enhance prompt are done.)
+- Upscale and background removal: ComfyUI has the nodes (`ImageUpscaleWithModel`, `RemoveBackground`) but no model files are installed; each needs a download first (ask).
 - Higgsfield Anime Studio extras: script import into scenes and episodes, clips up to 45 s (LTX tested to 5 s; cap is 20 s).
