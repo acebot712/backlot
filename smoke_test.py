@@ -1,7 +1,8 @@
 """Fast end-to-end smoke test, no real models: starts a test-mode server (port 8766, state and config in .test/),
 drives image, video and the Director flow through the API, and checks the outputs and the config file. Then runs the
 backlot command against another test-mode server on a spare port (start, start again, status, stop, stop again).
-Also drives a three-Shot Scene (a Cut, then a Continue) through the API and checks that Scenes persist across a restart.
+Also drives a three-Shot Scene (a Cut, then a Continue) through the API, edits it (rename, replace, reorder, remove,
+Collections, search, Extend, delete with and without the Trash) and checks that Scenes persist across a restart.
 It also runs setup's dry-run checks (setup_test.py: fake machine facts, a fake model folder, no network).
 
 Run: cd ~/Projects/local-studio && uv run python smoke_test.py
@@ -386,10 +387,134 @@ def scene_checks(results, brief, d):
         results.append(check("original Shots unchanged after assembling",
                              all(f.is_file() and (f.stat().st_size, f.stat().st_mtime_ns) == before[f] for f in originals),
                              str([str(f) for f in originals if not f.is_file()])))
-        return sc["id"], a["id"]
+        return sc["id"], a["id"], (d, d2, d3, p2, pl2)
     finally:
         call(f"/api/elements/{foxy['id']}", method="DELETE")
         Path(foxy["image"]).unlink(missing_ok=True)  # uploads/ is shared with the real studio
+
+
+def http_error(fn):
+    """Run a call expected to fail: (status code, parsed detail), or (None, None) if it succeeded."""
+    try:
+        fn()
+        return None, None
+    except urllib.error.HTTPError as err:
+        return err.code, json.loads(err.read() or b"{}").get("detail")
+
+
+def scene_edit_checks(results, scene_id, shots, brief):
+    """Rename, the replace warning before a Continue, reorder (checked in the next assembly's inputs), remove, collections
+    and search on the three-Shot Scene; then Extend of the last Shot, and deleting Scenes with and without the Trash."""
+    d, d2, d3, p2, pl2 = shots
+    vids = APP / ".test" / "library" / "videos"
+    imgs = APP / ".test" / "library" / "images"
+    sid = scene_id
+    sc = call(f"/api/scenes/{sid}", {"name": "  Fox tale "}, method="PATCH")
+    code, _ = http_error(lambda: call(f"/api/scenes/{sid}", {"name": "  "}, method="PATCH"))
+    results.append(check("scene can be renamed (an empty name is refused)", sc["name"] == "Fox tale" and code == 400
+                         and call(f"/api/scenes/{sid}")["name"] == "Fox tale", f"{sc['name']} {code}"))
+    e = sc["entries"]
+    results.append(check("scene lists its Shots in order with their Joins and what happens in each",
+                         [(x["shot"], x["join"], x["status"]) for x in e] == [(d["id"], None, "done"), (d2["id"], "cut", "done"), (d3["id"], "continue", "done")]
+                         and e[1]["what"] == "turns and runs into the trees" and e[2]["url"] and not any(x["broken"] for x in e),
+                         json.dumps(e)[:500]))
+
+    # a new take of the middle Shot: render its Plan again (it joins the Scene at the end, like any Scene render)
+    d2b = wait(call("/api/director/render", dict(p2["params"], plan_id=p2["id"], plan=pl2))["id"])
+    before = [x["shot"] for x in call(f"/api/scenes/{sid}")["entries"]]
+    code, detail = http_error(lambda: call(f"/api/scenes/{sid}/shots/{d2['id']}/replace", {"take": d2b["id"]}))
+    after = [x["shot"] for x in call(f"/api/scenes/{sid}")["entries"]]
+    results.append(check("replacing a Shot before a Continue returns a warning and changes nothing",
+                         before == [d["id"], d2["id"], d3["id"], d2b["id"]] and code == 409 and "jump" in (detail or {}).get("warning", "")
+                         and (detail or {}).get("continue_shot") == d3["id"] and after == before, f"{code} {detail} {after}"))
+    sc = call(f"/api/scenes/{sid}/shots/{d2['id']}/replace", {"take": d2b["id"], "confirm": True})
+    results.append(check("replace with confirm puts the new take in place, keeps the Join and flags the Continue after it",
+                         [(x["shot"], x["join"], x["broken"]) for x in sc["entries"]]
+                         == [(d["id"], None, False), (d2b["id"], "cut", False), (d3["id"], "continue", True)]
+                         and any(j["id"] == d2["id"] for j in call("/api/jobs")["jobs"]), json.dumps(sc["entries"])[:500]))
+    code, _ = http_error(lambda: call(f"/api/scenes/{sid}/shots/{d['id']}/replace", {"take": p2["id"], "confirm": True}))
+    results.append(check("replace refuses a take that is not a finished Director Shot", code == 400, str(code)))
+
+    # reorder: the next assembly takes the Shots in the new order
+    code, _ = http_error(lambda: call(f"/api/scenes/{sid}/order", {"shots": [d["id"], d3["id"]]}))
+    sc = call(f"/api/scenes/{sid}/order", {"shots": [d3["id"], d["id"], d2b["id"]]})
+    a = wait(call(f"/api/scenes/{sid}/assemble", {})["id"])
+    files = ((a.get("runner_inputs") or {}).get("assemble") or {}).get("files")
+    want = [str(vids / j["result"]["file"]) for j in (d3, d, d2b)]
+    results.append(check("reorder changes the next assembly's order (the first Shot loses its Join)",
+                         code == 400 and [(x["shot"], x["join"]) for x in sc["entries"]] == [(d3["id"], None), (d["id"], "cut"), (d2b["id"], "cut")]
+                         and a["status"] == "done" and files == want, f"{code} {files} {a.get('error')}"))
+
+    # remove: the Shot leaves the Scene, not the Library
+    sc = call_delete(f"/api/scenes/{sid}/shots/{d3['id']}")
+    code, _ = http_error(lambda: call_delete(f"/api/scenes/{sid}/shots/no-such-shot"))
+    results.append(check("removing a Shot takes it out of the Scene but keeps the Generation",
+                         [x["shot"] for x in sc["entries"]] == [d["id"], d2b["id"]] and sc["entries"][0]["join"] is None and code == 404
+                         and any(j["id"] == d3["id"] for j in call("/api/jobs")["jobs"]) and (vids / d3["result"]["file"]).is_file(),
+                         f"{code} {json.dumps(sc['entries'])[:300]}"))
+    sc = call(f"/api/scenes/{sid}/order", {"shots": [d2b["id"], d["id"]]})
+    sc = call(f"/api/scenes/{sid}/order", {"shots": [d["id"], d2b["id"]]})
+
+    # Collections and search
+    c = call(f"/api/scenes/{sid}/collections", {"names": ["Stories", "stories", " Foxes "]})
+    by_coll = [x["id"] for x in call("/api/scenes?collection=foxes")["scenes"]]
+    by_text = [x["id"] for x in call("/api/scenes?q=Runs+TREES+tale")["scenes"]]
+    none = call("/api/scenes?q=zebra")["scenes"]
+    listed = next(x for x in call("/api/scenes")["scenes"] if x["id"] == sid)
+    results.append(check("scenes go into Collections and are found by name, Shot text and Collection",
+                         c["collections"] == ["Stories", "Foxes"] and listed["collections"] == ["Stories", "Foxes"]
+                         and by_coll == [sid] and by_text == [sid] and none == [], f"{c} {by_coll} {by_text}"))
+
+    # Extend the last Shot of a 720p Scene: the longer video takes its place, and a Continue can follow it
+    code, _ = http_error(lambda: call(f"/api/scenes/{sid}/extend", {"seconds": 1}))  # 480p: LTX extend refuses it
+    b720 = dict(brief, res="720p", seconds="2", what="raises the lantern high")
+    pl = wait(call("/api/director/plan", b720)["id"])
+    s720 = wait(call("/api/director/render", dict(b720, plan_id=pl["id"], plan=pl["result"]["plan"]))["id"])
+    sb = call("/api/scenes", {"from_job": s720["id"], "name": "Lantern"})
+    ext = wait(call(f"/api/scenes/{sb['id']}/extend", {"seconds": 1, "prompt": "the lantern flickers"})["id"])
+    sb = call(f"/api/scenes/{sb['id']}")
+    final = imgs / ((ext.get("result") or {}).get("final") or {}).get("file", "x")
+    results.append(check("the last Shot can be extended: the longer video takes its place and the original stays a Generation",
+                         code == 400 and ext["status"] == "done" and [(x["shot"], x["join"]) for x in sb["entries"]] == [(ext["id"], None)]
+                         and ext["params"]["extend_of"] == s720["id"] and final.is_file()
+                         and duration(vids / ext["result"]["file"]) > duration(vids / s720["result"]["file"]) + 0.5
+                         and any(j["id"] == s720["id"] for j in call("/api/jobs")["jobs"]), ext.get("error", "") or json.dumps(sb)[:400]))
+    pc = wait(call(f"/api/scenes/{sb['id']}/shots", {"what": "sets the lantern down", "join": "continue"})["id"])
+    dc = wait(call("/api/director/render", dict(pc["params"], plan_id=pc["id"], plan=pc["result"]["plan"]))["id"])
+    pb = ((pc.get("runner_inputs") or {}).get("plan") or {}).get("prompt", "")
+    results.append(check("a Continue after an extended Shot starts on the extended video's last frame",
+                         dc["status"] == "done" and ((dc.get("runner_inputs") or {}).get("video") or {}).get("start_image") == str(final)
+                         and "the lantern flickers" in pb and [x["shot"] for x in call(f"/api/scenes/{sb['id']}")["entries"]] == [ext["id"], dc["id"]],
+                         dc.get("error", "") or pb))
+
+    # Delete: without the Trash flags every Shot stays; each flag only moves its own kind to the Trash
+    trash = APP / ".test" / "trash"
+    sc_keep = call("/api/scenes", {"from_job": s720["id"], "name": "Keep"})
+    asm = wait(call(f"/api/scenes/{sc_keep['id']}/assemble", {})["id"])
+    r = call_delete(f"/api/scenes/{sc_keep['id']}")
+    ids = {j["id"] for j in call("/api/jobs")["jobs"]}
+    results.append(check("deleting a Scene without the Trash keeps its Shots and assemblies and their files",
+                         r.get("trashed") == [] and not any(x["id"] == sc_keep["id"] for x in call("/api/scenes")["scenes"])
+                         and {s720["id"], asm["id"]} <= ids and (vids / s720["result"]["file"]).is_file()
+                         and (vids / asm["result"]["file"]).is_file() and not trash.exists(), json.dumps(r)))
+    asm_b = wait(call(f"/api/scenes/{sb['id']}/assemble", {})["id"])
+    shot_files = [vids / ext["result"]["file"], final, vids / dc["result"]["file"], imgs / dc["result"]["final"]["file"]]
+    r = call_delete(f"/api/scenes/{sb['id']}?trash_shots=true")
+    ids = {j["id"] for j in call("/api/jobs")["jobs"]}
+    in_trash = sorted(x.name.split("_", 1)[1] for x in trash.iterdir()) if trash.exists() else []
+    results.append(check("deleting a Scene with trash_shots moves its Shots to the Trash and keeps its assemblies",
+                         sorted(r.get("trashed", [])) == sorted([ext["id"], dc["id"]]) and not ({ext["id"], dc["id"]} & ids)
+                         and asm_b["id"] in ids and (vids / asm_b["result"]["file"]).is_file()
+                         and not any(f.exists() for f in shot_files) and all(f.name in in_trash for f in shot_files)
+                         and (vids / s720["result"]["file"]).is_file(), f"{r} {in_trash}"))
+    sc_a = call("/api/scenes", {"from_job": s720["id"], "name": "Assembly only"})
+    asm_c = wait(call(f"/api/scenes/{sc_a['id']}/assemble", {})["id"])
+    r = call_delete(f"/api/scenes/{sc_a['id']}?trash_assemblies=true")
+    ids = {j["id"] for j in call("/api/jobs")["jobs"]}
+    results.append(check("deleting a Scene with trash_assemblies moves only its assemblies to the Trash",
+                         r.get("trashed") == [asm_c["id"]] and asm_c["id"] not in ids and s720["id"] in ids
+                         and not (vids / asm_c["result"]["file"]).exists() and (vids / s720["result"]["file"]).is_file(), json.dumps(r)))
+    return [d["id"], d2b["id"]], call(f"/api/scenes/{sid}")["assemblies"]
 
 
 def main():
@@ -463,7 +588,8 @@ def main():
                              dv.get("start_image") == str(files[0]) and dv.get("end_image") == str(files[1]), json.dumps(ri)[:400]))
         results.append(check("director final frame gets Element references only, never the start frame",
                              "refs" in ff and ff.get("refs") == sf.get("refs") and str(files[0]) not in ff["refs"], json.dumps(ri)[:400]))
-        scene_id, assembly_id = scene_checks(results, brief, d)
+        scene_id, assembly_id, scene_shots = scene_checks(results, brief, d)
+        scene_entries, scene_assemblies = scene_edit_checks(results, scene_id, scene_shots, brief)
 
         c = call(f"/api/jobs/{img['id']}/collections", {"names": ["Tests", "tests", " Picks "]})
         results.append(check("collections dedupe", c["collections"] == ["Tests", "Picks"], str(c)))
@@ -570,8 +696,10 @@ def main():
         results.append(check("job list survives a restart", old is not None))
         listed = call("/api/scenes")["scenes"]
         back = next((x for x in listed if x["id"] == scene_id), {})
-        results.append(check("scene survives a restart", len(back.get("entries", [])) == 3 and back.get("assemblies") == [assembly_id]
-                             and call(f"/api/scenes/{scene_id}")["name"] == "Fox story", json.dumps(listed)[:400]))
+        results.append(check("scene survives a restart", [x["shot"] for x in back.get("entries", [])] == scene_entries
+                             and back.get("assemblies") == scene_assemblies and scene_assemblies[0] == assembly_id
+                             and back.get("collections") == ["Stories", "Foxes"]
+                             and call(f"/api/scenes/{scene_id}")["name"] == "Fox tale", json.dumps(listed)[:400]))
         shutil.rmtree(moved, ignore_errors=True)
     finally:
         stop_server(srv)
