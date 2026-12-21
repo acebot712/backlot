@@ -9,6 +9,8 @@ Before any of those, plan.tools lists the tool steps (setup/tools.py: uv, ffmpeg
 the LTX runner), each with what, where, why, how setup tells it is done, and whether it is.
 render() turns a Plan into the text the Creator reads.
 """
+import base64
+import hashlib
 import json
 import os
 import urllib.error
@@ -35,7 +37,7 @@ class FileCheck:
     dest: Path
     state: str                    # present | in_cache | partial | missing
     found_at: Path | None = None  # where the full file already is (dest or the Hugging Face cache)
-    have_bytes: int = 0           # bytes already at dest for a partial file
+    have_bytes: int = 0           # bytes already fetched for a partial file (at dest, or Hugging Face's partial file)
 
     @property
     def download_bytes(self):
@@ -168,9 +170,31 @@ def _find_in_cache(cache, repo, path, size):
     return None
 
 
+def _short_hash(name):
+    return base64.urlsafe_b64encode(hashlib.sha1(name.encode()).digest()).decode()
+
+
+def hub_partial(dest_dir, path):
+    """The partial file Hugging Face's downloader keeps while fetching path into dest_dir, or None.
+
+    hf_hub_download(local_dir=dest_dir) writes to dest_dir/.cache/huggingface/download/<folders of path>/
+    <hash>.<etag>.incomplete and resumes from it on the next run. This mirrors that layout (huggingface_hub's
+    _local_folder.get_local_download_paths, which cannot be called here because it creates folders)."""
+    parts = path.split("/")
+    folder = Path(dest_dir, ".cache", "huggingface", "download", *parts[:-1])
+    if not folder.is_dir():
+        return None
+    found = [f for f in folder.glob(_short_hash(parts[-1] + ".metadata") + ".*.incomplete") if f.is_file()]
+    return max(found, key=lambda f: f.stat().st_size) if found else None
+
+
 def check_file(mf, dest_dir, repo, cache):
     dest = Path(dest_dir) / mf.path
     have = dest.stat().st_size if dest.is_file() else 0
+    if have != mf.size:
+        part = hub_partial(dest_dir, mf.path)
+        if part and part.stat().st_size < mf.size:
+            have = max(0 if have > mf.size else have, part.stat().st_size)
     if have == mf.size:
         return FileCheck(mf.path, mf.size, dest, "present", dest, have)
     cached = _find_in_cache(cache, repo, mf.path, mf.size) if cache else None
