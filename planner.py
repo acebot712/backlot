@@ -1,7 +1,7 @@
 """Director shot planner: runs a local instruct LLM on the GPU through mlx-lm and prints one JSON plan.
 
-Run inside the ltx-2-mlx environment (it has mlx-lm):
-  cd ~/video-gen/ltx-2-mlx && uv run python ~/Projects/local-studio/planner.py < request.json
+Run inside the ltx-2-mlx environment (it has mlx-lm), the "ltx_runner" folder in config.json:
+  cd <ltx_runner> && uv run python <backlot>/planner.py < request.json
 request.json: {"system": "...", "brief": "...", "seed": 1}
 Prints a single line: {"plan": {...} or null, "raw": "...", "seconds": n}
 """
@@ -13,8 +13,13 @@ from pathlib import Path
 
 import os
 
-# STUDIO_PLANNER_MODEL overrides the model, e.g. a tiny one for format tests.
-MODEL = Path(os.environ.get("STUDIO_PLANNER_MODEL") or Path.home() / "video-gen" / "models" / "qwen3.5-9b-mlx-8bit")
+# The server passes the config's planner model in STUDIO_PLANNER_MODEL (or a tiny one for format tests).
+# Run by hand without it, the planner reads Backlot's config.json itself.
+if os.environ.get("STUDIO_PLANNER_MODEL"):
+    MODEL = Path(os.environ["STUDIO_PLANNER_MODEL"])
+else:
+    import config
+    MODEL = config.load(Path(__file__).resolve().parent / "config.json")["planner_model"]
 KEYS = ["title", "camera_move", "start_frame", "final_frame", "motion", "why"]
 
 

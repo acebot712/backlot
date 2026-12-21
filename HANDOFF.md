@@ -11,6 +11,7 @@ Updated 2026-12-21. Model setup, measured timings and commands below the app lay
 - Repo: `~/Projects/local-studio` (local git, no remote; do not push to GitHub). `~/video-gen/studio` is a symlink to it.
 - `server.py` (FastAPI queue, ComfyUI and LTX runners, Director pipeline), `static/index.html` (single-page UI, vanilla JS), `planner.py` + `director_system.txt` (shot planner), `start.sh` / `stop.sh` (start with `~/Projects/local-studio/start.sh`, which opens the page). The hand-built Dock app was removed (moved to the Trash) on 2026-12-21: the user runs Backlot from the command line, as everyone else will (see the v1 spec).
 - Runtime data, not in git: `jobs.json`, `elements.json`, `uploads/`, `studio.log`, `.venv/`.
+- Locations: `config.json` in the repo folder (not in git; see `config.py` for the keys). Written on first start: an existing install gets today's locations (Library in the repo folder, images `~/ComfyUI-Shared/output`, videos `~/video-gen/outputs`, models `~/video-gen/models`, runner `~/video-gen/ltx-2-mlx`); a new install gets folders under Backlot's own folder. Test mode uses `.test/config.json` with everything under `.test/`.
 - Restart only when the queue is idle: `curl -s http://127.0.0.1:8765/api/jobs` (count queued/running), then `pkill -f "$HOME/Projects/local-studio/.venv/bin/python server.py"` and `~/Projects/local-studio/start.sh`.
 
 ## Director mode (built and tested end to end)
