@@ -86,7 +86,22 @@ def config_checks():
                              and c["images"] == (Path.home() / "ComfyUI-Shared" / "output").resolve()
                              and c["ltx_model"] == (Path.home() / "video-gen" / "models" / "ltx-2.5-mlx-q8").resolve(), str(written)))
         c = config.load(new / "config.json")
-        results.append(check("new install defaults under Backlot's folder", all(v.is_relative_to(new.resolve()) for v in c.values()), str(c)))
+        results.append(check("new install defaults under Backlot's folder", all(v.is_relative_to(new.resolve()) for v in c.values()
+                                                                                if isinstance(v, Path)), str(c)))
+        results.append(check("new install runs its own ComfyUI from tools on port 8190",
+                             c["comfyui"] == new.resolve() / "tools" / "ComfyUI" and c["comfyui_port"] == 8190, str(c)))
+        pre = Path(tmp) / "pre"  # an existing install whose config was written before the ComfyUI keys existed
+        pre.mkdir()
+        (pre / "jobs.json").write_text("{}")
+        before = {k: v for k, v in config.LEGACY.items() if not k.startswith("comfyui")}
+        before["videos"] = str(Path(tmp) / "my-videos")
+        (pre / "config.json").write_text(json.dumps(before))
+        c = config.load(pre / "config.json")
+        written = json.loads((pre / "config.json").read_text())
+        results.append(check("older config gains the ComfyUI keys, pointing at the existing ComfyUI", written == dict(config.LEGACY, videos=before["videos"])
+                             and c["comfyui"] == (Path.home() / "ComfyUI-Installs" / "ComfyUI" / "ComfyUI").resolve()
+                             and c["comfyui_python"] == Path.home() / "ComfyUI-Installs" / "ComfyUI" / "ComfyUI" / ".venv" / "bin" / "python3"
+                             and c["comfyui_port"] == 8190, str(written)))
         ext = Path(tmp) / "external-drive" / "models"
         cfg = json.loads((new / "config.json").read_text())
         cfg["models"] = str(ext)
@@ -95,6 +110,39 @@ def config_checks():
         results.append(check("model storage can move", c["ltx_model"] == ext.resolve() / "ltx-2.5-mlx-q8"
                              and c["planner_model"] == ext.resolve() / "qwen3.5-9b-mlx-8bit" and json.loads((new / "config.json").read_text()) == cfg,
                              str(c)))
+    return results
+
+
+def comfyui_checks():
+    """Unit-level: how Backlot launches its own ComfyUI, without starting it."""
+    sys.path.insert(0, str(APP))
+    import comfyui
+    results = []
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        cfg = {"comfyui": t / "ComfyUI", "comfyui_python": t / "py" / "python", "comfyui_port": 8190,
+               "images": t / "my images", "models": t / "drive" / "models"}
+        c = comfyui.ComfyUI(cfg, t / "state")
+        cmd = c.command()
+        flag = lambda name: cmd[cmd.index(name) + 1] if name in cmd else None
+        results.append(check("ComfyUI launches headless on its own port", cmd[:2] == [str(cfg["comfyui_python"]), str(cfg["comfyui"] / "main.py")]
+                             and flag("--listen") == "127.0.0.1" and flag("--port") == "8190" and "--disable-auto-launch" in cmd
+                             and c.url == "http://127.0.0.1:8190", " ".join(cmd)))
+        results.append(check("ComfyUI writes only to Backlot's folders", flag("--output-directory") == str(cfg["images"])
+                             and all(Path(flag(f)).is_relative_to(t / "state") for f in
+                                     ("--input-directory", "--temp-directory", "--user-directory", "--extra-model-paths-config")), " ".join(cmd)))
+        y = comfyui.extra_model_paths(cfg["models"])
+        results.append(check("extra model paths point ComfyUI at model storage", f'base_path: {json.dumps(str(cfg["models"]))}' in y
+                             and "  diffusion_models: |\n    diffusion_models\n" in y and "  text_encoders: |\n    text_encoders\n" in y
+                             and "  vae: |\n    vae\n" in y, y))
+        off = comfyui.ComfyUI(dict(cfg, comfyui_python=t / "never-run"), t / "state", enabled=False)
+        try:
+            off.ensure()
+            refused = False
+        except RuntimeError:
+            refused = True
+        results.append(check("test mode refuses to start ComfyUI", refused and off.proc is None and not off.up()
+                             and not (t / "state").exists()))
     return results
 
 
@@ -347,7 +395,7 @@ def main():
     shutil.rmtree(APP / ".test", ignore_errors=True)
     real_cfg = APP / "config.json"
     real_before = real_cfg.read_bytes() if real_cfg.exists() else None
-    results = config_checks()
+    results = config_checks() + comfyui_checks()
     srv = start_server()
     try:
         test_cfg = APP / ".test" / "config.json"
@@ -355,7 +403,8 @@ def main():
         sys.path.insert(0, str(APP))
         import config
         cfg = config.load(test_cfg, migrate=False)
-        results.append(check("test mode locations stay in .test", all(v.is_relative_to((APP / ".test").resolve()) for v in cfg.values()), str(cfg)))
+        results.append(check("test mode locations stay in .test", all(v.is_relative_to((APP / ".test").resolve()) for v in cfg.values()
+                                                                      if isinstance(v, Path)), str(cfg)))
         images, videos = cfg["images"], cfg["videos"]
         img = wait(call("/api/image", {"prompt": "a test cube", "size": "16:9"})[0]["id"])
         results.append(check("image job", img["status"] == "done", img.get("error", "")))
@@ -494,9 +543,18 @@ def main():
         moved = Path(tempfile.mkdtemp(prefix="backlot-images-"))
         raw = json.loads(test_cfg.read_text())
         raw["images"] = str(moved)
+        # a ComfyUI that would leave a marker if test mode ever launched it
+        fake = APP / ".test" / "fake-comfyui"
+        fake.mkdir()
+        (fake / "main.py").write_text("")
+        launcher = fake / "python"
+        launcher.write_text(f"#!/bin/sh\ntouch '{fake / 'launched'}'\n")
+        launcher.chmod(0o755)
+        raw["comfyui"], raw["comfyui_python"] = str(fake), str(launcher)
         test_cfg.write_text(json.dumps(raw))
         srv = start_server()
         img2 = wait(call("/api/image", {"prompt": "a relocated cube", "size": "1:1"})[0]["id"])
+        results.append(check("test mode never starts ComfyUI", not (fake / "launched").exists() and call("/api/jobs")["comfy"] is False))
         f = (img2.get("result") or {}).get("file", "x")
         try:
             served = urllib.request.urlopen(BASE + img2["result"]["url"], timeout=10).status == 200

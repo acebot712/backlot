@@ -113,22 +113,11 @@ def open_page(port, no_open):
     webbrowser.open(url)
 
 
-# Model services. Today the image model runs in the Comfy Desktop app, started here and quit by the server on
-# stop when Backlot was the one that opened it (the .opened-comfy flag). Ticket 10 replaces this with a headless
-# ComfyUI inside Backlot's own folder; this function is the one place to change.
-COMFY_FLAG = APP_DIR / ".opened-comfy"
-
-
+# Model services. The server runs its own headless ComfyUI (comfyui.py), started on demand when the first image job
+# needs it and stopped by the server's shutdown, which `backlot stop` reaches through /api/quit. Nothing to start here;
+# this function stays the one place for model services that must be running before the server.
 def start_model_services():
-    if test_mode():
-        return  # test mode uses instant stand-ins and must never start or touch the real model services
-    try:
-        urllib.request.urlopen("http://127.0.0.1:8188/system_stats", timeout=2)
-        return
-    except Exception:
-        pass
-    if sys.platform == "darwin" and subprocess.run(["open", "-g", "-a", "Comfy Desktop"]).returncode == 0:
-        COMFY_FLAG.touch()
+    return
 
 
 def start(port, no_open):

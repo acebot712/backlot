@@ -10,6 +10,7 @@ elements.json
 elements.tmp
 studio.log
 .opened-comfy
+.comfyui/
 # backups made before larger edits
 *.bak
 *.pre-*.py
