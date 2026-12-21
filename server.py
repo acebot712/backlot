@@ -1672,8 +1672,8 @@ def extend_params(job_id, r):
     sp = src["params"]
     W, H = video_dims({"size": sp.get("size", "16:9"), "res": sp.get("res") or "720p"})
     if W % 64 or H % 64:  # LTX's distilled extend renders at the source size on its two-stage grid
-        raise HTTPException(400, f"This video is {W}x{H}; Extend needs a size that is a multiple of 64 on both sides, "
-                                 "such as 720p 16:9, 9:16 or 1:1, or 1080p 16:9.")
+        raise HTTPException(400, "This video can't be made longer at its size. Videos made at 720p in 16:9, 9:16 or 1:1, "
+                                 "or at 1080p in 16:9, can be.")
     desc = r.prompt.strip()
     if len(desc) > 4000:
         raise HTTPException(400, "That description is too long.")
