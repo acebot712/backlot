@@ -1,6 +1,6 @@
-"""Local Studio: one local page for FLUX 3 Klein images (via ComfyUI) and LTX-2.5 video (via ltx-2-mlx).
+"""Backlot: one local page for FLUX 3 Klein images (via ComfyUI) and LTX-2.5 video (via ltx-2-mlx).
 
-Run: cd ~/Projects/local-studio && uv run python server.py   (serves http://127.0.0.1:8765)
+Start it with `backlot` (see backlot.py), which runs this file and serves http://127.0.0.1:8765.
 """
 import base64
 import json
@@ -35,6 +35,8 @@ COMFY_WS = "ws://127.0.0.1:8188/ws"
 # instant ffmpeg stand-ins, for checking code paths without loading the real models. It has its own config in .test/
 # with every location under .test/, so it never reads or writes the real Library or outputs.
 TEST_MODE = os.environ.get("STUDIO_TEST") == "1"
+NAME = "Backlot"
+PORT = int(os.environ.get("STUDIO_TEST_PORT", "8766")) if TEST_MODE else int(os.environ.get("BACKLOT_PORT", "8765"))
 TEST_DIR = APP_DIR / ".test"
 CONFIG_FILE = (TEST_DIR if TEST_MODE else APP_DIR) / "config.json"
 CFG = config.load(CONFIG_FILE, migrate=not TEST_MODE)
@@ -730,7 +732,7 @@ def worker():
 
 # ---------------------------------------------------------------- API
 
-app = FastAPI(title="Local Studio")
+app = FastAPI(title=NAME)
 
 
 class Presets(BaseModel):
@@ -1068,9 +1070,15 @@ def delete_element(eid: str):
     raise HTTPException(404)
 
 
+@app.get("/api/health")
+def health():
+    """Who is answering: the backlot command uses this to tell a running Backlot apart and to find its process."""
+    return {"name": NAME, "pid": os.getpid(), "port": PORT, "test": TEST_MODE}
+
+
 @app.get("/api/options")
 def options():
-    return {"styles": list(STYLES), "genres": GENRES, "colors": list(COLORS), "tempos": list(TEMPOS), "cameras": list(CAMERAS),
+    return {"name": NAME, "styles": list(STYLES), "genres": GENRES, "colors": list(COLORS), "tempos": list(TEMPOS), "cameras": list(CAMERAS),
             "languages": LANGUAGES, "aspects": ASPECTS, "video_sizes": VIDEO_SIZES,
             "image_sizes": {a: IMAGE_SIZES[a] for a in ASPECTS}}
 
@@ -1173,7 +1181,7 @@ def image_path(job_id: str):
     return {"path": str(IMAGE_DIR / job["result"]["file"])}
 
 
-COMFY_FLAG = APP_DIR / ".opened-comfy"  # written by start.sh when it launched Comfy Desktop
+COMFY_FLAG = APP_DIR / ".opened-comfy"  # written by the backlot command when it launched Comfy Desktop
 
 
 def shutdown():
@@ -1188,12 +1196,13 @@ def shutdown():
             os.killpg(current["proc"].pid, signal.SIGTERM)
         except ProcessLookupError:
             pass
-    try:
-        comfy("/interrupt", {})
-    except Exception:
-        pass
-    comfy_free()
-    if COMFY_FLAG.exists():
+    if not TEST_MODE:  # a test server never touches the real ComfyUI, which may be busy with the Creator's work
+        try:
+            comfy("/interrupt", {})
+        except Exception:
+            pass
+        comfy_free()
+    if not TEST_MODE and COMFY_FLAG.exists():
         COMFY_FLAG.unlink()
         subprocess.run(["osascript", "-e", 'quit app "Comfy Desktop"'], check=False)
     time.sleep(1)
@@ -1221,5 +1230,5 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 if __name__ == "__main__":
     load_state()
     threading.Thread(target=worker, daemon=True).start()
-    uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("STUDIO_TEST_PORT", "8766")) if TEST_MODE else 8765,
+    uvicorn.run(app, host="127.0.0.1", port=PORT,
                 log_level="warning")

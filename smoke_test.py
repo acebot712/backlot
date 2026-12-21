@@ -1,5 +1,6 @@
 """Fast end-to-end smoke test, no real models: starts a test-mode server (port 8766, state and config in .test/),
-drives image, video and the Director flow through the API, and checks the outputs and the config file.
+drives image, video and the Director flow through the API, and checks the outputs and the config file. Then runs the
+backlot command against another test-mode server on a spare port (start, start again, status, stop, stop again).
 
 Run: cd ~/Projects/local-studio && uv run python smoke_test.py
 Add STUDIO_PLANNER_MODEL=/path/to/tiny-mlx-model to also check the planner's JSON with a tiny LLM.
@@ -7,6 +8,7 @@ Add STUDIO_PLANNER_MODEL=/path/to/tiny-mlx-model to also check the planner's JSO
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -85,6 +87,66 @@ def config_checks():
     return results
 
 
+def spare_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def launcher_checks():
+    """The backlot command, run as the Creator would, against a test-mode server on a spare port (never 8765)."""
+    port = spare_port()
+    env = dict(os.environ, STUDIO_TEST="1", BACKLOT_NO_OPEN="1")
+    env.pop("STUDIO_TEST_PORT", None)
+
+    def backlot(*args):
+        r = subprocess.run([sys.executable, str(APP / "backlot.py"), *args, "--port", str(port), "--no-open"], cwd=APP, env=env,
+                           capture_output=True, text=True, timeout=120)
+        return r.returncode, r.stdout + r.stderr
+
+    def health():
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=2) as r:
+                return json.loads(r.read())
+        except Exception:
+            return None
+
+    def alive(pid):
+        try:
+            os.kill(pid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+
+    results = []
+    pid = None
+    try:
+        code, out = backlot()
+        h = health()
+        pid = h and h.get("pid")
+        results.append(check("backlot starts and returns once ready", code == 0 and h is not None and h.get("name") == "Backlot"
+                             and h.get("port") == port and h.get("test") is True, out))
+        code, out = backlot()
+        h2 = health()
+        results.append(check("backlot again does not start a second copy", code == 0 and "already running" in out
+                             and h2 is not None and h2.get("pid") == pid, out))
+        code, out = backlot("status")
+        results.append(check("backlot status reports running", code == 0 and "running" in out and "not running" not in out, out))
+        code, out = backlot("stop")
+        end = time.time() + 10
+        while pid and alive(pid) and time.time() < end:
+            time.sleep(0.2)
+        results.append(check("backlot stop quits the server", code == 0 and health() is None and not (pid and alive(pid)), out))
+        code, out = backlot("stop")
+        results.append(check("backlot stop when stopped is a no-op", code == 0 and "not running" in out, out))
+        code, out = backlot("status")
+        results.append(check("backlot status reports not running", code == 1 and "not running" in out, out))
+    finally:
+        if pid and alive(pid):  # only the test server this check started
+            os.kill(pid, 15)
+    return results
+
+
 def main():
     shutil.rmtree(APP / ".test", ignore_errors=True)
     real_cfg = APP / "config.json"
@@ -135,8 +197,14 @@ def main():
         e = call("/api/director/estimate", brief)
         results.append(check("estimate", e["total"] > 0, str(e)))
 
-        # UI overhaul features: camera presets, enhance prompt, area (mask) edit
+        # the server reports the name Backlot
         opts = call("/api/options")
+        h = call("/api/health")
+        title = call("/openapi.json")["info"]["title"]
+        results.append(check("server reports the name Backlot", opts.get("name") == "Backlot" and h.get("name") == "Backlot"
+                             and title == "Backlot", f"options={opts.get('name')} health={h} title={title}"))
+
+        # UI overhaul features: camera presets, enhance prompt, area (mask) edit
         results.append(check("options list cameras and speed effects", "orbit" in opts.get("cameras", []) and "slowmo" in opts["tempos"], str(opts.get("cameras"))))
         cam = wait(call("/api/video", {"prompt": "a test clip", "seconds": "2", "camera": "orbit", "tempo": "slowmo"})[0]["id"])
         run_prompt = (cam.get("run") or {}).get("prompt", "")
@@ -188,6 +256,7 @@ def main():
         shutil.rmtree(moved, ignore_errors=True)
     finally:
         stop_server(srv)
+    results += launcher_checks()
     after = real_cfg.read_bytes() if real_cfg.exists() else None
     results.append(check("test mode leaves the real config alone", after == real_before))
     print(f"{sum(results)}/{len(results)} passed")
