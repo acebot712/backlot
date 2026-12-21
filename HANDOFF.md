@@ -4,7 +4,14 @@ Updated 2026-12-21. Model setup, measured timings and commands below the app lay
 
 ## Where things are
 - Repo: `~/Projects/backlot`, pushed to the public GitHub repo `acebot712/backlot`. `~/video-gen/studio` is a symlink to it.
-- `server.py` (FastAPI queue, ComfyUI and LTX runners, Director pipeline), `static/index.html` (single-page UI, vanilla JS), `planner.py` + `director_system.txt` (shot planner), `backlot.py` (the `backlot` command: `uv run backlot`, `uv run backlot stop`, `uv run backlot status`, or `bin/backlot` from anywhere; `start.sh` / `stop.sh` are thin wrappers around it). The hand-built Dock app was removed on 2026-12-21: Backlot runs from the command line (see the v1 spec).
+- `server.py` is only the entry point (`python server.py`, same env vars and ports); the server lives in `studio/` (layers, lowest first, in `studio/__init__.py`):
+  - `settings.py` config, test mode, port, folders; `errors.py` `Refused` (a refused request, answered as an HTTP error); `storage.py` atomic JSON saves; `media.py` result dicts, output names, ffprobe/sips, the Trash.
+  - `elements.py` Elements and @mentions; `presets.py` sizes, Presets, `preset_text`, `resolve`, `check_video_settings`.
+  - `jobs.py` Job store, queue, `jobs.json`, `update`/`enqueue`/`record_inputs`, worker loop.
+  - Runners: `flux.py` (images via ComfyUI), `ltx.py` (video, Extend), `llm.py` (planner, Enhance), `assembly.py` (ffmpeg). `standins.py` holds every test-mode fake; `runners.py` picks real or stand-in once.
+  - Domain: `director.py`, `extend.py`, `edits.py` (versions, undo/redo), `library.py` (uploads, masks, Collections, delete/Trash), `scenes.py`, `recipes.py`.
+  - `pipeline.py` runner table, after-done hooks, Cancel, Quit; `api.py` the FastAPI app and thin routes.
+- `static/index.html` (single-page UI, vanilla JS), `planner.py` + `director_system.txt` (shot planner), `backlot.py` (the `backlot` command: `uv run backlot`, `uv run backlot stop`, `uv run backlot status`, or `bin/backlot` from anywhere; `start.sh` / `stop.sh` are thin wrappers around it). The hand-built Dock app was removed on 2026-12-21: Backlot runs from the command line (see the v1 spec).
 - Runtime data, not in git: `jobs.json`, `elements.json`, `uploads/`, `backlot.log` (was `studio.log`), `backlot-8765.pid`, `.venv/`.
 - Locations: `config.json` in the repo folder (not in git; see `config.py` for the keys). Written on first start: an existing install gets today's locations (Library in the repo folder, images `~/ComfyUI-Shared/output`, videos `~/video-gen/outputs`, models `~/video-gen/models`, runner `~/video-gen/ltx-2-mlx`); a new install gets folders under Backlot's own folder. Test mode uses `.test/config.json` with everything under `.test/`.
 - ComfyUI (images): Backlot runs its own ComfyUI headless (`comfyui.py`), started when the first image job needs it and stopped on Quit or `backlot stop` (through the server's shutdown); Comfy Desktop is not opened, quit or changed. Config keys `comfyui` (the ComfyUI code), `comfyui_python` and `comfyui_port` (8190, so it never collides with Comfy Desktop's 8188). An existing install runs Comfy Desktop's ComfyUI code with its `.venv` Python, read-only. Everything ComfyUI writes goes to Backlot's folders: images to the config's `images`, its input, temp, user settings, database, log and the extra model paths file to `.comfyui/` in the Library. Models are read from the config's `models` (ComfyUI folder names: `diffusion_models/`, `text_encoders/`, `vae/`, ...) as well as ComfyUI's own `models/`. `uv run python comfyui_check.py` starts it once on a spare port, checks that it answers and lists the FLUX files, and stops it (no weights loaded). Test mode never starts it.
@@ -33,7 +40,7 @@ Updated 2026-12-21. Model setup, measured timings and commands below the app lay
 - Viewer (click any result): large media, arrow keys to browse, L to like, Esc to close; prompt with copy, settings, seed, Director frames, version undo/redo, edit box, and all actions.
 - Area edit ("Select area" in the viewer): paint a mask; `/api/jobs/{id}/edit` takes `mask` (PNG data URL, saved as `uploads/mask_*.png`); the FLUX edit is pasted back over the original only inside the mask with `LoadImageMask` + `ImageScale` + `ImageCompositeMasked`. Verified on a real image (2026-12-21): pixels outside the mask are identical to the original, and the requested candle appeared inside it. FLUX redraws the whole masked area, so other details inside it shift slightly. The UI feathers mask edges; a hard-edged mask leaves a faint seam.
 - Enhance prompt: `/api/enhance` queues an `enhance` job at the front of the queue; it runs `planner.py` with `raw: true` (no JSON retry) and a rewrite system prompt; the UI swaps the text in with Undo and then deletes the job. Verified on the real model: about 7 s once the model is warm, and it kept every detail of the idea.
-- Camera moves (Higgsfield-style, 14 presets with animated diagrams) and speed effects (slow motion, speed ramp, timelapse) are new presets: `camera` in `Presets`, `CAMERAS` and extra `TEMPOS` in `server.py`. Director passes the camera to the planner as a requested move.
+- Camera moves (Higgsfield-style, 14 presets with animated diagrams) and speed effects (slow motion, speed ramp, timelapse) are new presets: `camera` in `Presets` (`studio/api.py`), `CAMERAS` and extra `TEMPOS` in `studio/presets.py`. Director passes the camera to the planner as a requested move.
 - Time estimates on the Generate button and in the queue come from the median of your own past runs, with fixed fallbacks.
 - Drop or paste images onto the composer: image mode adds references, video mode fills start, end, then look.
 - `smoke_test.py` covers cameras, enhance, area edit, mask validation: 12 checks.
@@ -43,7 +50,7 @@ Updated 2026-12-21. Model setup, measured timings and commands below the app lay
 - Taken from their model catalog into the planner prompt: genre-driven camera grammar (Cinema Studio genres), one move per shot, optional slow-motion beat at the payoff.
 
 ## Other sessions
-- The "Local studio app UI/UX overhaul" session rebuilt `static/index.html` and added the server endpoints above on branch `ui-overhaul`. Coordinate before two sessions edit `static/index.html` or `server.py` at once.
+- The "Local studio app UI/UX overhaul" session rebuilt `static/index.html` and added the server endpoints above on branch `ui-overhaul`. Coordinate before two sessions edit `static/index.html` or the server (`studio/`) at once.
 
 ## Backlog
 - Template thumbnails (generate one sample each with FLUX).
