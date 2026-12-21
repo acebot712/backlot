@@ -1,6 +1,6 @@
-# Local Studio
+# Backlot
 
-A personal image and video studio that runs entirely on one person's Mac. It exists so a solo creator can make images, edits and short films with open models, with no account, no credits and nothing leaving the machine.
+Backlot (formerly Local Studio) is a personal image and video studio that runs entirely on one person's Mac. It exists so a solo creator can make images, edits and short films with open models, with no account, no credits and nothing leaving the machine.
 
 ## Language
 
@@ -33,8 +33,12 @@ The flagship way to make a Shot: the Creator says who, where and what happens; t
 _Avoid_: Anime Studio, story mode, auto mode
 
 **Scene**:
-A short sequence of Shots that continue each other, each new Shot starting on the previous one's final frame, assembled into one video. The largest story unit the studio has.
+A short sequence of Shots that follow each other, each linked to the one before by a Join, assembled into one video. The largest story unit the studio has.
 _Avoid_: Episode, sequence, film, project
+
+**Join**:
+How a Shot follows the previous Shot in a Scene: a Continue starts on the previous Shot's final frame; a Cut changes the angle with the same Elements and look but no shared frame.
+_Avoid_: Transition, link
 
 **Plan**:
 Director's editable proposal for one Shot: camera move, start frame, final frame, motion and the reason the ending works. Nothing is rendered until the Creator approves it.
@@ -45,7 +49,7 @@ A change to an existing image that keeps everything else, saved as a new version
 _Avoid_: Variation (that is a new Generation with a new seed)
 
 **Region edit**:
-An Edit limited to an area the Creator brushes on the image, with a description of the change. Removing an object is a Region edit with nothing put back.
+An Edit limited to an area the Creator paints on the image, with a description of the change. Removing an object is a Region edit with nothing put back.
 _Avoid_: Inpaint, mask edit, point edit
 
 **Extend**:
@@ -79,7 +83,7 @@ A named choice of style, genre, color, tempo, frame rate or spoken language that
 _Avoid_: Template, filter
 
 **Recipe**:
-The prompt, settings and seed of a Generation as plain text the Creator can copy, keep or paste anywhere. The only form of sharing the studio has.
+The prompt, settings and seed of a Generation as plain text the Creator can copy, keep or paste anywhere, and paste back into the studio to reproduce it. It names Elements but does not carry their images. The only form of sharing the studio has.
 _Avoid_: Share link, community prompt, published prompt
 
 ### Organizing
