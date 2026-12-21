@@ -1,0 +1,18 @@
+# runtime state and user data
+.venv/
+__pycache__/
+uploads/
+jobs.json
+jobs.*.tmp
+elements.json
+elements.tmp
+studio.log
+.opened-comfy
+# backups made before larger edits
+*.bak
+*.pre-*.py
+static/index.pre-*.html
+static/index.v1.html
+# design tool caches
+.impeccable/hook.cache.json
+.impeccable/review/

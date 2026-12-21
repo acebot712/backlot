@@ -1,0 +1,1017 @@
+"""Local Studio: one local page for FLUX 3 Klein images (via ComfyUI) and LTX-2.5 video (via ltx-2-mlx).
+
+Run: cd ~/video-gen/studio && uv run python server.py   (serves http://127.0.0.1:8765)
+"""
+import json
+import math
+import os
+import random
+import re
+import shutil
+import signal
+import subprocess
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from pathlib import Path
+
+import uvicorn
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+from websockets.sync.client import connect as ws_connect
+
+HOME = Path.home()
+COMFY = "http://127.0.0.1:8188"
+COMFY_WS = "ws://127.0.0.1:8188/ws"
+IMAGE_DIR = HOME / "ComfyUI-Shared" / "output"
+VIDEO_DIR = HOME / "video-gen" / "outputs"
+UPLOAD_DIR = HOME / "video-gen" / "studio" / "uploads"
+LTX_DIR = HOME / "video-gen" / "ltx-2-mlx"
+LTX_MODEL = HOME / "video-gen" / "models" / "ltx-2.5-mlx-q8"
+STATE_FILE = HOME / "video-gen" / "studio" / "jobs.json"
+STATIC = Path(__file__).parent / "static"
+
+for d in (VIDEO_DIR, UPLOAD_DIR):
+    d.mkdir(parents=True, exist_ok=True)
+
+ELEMENTS_FILE = HOME / "video-gen" / "studio" / "elements.json"
+
+# FLUX 3 Klein sizes, about 1 megapixel, multiples of 16. The old names stay for jobs saved before aspect ratios.
+IMAGE_SIZES = {
+    "16:9": (1344, 768), "9:16": (768, 1344), "1:1": (1024, 1024),
+    "4:3": (1152, 864), "3:4": (864, 1152), "21:9": (1536, 640),
+    "square": (1024, 1024), "landscape": (1344, 768), "portrait": (768, 1344),
+    "photo": (1152, 896), "photo-portrait": (896, 1152),
+}
+ASPECTS = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]
+# LTX-2.5 sizes, multiples of 32
+VIDEO_SIZES = {
+    "480p": {"16:9": (864, 480), "9:16": (480, 864), "1:1": (512, 512), "4:3": (640, 480), "3:4": (480, 640), "21:9": (1120, 480)},
+    "720p": {"16:9": (1280, 704), "9:16": (704, 1280), "1:1": (960, 960), "4:3": (960, 736), "3:4": (736, 960), "21:9": (1664, 704)},
+    "1080p": {"16:9": (1920, 1088), "9:16": (1088, 1920), "1:1": (1440, 1440), "4:3": (1440, 1088), "3:4": (1088, 1440), "21:9": (2528, 1088)},
+}
+LEGACY_VIDEO = {"landscape": "16:9", "portrait": "9:16", "square": "1:1"}
+
+# Prompt presets (the Style / Genre / Color, Tempo / Frame rate and Language pickers)
+STYLES = {
+    "cinematic": "cinematic film still, photorealistic, natural film lighting",
+    "modern-anime": "modern TV anime style, clean cel shading, crisp line art, vivid backgrounds",
+    "retro-cel": "1990s retro cel anime style, hand-painted backgrounds, soft film grain",
+    "shoujo": "shoujo anime style, soft sparkling highlights, delicate expressive features, floral accents",
+    "shounen": "shounen action anime style, dynamic poses, bold speed lines, dramatic impact frames",
+    "dark-sakuga": "dark sakuga anime style, intense high-contrast lighting, fluid dramatic animation",
+    "dark-fantasy": "dark fantasy anime style, gothic architecture, moody atmospheric lighting",
+    "3d-animation": "3D animated feature film style, soft global illumination, stylized characters",
+    "watercolor": "watercolor painting, soft washes, visible paper texture",
+    "oil-painting": "oil painting, visible brushstrokes, rich texture",
+    "comic": "western comic book style, bold ink outlines, halftone shading",
+    "pixel-art": "pixel art, limited palette, crisp pixels",
+}
+GENRES = ["action", "romance", "family", "thriller", "horror", "fantasy", "sci-fi", "comedy", "sports", "supernatural", "drama"]
+COLORS = {
+    "vibrant": "vibrant saturated colors", "pastel": "soft pastel color palette", "muted": "muted desaturated colors",
+    "monochrome": "black and white monochrome", "duotone": "two-tone duotone color palette",
+    "warm": "warm golden color palette", "cool": "cool blue and teal color palette", "neon": "neon glowing colors on dark tones",
+}
+TEMPOS = {
+    "slow": "slow, calm pacing with gentle, steady camera movement",
+    "moderate": "natural, moderate pacing",
+    "fast": "fast-paced, energetic action with quick camera moves",
+}
+LANGUAGES = ["English", "Japanese", "Spanish", "French", "German", "Hindi", "Korean", "Mandarin Chinese", "Portuguese", "Italian"]
+
+
+def preset_text(p, kind):
+    """Turn the chosen presets into prompt text appended after the user's prompt."""
+    parts = []
+    if p.get("style") in STYLES:
+        parts.append(STYLES[p["style"]])
+    if p.get("genre") in GENRES:
+        parts.append(f"staged with the mood and drama of a {p['genre']} story")
+    if p.get("color") in COLORS:
+        parts.append(COLORS[p["color"]])
+    if kind == "video" and p.get("tempo") in TEMPOS:
+        parts.append(TEMPOS[p["tempo"]])
+    s = ". ".join(x[0].upper() + x[1:] for x in parts)
+    if s:
+        s = " Style: " + s + "."
+    if kind == "video" and p.get("language") in LANGUAGES:
+        s += f" Any spoken dialogue is in {p['language']}."
+    return s
+
+
+# ---------------------------------------------------------------- elements (@Name library)
+
+elements: list[dict] = json.loads(ELEMENTS_FILE.read_text()) if ELEMENTS_FILE.exists() else []
+MENTION_RE = re.compile(r"@([A-Za-z0-9_]+)")
+
+
+def save_elements():
+    tmp = ELEMENTS_FILE.with_name("elements.tmp")
+    tmp.write_text(json.dumps(elements, indent=1))
+    tmp.replace(ELEMENTS_FILE)
+
+
+def mentioned(prompt):
+    names = {e["name"].lower(): e for e in elements}
+    out = []
+    for m in MENTION_RE.finditer(prompt):
+        e = names.get(m.group(1).lower())
+        if e and e not in out:
+            out.append(e)
+    return out
+
+
+def resolve(kind, p):
+    """Work out what actually runs: the prompt with @mentions and presets applied, plus the images to use."""
+    prompt = p["prompt"].strip()
+    if prompt and prompt[-1] not in ".!?" and preset_text(p, kind):
+        prompt += "."
+    mention = mentioned(prompt)
+    if kind == "image":
+        refs = list(p.get("refs") or [])
+        for e in mention:
+            if e["image"] not in refs:
+                refs.append(e["image"])
+            k = refs.index(e["image"])
+            prompt = re.sub(rf"@{re.escape(e['name'])}\b", f"{e['name']} (the {e['kind']} shown in <ref_image_{k}>)", prompt, flags=re.I)
+        if len(refs) > 10:
+            raise HTTPException(400, "Too many reference images: references plus @elements must be 10 or fewer.")
+        return {"prompt": prompt + preset_text(p, kind), "refs": refs}
+    guides = [p["look_image"]] if p.get("look_image") else []
+    for e in mention:
+        if e["image"] not in guides:
+            guides.append(e["image"])
+        prompt = re.sub(rf"@{re.escape(e['name'])}\b", e["name"], prompt, flags=re.I)
+    return {"prompt": prompt + preset_text(p, kind), "guides": guides}
+
+# ---------------------------------------------------------------- job store
+
+lock = threading.Lock()
+jobs: dict[str, dict] = {}
+queue: list[str] = []
+wake = threading.Event()
+current = {"id": None, "proc": None}
+
+
+save_lock = threading.Lock()
+
+
+def save_state():
+    with lock:
+        data = json.dumps(list(jobs.values()), indent=1)
+    with save_lock:  # the worker and request threads both save; take turns
+        tmp = STATE_FILE.with_name(f"jobs.{uuid.uuid4().hex[:8]}.tmp")
+        tmp.write_text(data)
+        tmp.replace(STATE_FILE)
+
+
+def load_state():
+    if not STATE_FILE.exists():
+        return
+    for j in json.loads(STATE_FILE.read_text()):
+        if j["status"] in ("queued", "running"):
+            j["status"] = "failed"
+            j["error"] = "Interrupted: the studio was restarted."
+        jobs[j["id"]] = j
+
+
+def update(job_id, **kw):
+    with lock:
+        jobs[job_id].update(kw)
+    save_state()
+
+
+# ---------------------------------------------------------------- ComfyUI (images)
+
+
+def comfy(path, body=None):
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(COMFY + path, data=data, headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        raw = r.read()
+    return json.loads(raw) if raw else None
+
+
+def comfy_up():
+    try:
+        comfy("/system_stats")
+        return True
+    except Exception:
+        return False
+
+
+def comfy_free():
+    try:
+        comfy("/free", {"unload_models": True, "free_memory": True})
+    except Exception:
+        pass
+
+
+def comfy_upload(path: str) -> str:
+    """Upload an image into ComfyUI's input folder through its API; returns the name LoadImage uses."""
+    data = Path(path).read_bytes()
+    boundary = uuid.uuid4().hex
+    name = f"studio_ref_{uuid.uuid4().hex[:8]}{Path(path).suffix.lower()}"
+    body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"{name}\"\r\n"
+            f"Content-Type: application/octet-stream\r\n\r\n").encode() + data + \
+           f"\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"overwrite\"\r\n\r\ntrue\r\n--{boundary}--\r\n".encode()
+    req = urllib.request.Request(COMFY + "/upload/image", data=body,
+                                 headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        res = json.loads(r.read())
+    return f"{res['subfolder']}/{res['name']}" if res.get("subfolder") else res["name"]
+
+
+def image_graph(p, seed, ref_names=(), prompt=None):
+    W, H = IMAGE_SIZES.get(p["size"], IMAGE_SIZES["1:1"])
+    base = p["quality"] == "max"
+    shift = math.log(16.0)
+    g = {
+        "101": {"class_type": "UNETLoader", "inputs": {
+            "unet_name": "flux3-image-klein-base-bf16.safetensors" if base else "flux3-image-klein-bf16.safetensors",
+            "weight_dtype": "default"}},
+        "102": {"class_type": "CLIPLoader", "inputs": {"clip_name": "qwen3vl_4b_bf16.safetensors", "type": "flux3", "device": "default"}},
+        "103": {"class_type": "VAELoader", "inputs": {"vae_name": "flux2-vae.safetensors"}},
+        "132": {"class_type": "ModelSamplingFlux", "inputs": {"model": ["101", 0], "max_shift": shift, "base_shift": shift, "width": W, "height": H}},
+        "104": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["102", 0], "text": prompt or p["prompt"]}},
+        "105": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["102", 0], "text": ""}},
+        "106": {"class_type": "EmptyFlux2LatentImage", "inputs": {"width": W, "height": H, "batch_size": 1}},
+        "107": {"class_type": "KSampler", "inputs": {
+            "model": ["132", 0], "positive": ["104", 0], "negative": ["105", 0], "latent_image": ["106", 0],
+            "seed": seed, "steps": 50 if base else 16, "cfg": 4.0 if base else 1.0,
+            "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0}},
+        "108": {"class_type": "VAEDecode", "inputs": {"samples": ["107", 0], "vae": ["103", 0]}},
+        "9": {"class_type": "SaveImage", "inputs": {"images": ["108", 0], "filename_prefix": "studio"}},
+    }
+    if ref_names:
+        # FLUX 3 Klein references: the prompt can name them <ref_image_0>, <ref_image_1>, ...
+        ref = {"positive": ["104", 0], "negative": ["105", 0], "vae": ["103", 0],
+               "resolution": "resize", "resolution.megapixels": 1.0}
+        for i, name in enumerate(ref_names):
+            g[f"r{i}"] = {"class_type": "LoadImage", "inputs": {"image": name}}
+            ref[f"images.image{i}"] = [f"r{i}", 0]
+        g["17"] = {"class_type": "ReferenceMultiLatent", "inputs": ref}
+        ks = g["107"]["inputs"]
+        ks["positive"], ks["negative"] = ["17", 0], ["17", 1]
+        if p["size"] == "ref":  # output takes the first reference's size
+            ks["latent_image"] = ["17", 2]
+    return g
+
+
+def ensure_comfy(job):
+    if not comfy_up():
+        subprocess.Popen(["open", "-a", "Comfy Desktop"])
+        update(job["id"], stage="Starting Comfy Desktop")
+        for _ in range(90):
+            time.sleep(2)
+            if comfy_up():
+                break
+        else:
+            raise RuntimeError("ComfyUI is not reachable on port 8188. Open Comfy Desktop and try again.")
+
+
+def run_image(job, p=None, run=None, label="", span=(0.0, 1.0)):
+    """Render one FLUX image. Director jobs pass their own params, prompt, stage label and progress span."""
+    ensure_comfy(job)
+    p = p or job["params"]
+    lo, hi = span
+    client = uuid.uuid4().hex
+    with ws_connect(f"{COMFY_WS}?clientId={client}", open_timeout=10) as ws:
+        run = run or job.get("run") or {"prompt": p["prompt"], "refs": p.get("refs") or []}
+        refs = run["refs"]
+        if refs:
+            update(job["id"], stage=f"{label}Uploading {len(refs)} reference image(s)")
+        ref_names = [comfy_upload(r) for r in refs]
+        res = comfy("/prompt", {"prompt": image_graph(p, job["seed"], ref_names, run["prompt"]), "client_id": client})
+        pid = res["prompt_id"]
+        update(job["id"], comfy_prompt_id=pid, stage=f"{label}Loading models")
+        while True:
+            try:
+                msg = ws.recv(timeout=5)
+            except TimeoutError:
+                msg = None
+            if job.get("cancel"):
+                raise RuntimeError("Cancelled")
+            if isinstance(msg, str):
+                m = json.loads(msg)
+                d = m.get("data", {})
+                if m["type"] == "progress" and d.get("prompt_id") == pid:
+                    update(job["id"], progress=lo + (hi - lo) * d["value"] / d["max"],
+                           stage=f"{label}Generating, step {d['value']}/{d['max']}")
+                elif m["type"] == "execution_error" and d.get("prompt_id") == pid:
+                    raise RuntimeError(d.get("exception_message", "ComfyUI error").strip())
+                elif m["type"] == "executing" and d.get("prompt_id") == pid and d.get("node") is None:
+                    break
+            h = comfy(f"/history/{pid}")
+            if pid in h and h[pid].get("status", {}).get("completed"):
+                break
+    h = comfy(f"/history/{pid}")[pid]
+    if h.get("status", {}).get("status_str") == "error":
+        raise RuntimeError("ComfyUI reported an error for this image.")
+    for out in h["outputs"].values():
+        for im in out.get("images", []):
+            return {"kind": "image", "file": im["filename"], "url": f"/files/images/{im['filename']}"}
+    raise RuntimeError("ComfyUI finished without an image.")
+
+
+# ---------------------------------------------------------------- LTX (video)
+
+STEP_RE = re.compile(r"(\d+)/(\d+) \[")
+SECTION_RE = re.compile(r"^\[([^\]]+)\] \.\.\.")
+
+
+def video_frames(seconds, fps=24):
+    """Frame count on LTX's 8k+1 grid for a length in seconds (None = let the model choose)."""
+    if seconds == "auto":
+        return None
+    n = round(float(seconds) * fps / 8)
+    return max(n, 1) * 8 + 1
+
+
+def video_dims(p):
+    aspect = LEGACY_VIDEO.get(p["size"], p["size"])
+    return VIDEO_SIZES[p.get("res") or "720p"][aspect]
+
+
+def run_video(job, p=None, run=None, label="", span=(0.0, 1.0)):
+    p = p or job["params"]
+    lo, hi = span
+    comfy_free()  # give LTX the memory ComfyUI was holding
+    W, H = video_dims(p)
+    fps = int(p.get("fps") or 24)
+    run = run or job.get("run") or {"prompt": p["prompt"], "guides": [p["look_image"]] if p.get("look_image") else []}
+    name = f"studio_{time.strftime('%Y%m%d_%H%M%S')}_{job['id'][:6]}.mp4"
+    out = VIDEO_DIR / name
+    cmd = ["uv", "run", "ltx-2-mlx", "generate", "--model", str(LTX_MODEL),
+           "--two-stage" if p["quality"] == "final" else "--distilled",
+           "-p", run["prompt"], "-H", str(H), "-W", str(W), "--frame-rate", str(fps),
+           "--seed", str(job["seed"]), "-o", str(out)]
+    frames = video_frames(p["seconds"], fps)
+    if frames:
+        cmd += ["-f", str(frames)]
+    if p.get("res") == "1080p" or (p["seconds"] != "auto" and float(p["seconds"]) > 8):
+        cmd += ["--tile-spatial", "2"]  # upstream advice for 1080p or clips over 8 s
+    if p.get("image"):
+        cmd += ["--image", p["image"], "0", "1.0"]
+    if p.get("end_image"):
+        cmd += ["--image", p["end_image"], "last", "1.0", "guide"]
+    for i, g in enumerate(run["guides"]):  # look reference and @elements: stills just before the shot
+        cmd += ["--image", g, str(-1 - i), "1.0", "guide"]
+    log_path = VIDEO_DIR / (name + ".log")
+    proc = subprocess.Popen(cmd, cwd=LTX_DIR, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            start_new_session=True)
+    current["proc"] = proc
+    stage, passes, buf = "Starting", 0, b""
+    with open(log_path, "wb") as log:
+        while True:
+            ch = proc.stdout.read(1)
+            if not ch:
+                break
+            log.write(ch)
+            if ch not in (b"\r", b"\n"):
+                buf += ch
+                continue
+            line = buf.decode(errors="replace").strip()
+            buf = b""
+            if not line:
+                continue
+            sm = SECTION_RE.match(line)
+            if sm:
+                stage = sm.group(1)
+                update(job["id"], stage=label + stage)
+            m = STEP_RE.search(line)
+            if m and "Denoising" in line:
+                a, b = int(m.group(1)), int(m.group(2))
+                if a == 0:
+                    passes += 1
+                stage_name = "Stage 1 (half resolution)" if passes <= 1 else "Stage 2 (full resolution)"
+                # stage 1 ~ 60% of the time, stage 2 ~ 35%, decode ~ 5%
+                frac = (a / b) * 0.6 if passes <= 1 else 0.6 + (a / b) * 0.35
+                update(job["id"], progress=lo + (hi - lo) * frac, stage=f"{label}{stage_name}, step {a}/{b}")
+            elif line.startswith("Saved to:"):
+                update(job["id"], progress=hi, stage=label + "Saved")
+    code = proc.wait()
+    current["proc"] = None
+    if job.get("cancel"):
+        raise RuntimeError("Cancelled")
+    if code != 0 or not out.exists():
+        tail = log_path.read_text(errors="replace")[-600:]
+        raise RuntimeError(f"Video generation failed (exit {code}). Log: {log_path}\n{tail}")
+    return {"kind": "video", "file": name, "url": f"/files/videos/{name}"}
+
+
+# ---------------------------------------------------------------- Director (plan a shot, then frames + video)
+
+STUDIO_DIR = HOME / "video-gen" / "studio"
+PLANNER = STUDIO_DIR / "planner.py"
+DIRECTOR_SYSTEM = STUDIO_DIR / "director_system.txt"
+PLAN_KEYS = ["title", "camera_move", "start_frame", "final_frame", "motion", "why"]
+
+
+def plain_names(text):
+    """@Mika -> Mika for text that goes to the planner (the element images are added later)."""
+    return MENTION_RE.sub(lambda m: m.group(1), text)
+
+
+def director_brief(p):
+    parts = [f"WHO: {plain_names(p['who'])}", f"WHERE: {plain_names(p['where'])}", f"WHAT: {plain_names(p['what'])}"]
+    if p.get("style") in STYLES:
+        parts.append(f"STYLE: {STYLES[p['style']]}")
+    if p.get("genre") in GENRES:
+        parts.append(f"GENRE: {p['genre']}")
+    if p.get("color") in COLORS:
+        parts.append(f"COLOR: {COLORS[p['color']]}")
+    if p.get("tempo") in TEMPOS:
+        parts.append(f"TEMPO: {TEMPOS[p['tempo']]}")
+    if p.get("language") in LANGUAGES:
+        parts.append(f"DIALOGUE LANGUAGE: {p['language']}")
+    parts.append(f"ASPECT RATIO: {p['size']}")
+    parts.append("LENGTH: " + ("about 5 seconds" if p["seconds"] == "auto" else f"{p['seconds']} seconds"))
+    return "\n".join(parts)
+
+
+def director_elements(p):
+    """Elements named with @ in Who / Where / What, in order of first mention."""
+    return mentioned(" ".join([p.get("who", ""), p.get("where", ""), p.get("what", "")]))
+
+
+def frame_prompt(caption, ents, offset):
+    """Point each element's name in a frame caption at its reference image."""
+    caption = plain_names(caption)
+    for k, e in enumerate(ents):
+        tag = f"{e['name']} (the {e['kind']} shown in <ref_image_{k + offset}>)"
+        pat = re.compile(rf"\b{re.escape(e['name'])}\b", re.I)
+        if pat.search(caption):
+            caption = pat.sub(tag, caption, count=1)
+        else:
+            caption = caption.rstrip(" .") + f". Featuring {tag}."
+    return caption
+
+
+def estimate(p):
+    """Rough render time in seconds from measured runs: FLUX ~75 s per frame, LTX 720p 4 s draft 192 s, final 1260 s."""
+    W, H = video_dims(p)
+    fps = int(p.get("fps") or 24)
+    frames = video_frames(5 if p["seconds"] == "auto" else p["seconds"], fps)
+    scale = (W * H * frames) / (1280 * 704 * 97)
+    video = 30 + (1260 if p["quality"] == "final" else 192) * scale
+    if p.get("res") == "1080p" or (p["seconds"] != "auto" and float(p["seconds"]) > 8):
+        video *= 1.15  # spatial tiling overhead
+    frames_s = 2 * 75
+    return {"frames": round(frames_s), "video": round(video), "total": round(frames_s + video)}
+
+
+def run_plan(job):
+    p = job["params"]
+    comfy_free()  # the planner needs GPU memory too
+    update(job["id"], stage="Planning the shot (Qwen 3.5 9B)", progress=0.1)
+    req = {"system": DIRECTOR_SYSTEM.read_text(), "brief": director_brief(p), "seed": job["seed"]}
+    proc = subprocess.Popen(["uv", "run", "python", str(PLANNER)], cwd=LTX_DIR, stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True)
+    current["proc"] = proc
+    out, err = proc.communicate(json.dumps(req))
+    current["proc"] = None
+    if job.get("cancel"):
+        raise RuntimeError("Cancelled")
+    line = next((l for l in reversed(out.splitlines()) if l.startswith("{")), None)
+    if proc.returncode != 0 or not line:
+        raise RuntimeError(f"Planner failed (exit {proc.returncode}).\n{err[-800:]}")
+    res = json.loads(line)
+    plan = res["plan"]
+    if not plan:  # keep the raw reply so the user can still edit it into a plan
+        plan = {k: "" for k in PLAN_KEYS}
+        plan.update(title="Unparsed plan", motion=res["raw"].strip()[:2000],
+                    why="The planner did not return valid JSON. Edit the fields by hand.")
+    return {"kind": "plan", "plan": plan, "brief": req["brief"], "seconds": res["seconds"],
+            "estimate": estimate(p)}
+
+
+def run_director(job):
+    p = job["params"]
+    plan = p["plan"]
+    ents = director_elements(p)
+    imgs = [e["image"] for e in ents]
+    img_p = {"size": LEGACY_VIDEO.get(p["size"], p["size"]), "quality": "fast"}
+    style = preset_text(p, "image")
+    start = run_image(job, img_p, {"prompt": frame_prompt(plan["start_frame"], ents, 0) + style, "refs": imgs},
+                      "Start frame: ", (0.0, 0.08))
+    update(job["id"], partial={"start": start})
+    start_path = str(IMAGE_DIR / start["file"])
+    final_prompt = ("Same characters, outfits, setting and art style as <ref_image_0>. "
+                    + frame_prompt(plan["final_frame"], ents, 1) + style)
+    final = run_image(job, img_p, {"prompt": final_prompt, "refs": [start_path] + imgs}, "Final frame: ", (0.08, 0.16))
+    update(job["id"], partial={"start": start, "final": final})
+    vp = dict(p, image=start_path, end_image=str(IMAGE_DIR / final["file"]), look_image=None)
+    motion = plan["motion"].strip()
+    if plan.get("camera_move") and plan["camera_move"].lower() not in motion.lower():
+        motion = f"Camera: {plan['camera_move']}. " + motion
+    if motion and motion[-1] not in ".!?":
+        motion += "."
+    video = run_video(job, vp, {"prompt": plain_names(motion) + preset_text(p, "video"), "guides": []},
+                      "Video: ", (0.16, 1.0))
+    return dict(video, kind="director", start=start, final=final)
+
+
+# ---------------------------------------------------------------- worker
+
+
+def worker():
+    while True:
+        wake.wait()
+        with lock:
+            job_id = queue.pop(0) if queue else None
+            if not queue:
+                wake.clear()
+        if not job_id:
+            continue
+        job = jobs[job_id]
+        if job.get("cancel"):
+            continue
+        current["id"] = job_id
+        update(job_id, status="running", started=time.time(), stage="Starting", progress=0.0)
+        try:
+            runner = {"image": run_image, "video": run_video, "plan": run_plan, "director": run_director}[job["type"]]
+            result = runner(job)
+            update(job_id, status="done", finished=time.time(), result=result, progress=1.0, stage="Done")
+            root_id = job["params"].get("edit_of")
+            if root_id and root_id in jobs:
+                with lock:
+                    root = jobs[root_id]
+                    if "versions" not in root:
+                        root["versions"] = [dict(root["result"], instruction=None)]
+                        root["vidx"] = 0
+                    # a new edit after an undo replaces the redo branch (its files stay on disk)
+                    del root["versions"][root["vidx"] + 1:]
+                    root["versions"].append(dict(result, instruction=job["params"]["instruction"]))
+                    set_version(root, len(root["versions"]) - 1)
+                    jobs.pop(job_id)  # the edit lives on as a version of its root card
+                save_state()
+        except Exception as e:  # noqa: BLE001 - every failure is shown to the user
+            update(job_id, status="cancelled" if job.get("cancel") else "failed",
+                   finished=time.time(), error=str(e)[:2000])
+        finally:
+            current["id"] = None
+
+
+# ---------------------------------------------------------------- API
+
+app = FastAPI(title="Local Studio")
+
+
+class Presets(BaseModel):
+    style: str = "auto"
+    genre: str = "auto"
+    color: str = "auto"
+    tempo: str = "auto"
+    language: str = "auto"
+
+
+class ImageReq(Presets):
+    prompt: str
+    size: str = "1:1"  # an aspect ratio, or "ref": match the first reference image
+    count: int = 1
+    quality: str = "fast"  # fast = distilled, max = base
+    seed: int = -1
+    refs: list[str] = []  # absolute paths of reference images, up to 10
+    edit_of: str | None = None  # job id of the image being edited (its current version is ref 0)
+
+
+class VideoReq(Presets):
+    prompt: str
+    size: str = "16:9"  # aspect ratio
+    res: str = "720p"
+    fps: int = 24
+    count: int = 1
+    quality: str = "draft"  # draft = distilled, final = two-stage
+    seconds: str = "4"  # 1 to 20, or "auto"
+    seed: int = -1
+    image: str | None = None  # absolute path of a start image (first frame)
+    end_image: str | None = None  # last frame the video should arrive at
+    look_image: str | None = None  # look/identity reference, guides without being shown
+
+
+def enqueue(kind, params, seed, run=None, front=False):
+    job_id = uuid.uuid4().hex
+    job = {"id": job_id, "type": kind, "params": params, "status": "queued", "created": time.time(),
+           "seed": seed if seed >= 0 else random.randint(0, 2**31 - 1), "progress": 0.0, "stage": "Queued"}
+    if run:
+        job["run"] = run
+    with lock:
+        jobs[job_id] = job
+        if front:  # runs next, after the job in progress (never at the same time)
+            queue.insert(0, job_id)
+        else:
+            queue.append(job_id)
+        wake.set()
+    save_state()
+    return job
+
+
+@app.post("/api/image")
+def new_image(r: ImageReq):
+    if not r.prompt.strip():
+        raise HTTPException(400, "Prompt is empty.")
+    if (r.size not in IMAGE_SIZES and r.size != "ref") or r.quality not in ("fast", "max"):
+        raise HTTPException(400, "Unknown size or quality.")
+    if r.size == "ref" and not r.refs:
+        raise HTTPException(400, "\"Match first reference\" needs at least one reference image.")
+    if len(r.refs) > 10:
+        raise HTTPException(400, "Use at most 10 reference images.")
+    for f in r.refs:
+        if not Path(f).is_file():
+            raise HTTPException(400, f"Reference image not found: {f}")
+    if not 1 <= r.count <= 4:
+        raise HTTPException(400, "Count must be 1 to 4.")
+    params = r.model_dump(exclude={"count"})
+    run = resolve("image", params)
+    return [enqueue("image", params, r.seed + i if r.seed >= 0 else -1, run) for i in range(r.count)]
+
+
+@app.post("/api/video")
+def new_video(r: VideoReq):
+    if not r.prompt.strip():
+        raise HTTPException(400, "Prompt is empty.")
+    check_video_settings(r)
+    if not 1 <= r.count <= 4:
+        raise HTTPException(400, "Count must be 1 to 4.")
+    for f, label in ((r.image, "Start image"), (r.end_image, "End frame"), (r.look_image, "Look reference")):
+        if f and not Path(f).is_file():
+            raise HTTPException(400, f"{label} not found.")
+    params = r.model_dump(exclude={"count"})
+    run = resolve("video", params)
+    return [enqueue("video", params, r.seed + i if r.seed >= 0 else -1, run) for i in range(r.count)]
+
+
+class DirectorReq(Presets):
+    who: str
+    where: str
+    what: str
+    size: str = "16:9"
+    res: str = "720p"
+    fps: int = 24
+    quality: str = "draft"
+    seconds: str = "5"
+    seed: int = -1
+
+
+def check_video_settings(r):
+    if LEGACY_VIDEO.get(r.size, r.size) not in ASPECTS or r.res not in VIDEO_SIZES or r.quality not in ("draft", "final"):
+        raise HTTPException(400, "Unknown aspect ratio, resolution or quality.")
+    if r.fps not in (24, 25, 30):
+        raise HTTPException(400, "Frame rate must be 24, 25 or 30.")
+    if r.seconds != "auto":
+        try:
+            s = float(r.seconds)
+        except ValueError:
+            raise HTTPException(400, "Length must be a number of seconds or auto.")
+        if not 1 <= s <= 20:
+            raise HTTPException(400, "Length must be 1 to 20 seconds.")
+
+
+@app.post("/api/director/plan")
+def director_plan(r: DirectorReq):
+    """Queue a shot plan. It goes to the front of the queue so the plan is ready for review quickly."""
+    if not (r.who.strip() and r.where.strip() and r.what.strip()):
+        raise HTTPException(400, "Fill in Who, Where and What.")
+    check_video_settings(r)
+    params = r.model_dump()
+    params["prompt"] = f"{r.who.strip()} / {r.where.strip()} / {r.what.strip()}"
+    return enqueue("plan", params, r.seed, front=True)
+
+
+@app.post("/api/director/estimate")
+def director_estimate(r: DirectorReq):
+    check_video_settings(r)
+    return estimate(r.model_dump())
+
+
+class RenderReq(DirectorReq):
+    plan_id: str | None = None
+    plan: dict
+
+
+@app.post("/api/director/render")
+def director_render(r: RenderReq):
+    """Render an approved (and possibly edited) plan: start frame, final frame, then the video."""
+    check_video_settings(r)
+    plan = {k: str(r.plan.get(k, "")).strip() for k in PLAN_KEYS}
+    for k, label in (("start_frame", "Start frame"), ("final_frame", "Final frame"), ("motion", "Motion")):
+        if not plan[k]:
+            raise HTTPException(400, f"{label} is empty.")
+    params = r.model_dump(exclude={"plan"})
+    params["plan"] = plan
+    params["prompt"] = plan["title"] or plan["motion"][:80]
+    job = enqueue("director", params, r.seed)
+    if r.plan_id and r.plan_id in jobs:
+        update(r.plan_id, rendered=job["id"])
+    return job
+
+
+@app.post("/api/upload")
+async def upload(file: UploadFile = File(...)):
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in (".png", ".jpg", ".jpeg", ".webp"):
+        raise HTTPException(400, "Use a PNG, JPG or WebP image.")
+    dest = UPLOAD_DIR / f"{uuid.uuid4().hex[:10]}{ext}"
+    with dest.open("wb") as f:
+        shutil.copyfileobj(file.file, f)
+    return {"path": str(dest)}
+
+
+class EditReq(BaseModel):
+    instruction: str
+    quality: str = "fast"
+
+
+def current_path(job):
+    return str(IMAGE_DIR / job["result"]["file"])
+
+
+@app.post("/api/jobs/{job_id}/edit")
+def edit(job_id: str, r: EditReq):
+    """Queue an AI edit of an image result. The result becomes the next version of the same card."""
+    root = jobs.get(job_id)
+    if not root or root["type"] != "image" or root["status"] != "done":
+        raise HTTPException(400, "Only finished images can be edited.")
+    if not r.instruction.strip():
+        raise HTTPException(400, "Describe the edit.")
+    if any(j.get("params", {}).get("edit_of") == job_id and j["status"] in ("queued", "running") for j in jobs.values()):
+        raise HTTPException(400, "This image already has an edit in progress.")
+    prompt = (f"In <ref_image_0>, {r.instruction.strip().rstrip('.')}. "
+              "Keep everything else in the image unchanged: composition, lighting, colors and all other details.")
+    params = {"prompt": prompt, "size": "ref", "quality": r.quality, "seed": -1,
+              "refs": [current_path(root)], "edit_of": job_id, "instruction": r.instruction.strip()}
+    return enqueue("image", params, -1, resolve("image", params))
+
+
+def set_version(root, idx):
+    root["vidx"] = idx
+    root["result"] = dict(root["versions"][idx])
+
+
+@app.post("/api/jobs/{job_id}/undo")
+def undo(job_id: str):
+    root = jobs.get(job_id)
+    if not root or root.get("vidx", 0) <= 0:
+        raise HTTPException(400, "Nothing to undo.")
+    with lock:
+        set_version(root, root["vidx"] - 1)
+    save_state()
+    return {"ok": True}
+
+
+@app.post("/api/jobs/{job_id}/redo")
+def redo(job_id: str):
+    root = jobs.get(job_id)
+    if not root or "versions" not in root or root["vidx"] >= len(root["versions"]) - 1:
+        raise HTTPException(400, "Nothing to redo.")
+    with lock:
+        set_version(root, root["vidx"] + 1)
+    save_state()
+    return {"ok": True}
+
+
+@app.get("/api/local-file")
+def local_file(path: str):
+    """Serve a thumbnail for a studio upload or generated image (only from those two folders)."""
+    f = Path(path).resolve()
+    if f.parent not in (UPLOAD_DIR.resolve(), IMAGE_DIR.resolve()) or not f.is_file():
+        raise HTTPException(404)
+    return FileResponse(f)
+
+
+@app.post("/api/jobs/{job_id}/like")
+def like(job_id: str):
+    job = jobs.get(job_id)
+    if not job:
+        raise HTTPException(404)
+    update(job_id, liked=not job.get("liked"))
+    return {"liked": jobs[job_id]["liked"]}
+
+
+class CollectionsReq(BaseModel):
+    names: list[str]
+
+
+@app.post("/api/jobs/{job_id}/collections")
+def set_collections(job_id: str, r: CollectionsReq):
+    """Set the collections (folders) a result belongs to. Collections exist while any result is in them."""
+    if job_id not in jobs:
+        raise HTTPException(404)
+    names = []
+    for n in r.names:
+        n = n.strip()[:40]
+        if n and n.lower() not in (x.lower() for x in names):
+            names.append(n)
+    update(job_id, collections=names)
+    return {"collections": names}
+
+
+@app.get("/api/uploads")
+def list_uploads():
+    files = sorted((f for f in UPLOAD_DIR.iterdir() if f.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")),
+                   key=lambda f: f.stat().st_mtime, reverse=True)
+    return [{"path": str(f), "url": "/api/local-file?path=" + urllib.parse.quote(str(f))} for f in files]
+
+
+@app.get("/api/elements")
+def list_elements():
+    return [dict(e, url="/api/local-file?path=" + urllib.parse.quote(e["image"])) for e in elements]
+
+
+class ElementReq(BaseModel):
+    name: str
+    kind: str  # character, location, prop
+    image: str  # absolute path of an upload or a generated image
+
+
+@app.post("/api/elements")
+def add_element(r: ElementReq):
+    name = r.name.strip().lstrip("@")
+    if not re.fullmatch(r"[A-Za-z0-9_]{1,32}", name):
+        raise HTTPException(400, "Names use letters, numbers and _ only (no spaces), up to 32 characters.")
+    if r.kind not in ("character", "location", "prop"):
+        raise HTTPException(400, "Type must be character, location or prop.")
+    if any(e["name"].lower() == name.lower() for e in elements):
+        raise HTTPException(400, f"@{name} already exists.")
+    src = Path(r.image).resolve()
+    if src.parent not in (UPLOAD_DIR.resolve(), IMAGE_DIR.resolve()) or not src.is_file():
+        raise HTTPException(400, "Image not found.")
+    dest = UPLOAD_DIR / f"element_{name.lower()}_{uuid.uuid4().hex[:6]}{src.suffix.lower()}"
+    shutil.copy2(src, dest)  # keep a private copy so deleting the original result does not break the element
+    e = {"id": uuid.uuid4().hex, "name": name, "kind": r.kind, "image": str(dest), "created": time.time()}
+    elements.append(e)
+    save_elements()
+    return e
+
+
+@app.delete("/api/elements/{eid}")
+def delete_element(eid: str):
+    for e in elements:
+        if e["id"] == eid:
+            elements.remove(e)
+            save_elements()
+            return {"ok": True}
+    raise HTTPException(404)
+
+
+@app.get("/api/options")
+def options():
+    return {"styles": list(STYLES), "genres": GENRES, "colors": list(COLORS), "tempos": list(TEMPOS),
+            "languages": LANGUAGES, "aspects": ASPECTS, "video_sizes": VIDEO_SIZES,
+            "image_sizes": {a: IMAGE_SIZES[a] for a in ASPECTS}}
+
+
+@app.get("/api/jobs")
+def list_jobs():
+    with lock:
+        data = sorted(jobs.values(), key=lambda j: j["created"], reverse=True)
+    return {"jobs": data, "comfy": comfy_up()}
+
+
+@app.post("/api/jobs/{job_id}/cancel")
+def cancel(job_id: str):
+    job = jobs.get(job_id)
+    if not job:
+        raise HTTPException(404)
+    job["cancel"] = True
+    if job["status"] == "queued":
+        with lock:
+            if job_id in queue:
+                queue.remove(job_id)
+        update(job_id, status="cancelled", stage="Cancelled")
+    elif job["status"] == "running" and current["id"] == job_id:
+        if job["type"] == "image":
+            try:
+                comfy("/interrupt", {})
+            except Exception:
+                pass
+        elif current["proc"]:
+            os.killpg(current["proc"].pid, signal.SIGTERM)
+    return {"ok": True}
+
+
+def move_to_trash(path: Path):
+    """Move a file to the macOS Trash (recoverable), not a permanent delete."""
+    if path.exists():
+        script = f'tell application "Finder" to delete (POSIX file "{path}" as alias)'
+        r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True)
+        if r.returncode != 0:
+            raise HTTPException(500, f"Could not move {path.name} to the Trash: {r.stderr.strip()}")
+
+
+@app.delete("/api/jobs/{job_id}")
+def remove(job_id: str, trash: bool = False):
+    """Remove a finished job from the list; with trash=true also move its file(s) to the Trash."""
+    job = jobs.get(job_id)
+    if not job or job["status"] in ("queued", "running"):
+        raise HTTPException(400, "Only finished jobs can be deleted.")
+    if trash and job.get("result"):
+        if job["type"] == "image":
+            for f in {v["file"] for v in job.get("versions", [])} | {job["result"]["file"]}:
+                move_to_trash(IMAGE_DIR / f)
+        elif job["type"] == "director":
+            move_to_trash(IMAGE_DIR / job["result"]["start"]["file"])
+            move_to_trash(IMAGE_DIR / job["result"]["final"]["file"])
+            move_to_trash(VIDEO_DIR / job["result"]["file"])
+            move_to_trash(VIDEO_DIR / (job["result"]["file"] + ".log"))
+        elif job["type"] == "plan":
+            pass  # a plan has no files
+        else:
+            move_to_trash(VIDEO_DIR / job["result"]["file"])
+            move_to_trash(VIDEO_DIR / (job["result"]["file"] + ".log"))
+    with lock:
+        jobs.pop(job_id)
+    save_state()
+    return {"ok": True}
+
+
+@app.get("/files/images/{name}")
+def image_file(name: str, download: bool = False):
+    f = (IMAGE_DIR / name).resolve()
+    if f.parent != IMAGE_DIR.resolve() or not f.is_file():
+        raise HTTPException(404)
+    return FileResponse(f, filename=name if download else None)
+
+
+@app.get("/files/videos/{name}")
+def video_file(name: str, download: bool = False):
+    f = (VIDEO_DIR / name).resolve()
+    if f.parent != VIDEO_DIR.resolve() or not f.is_file():
+        raise HTTPException(404)
+    return FileResponse(f, filename=name if download else None)
+
+
+@app.post("/api/reveal/{job_id}")
+def reveal(job_id: str):
+    job = jobs.get(job_id)
+    if not job or not job.get("result") or job["type"] == "plan":
+        raise HTTPException(404)
+    folder = IMAGE_DIR if job["type"] == "image" else VIDEO_DIR
+    subprocess.Popen(["open", "-R", str(folder / job["result"]["file"])])
+    return {"ok": True}
+
+
+@app.get("/api/image-path/{job_id}")
+def image_path(job_id: str):
+    job = jobs.get(job_id)
+    if not job or job["type"] != "image" or not job.get("result"):
+        raise HTTPException(404)
+    return {"path": str(IMAGE_DIR / job["result"]["file"])}
+
+
+COMFY_FLAG = HOME / "video-gen" / "studio" / ".opened-comfy"  # written by start.sh when it launched Comfy Desktop
+
+
+def shutdown():
+    """Cancel queued and running work, free ComfyUI memory, quit Comfy Desktop if the studio opened it, exit."""
+    with lock:
+        for j in jobs.values():
+            if j["status"] in ("queued", "running"):
+                j["cancel"] = True
+        queue.clear()
+    if current["proc"]:
+        try:
+            os.killpg(current["proc"].pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+    try:
+        comfy("/interrupt", {})
+    except Exception:
+        pass
+    comfy_free()
+    if COMFY_FLAG.exists():
+        COMFY_FLAG.unlink()
+        subprocess.run(["osascript", "-e", 'quit app "Comfy Desktop"'], check=False)
+    time.sleep(1)
+    with lock:
+        for j in jobs.values():
+            if j["status"] in ("queued", "running"):
+                j["status"], j["stage"] = "cancelled", "Cancelled (studio quit)"
+    save_state()
+    os._exit(0)
+
+
+@app.post("/api/quit")
+def quit_studio():
+    threading.Thread(target=shutdown, daemon=True).start()
+    return {"ok": True}
+
+
+@app.get("/")
+def index():
+    return FileResponse(STATIC / "index.html")
+
+
+app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+if __name__ == "__main__":
+    load_state()
+    threading.Thread(target=worker, daemon=True).start()
+    uvicorn.run(app, host="127.0.0.1", port=8765, log_level="warning")

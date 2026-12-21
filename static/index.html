@@ -1,0 +1,908 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Local Studio</title>
+<link rel="icon" href="/static/icon.png">
+<style>
+  :root {
+    --bg: #0f1113; --panel: #171a1d; --panel2: #1e2226; --line: #2a2f35; --line2: #363c44;
+    --text: #e8eaed; --muted: #9aa1a9; --accent: #e8a23a; --accent-ink: #1a1305;
+    --ok: #4fb286; --bad: #e06464; --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
+  button { font: inherit; color: inherit; }
+  header { display: flex; align-items: center; gap: 14px; padding: 12px 22px; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0; font-weight: 650; display: flex; align-items: center; gap: 9px; }
+  header h1 img { width: 26px; height: 26px; }
+  .status { margin-left: auto; color: var(--muted); font-size: 12px; display: flex; align-items: center; gap: 6px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .dot.on { background: var(--ok); } .dot.off { background: var(--bad); }
+  .btn { border: 1px solid var(--line); background: var(--panel2); padding: 6px 12px; border-radius: 7px; cursor: pointer; font-size: 12px; }
+  .btn:hover { border-color: var(--line2); }
+  .quit:hover { border-color: var(--bad); color: var(--bad); }
+
+  main { display: grid; grid-template-columns: 430px 1fr; min-height: calc(100vh - 51px); }
+  aside { border-right: 1px solid var(--line); padding: 18px; background: var(--panel); display: flex; flex-direction: column; gap: 12px; }
+  .tabs { display: grid; grid-template-columns: 1fr 1fr; background: var(--panel2); border-radius: var(--radius); padding: 4px; }
+  .tabs button { border: 0; background: none; color: var(--muted); padding: 8px; border-radius: 7px; font-weight: 600; cursor: pointer; }
+  .tabs button.active { background: var(--bg); color: var(--text); }
+
+  .presets { display: grid; gap: 6px; }
+  .preset { text-align: left; border: 1px solid var(--line); background: var(--panel2); border-radius: 8px; padding: 7px 9px; cursor: pointer; min-width: 0; }
+  .preset:hover { border-color: var(--line2); }
+  .preset small { display: block; color: var(--muted); font-size: 10px; letter-spacing: .5px; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .preset span { display: block; font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .preset.set { border-color: var(--accent); }
+
+  .composer { border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
+  .composer:focus-within { border-color: var(--line2); }
+  textarea { width: 100%; min-height: 120px; resize: vertical; background: transparent; color: var(--text); border: 0; padding: 12px; font: inherit; outline: none; display: block; }
+  .attach { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 12px 8px; }
+  .attach:empty { display: none; }
+  .att { position: relative; width: 58px; }
+  .att img { width: 58px; height: 58px; object-fit: cover; border-radius: 7px; border: 1px solid var(--line); display: block; }
+  .att code { display: block; font-size: 9.5px; color: var(--muted); text-align: center; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .x { position: absolute; top: -6px; right: -6px; width: 19px; height: 19px; border-radius: 50%; border: 1px solid var(--line2);
+       background: var(--panel2); font-size: 11px; line-height: 16px; text-align: center; cursor: pointer; padding: 0; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px 10px; border-top: 1px solid var(--line); }
+  .chip { border: 1px solid var(--line); background: var(--panel2); border-radius: 7px; padding: 5px 9px; cursor: pointer; font-size: 12.5px; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .chip:hover { border-color: var(--line2); }
+  .chip.icon { width: 32px; justify-content: center; padding: 5px 0; font-size: 15px; }
+  .count { display: inline-flex; align-items: center; border: 1px solid var(--line); background: var(--panel2); border-radius: 7px; font-size: 12.5px; }
+  .count button { border: 0; background: none; width: 26px; height: 28px; cursor: pointer; font-size: 15px; }
+  .count span { min-width: 30px; text-align: center; }
+  .go { width: 100%; padding: 12px; border: 0; border-radius: var(--radius); background: var(--accent); color: var(--accent-ink); font-weight: 750; font-size: 15px; cursor: pointer; }
+  .go:disabled { opacity: .5; cursor: default; }
+  .hint { color: var(--muted); font-size: 12px; }
+  .row2 { display: flex; gap: 10px; align-items: center; }
+  .row2 label { color: var(--muted); font-size: 12px; }
+  input[type=number], input[type=text], select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 7px; padding: 6px 8px; font: inherit; font-size: 13px; }
+  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+
+  .pop { position: fixed; z-index: 30; background: #22262b; border: 1px solid var(--line2); border-radius: 10px; padding: 6px; min-width: 190px;
+         box-shadow: 0 12px 32px rgba(0,0,0,.45); max-height: 70vh; overflow: auto; }
+  .pop h4 { margin: 6px 8px 4px; font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; font-weight: 600; }
+  .pop .opt { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: 0; background: none; padding: 7px 9px; border-radius: 7px; cursor: pointer; font-size: 13px; }
+  .pop .opt:hover, .pop .opt.hl { background: #2d3238; }
+  .pop .opt.active { color: var(--accent); }
+  .pop .opt small { color: var(--muted); margin-left: auto; font-size: 11px; }
+  .pop .opt img { width: 28px; height: 28px; border-radius: 5px; object-fit: cover; }
+  .pop .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+  .ar { display: inline-block; border: 1.5px solid currentColor; border-radius: 2px; }
+
+  section.results { padding: 18px 22px; }
+  .rhead { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+  .rhead h2 { font-size: 13px; color: var(--muted); font-weight: 600; margin: 0 8px 0 0; text-transform: uppercase; letter-spacing: .6px; }
+  .filter { border: 1px solid var(--line); background: none; border-radius: 99px; padding: 4px 12px; cursor: pointer; font-size: 12.5px; color: var(--muted); }
+  .filter.active { background: var(--text); color: var(--bg); border-color: var(--text); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; }
+  .media { background: #000; aspect-ratio: 16/10; display: flex; align-items: center; justify-content: center; position: relative; }
+  .media img, .media video { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .media img { cursor: zoom-in; }
+  .heart { position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; border-radius: 50%; border: 0; background: rgba(0,0,0,.55);
+           cursor: pointer; font-size: 16px; line-height: 32px; color: #fff; z-index: 2; }
+  .heart.on { color: #ff5d73; }
+  .pending { color: var(--muted); padding: 20px; text-align: center; width: 100%; }
+  .bar { height: 4px; background: var(--line); border-radius: 2px; margin-top: 10px; overflow: hidden; }
+  .bar div { height: 100%; background: var(--accent); transition: width .4s; }
+  .meta { padding: 10px 12px 12px; }
+  .meta .p { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .meta .sub { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .actions button { border: 1px solid var(--line); background: var(--panel2); padding: 5px 9px; border-radius: 6px; cursor: pointer; font-size: 12px; }
+  .actions button.primary { border-color: var(--accent); color: var(--accent); }
+  .actions button.danger:hover { border-color: var(--bad); color: var(--bad); }
+  .inline { display: flex; gap: 6px; margin-top: 8px; }
+  .inline input { flex: 1; min-width: 0; font-size: 12px; padding: 5px 8px; }
+  .inline select { font-size: 12px; padding: 5px 6px; }
+  .inline button { border: 1px solid var(--accent); background: var(--accent); color: var(--accent-ink); padding: 5px 10px; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 650; white-space: nowrap; }
+  .editing { position: relative; width: 100%; height: 100%; }
+  .editing img { filter: brightness(.45); }
+  .overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; text-align: center; }
+  .overlay .bar { width: 80%; }
+  .versions { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; color: var(--muted); }
+  .versions span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .versions button { border: 1px solid var(--line); background: var(--panel2); padding: 4px 8px; border-radius: 6px; cursor: pointer; font-size: 12px; }
+  .versions button:disabled { opacity: .35; cursor: default; }
+  .err { color: var(--bad); font-size: 12px; white-space: pre-wrap; max-height: 90px; overflow: auto; margin-top: 6px; }
+  .empty { color: var(--muted); padding: 60px 0; text-align: center; }
+
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; align-items: center; justify-content: center; z-index: 20; }
+  .modal.open { display: flex; }
+  .sheet { width: min(980px, 94vw); height: min(640px, 88vh); background: var(--panel); border: 1px solid var(--line2); border-radius: 14px; display: flex; flex-direction: column; overflow: hidden; }
+  .sheet-top { display: flex; align-items: center; gap: 6px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .ltab { border: 0; background: none; padding: 6px 13px; border-radius: 99px; cursor: pointer; color: var(--muted); }
+  .ltab.active { background: var(--text); color: var(--bg); }
+  .close { margin-left: auto; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel2); cursor: pointer; }
+  .sheet-body { flex: 1; display: grid; grid-template-columns: 170px 1fr; min-height: 0; }
+  .sheet-body.nocats { grid-template-columns: 1fr; }
+  .cats { border-right: 1px solid var(--line); padding: 10px; display: flex; flex-direction: column; gap: 2px; }
+  .cats button { text-align: left; border: 0; background: none; padding: 7px 10px; border-radius: 7px; cursor: pointer; color: var(--muted); }
+  .cats button.active { background: var(--panel2); color: var(--text); }
+  .lib { padding: 14px; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; align-content: start; }
+  .tile { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--bg); cursor: pointer; position: relative; }
+  .tile:hover { border-color: var(--accent); }
+  .tile img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
+  .tile div { padding: 6px 8px; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tile div small { color: var(--muted); display: block; font-size: 11px; }
+  .tile.new { border-style: dashed; display: flex; align-items: center; justify-content: center; flex-direction: column; aspect-ratio: 1 / 1.18; color: var(--muted); gap: 6px; }
+  .tile.new b { font-size: 26px; width: 42px; height: 42px; border-radius: 50%; background: var(--panel2); display: flex; align-items: center; justify-content: center; font-weight: 400; }
+  .newform { padding: 18px; display: flex; flex-direction: column; gap: 10px; max-width: 420px; }
+  .newform img { width: 140px; height: 140px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); }
+
+  .lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.9); display: none; align-items: center; justify-content: center; z-index: 40; cursor: zoom-out; }
+  .lightbox img { max-width: 95vw; max-height: 95vh; }
+  .hidden { display: none !important; }
+
+  /* Director mode */
+  .dfields { display: grid; }
+  .dfields label { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; padding: 10px 12px 0; }
+  .dfields textarea { min-height: 52px; padding: 4px 12px 8px; }
+  .dfields textarea + label { border-top: 1px solid var(--line); }
+  .chip.mode b { color: var(--accent); font-weight: 650; }
+  .plan { padding: 12px; display: flex; flex-direction: column; gap: 8px; width: 100%; background: var(--panel); text-align: left; }
+  .plan .ptitle { font-size: 15px; font-weight: 650; }
+  .plan label { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+  .plan textarea, .plan input[type=text] { width: 100%; min-height: 0; border: 1px solid var(--line); border-radius: 7px; background: var(--bg); padding: 7px 9px; font-size: 12.5px; resize: vertical; }
+  .plan textarea { height: 86px; }
+  .plan .why { color: var(--muted); font-size: 12px; font-style: italic; }
+  .plan .row2 select { font-size: 12px; padding: 5px 6px; }
+  .frames { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 8px; }
+  .frames figure { margin: 0; }
+  .frames img { width: 100%; aspect-ratio: 16/10; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); cursor: zoom-in; display: block; }
+  .frames figcaption { font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+  .libsearch { margin-left: 12px; width: 200px; }
+  .media.planbox { aspect-ratio: auto; background: var(--panel); display: block; }
+</style>
+</head>
+<body>
+<header>
+  <h1><img src="/static/icon.png" alt="">Local Studio</h1>
+  <span class="hint">FLUX 3 Klein images · LTX-2.5 video with audio · all on this Mac</span>
+  <span class="status"><span id="comfyDot" class="dot"></span><span id="comfyText">Checking ComfyUI</span></span>
+  <button class="btn" onclick="openLib('elements')">Library</button>
+  <button class="btn quit" onclick="quitStudio()">Quit</button>
+</header>
+<main>
+  <aside>
+    <div class="tabs">
+      <button id="tabImage" class="active" onclick="setTab('image')">Image</button>
+      <button id="tabVideo" onclick="setTab('video')">Video</button>
+    </div>
+    <div class="presets" id="presets"></div>
+    <div class="composer">
+      <textarea id="prompt" class="mentionable" placeholder="Describe what you want to create. Type @ to use a saved character, location or prop."></textarea>
+      <div class="dfields hidden" id="dfields">
+        <label for="dWho">Who is in the scene</label>
+        <textarea id="dWho" class="mentionable" placeholder="e.g. @Mika, a teenage courier with a red scarf"></textarea>
+        <label for="dWhere">Where</label>
+        <textarea id="dWhere" class="mentionable" placeholder="e.g. a rain-soaked rooftop in neon Tokyo at night"></textarea>
+        <label for="dWhat">What happens</label>
+        <textarea id="dWhat" class="mentionable" placeholder="e.g. she leaps the gap to the next roof as a train roars below"></textarea>
+      </div>
+      <div class="attach" id="attach"></div>
+      <div class="toolbar" id="toolbar"></div>
+    </div>
+    <div class="row2">
+      <label for="seed">Seed</label>
+      <input type="number" id="seed" value="-1" min="-1" style="width:120px">
+      <span class="hint">-1 is random. Reuse a seed to repeat a result.</span>
+    </div>
+    <button class="go" id="go" onclick="submitJob()">Generate</button>
+    <div class="hint" id="queueHint">Jobs run one at a time, in order.</div>
+  </aside>
+
+  <section class="results">
+    <div class="rhead">
+      <h2>Results</h2>
+      <button class="filter active" data-f="all">All</button>
+      <button class="filter" data-f="image">Images</button>
+      <button class="filter" data-f="video">Videos</button>
+      <button class="filter" data-f="liked">♥ Liked</button>
+      <select id="collFilter" title="Collection" onchange="collFilter=this.value;rerender()"><option value="">All collections</option></select>
+      <input type="text" id="resSearch" placeholder="Search prompts" style="margin-left:auto;width:200px" oninput="resQuery=this.value.toLowerCase();rerender()">
+      <select id="resSort" title="Sort" onchange="resSort=this.value;rerender()">
+        <option value="new">Newest first</option><option value="old">Oldest first</option><option value="liked">Liked first</option><option value="slow">Longest render</option>
+      </select>
+    </div>
+    <div id="grid" class="grid"></div>
+    <div id="empty" class="empty hidden">Nothing here yet. Write a prompt and press Generate.</div>
+  </section>
+</main>
+
+<div class="modal" id="libModal" onclick="if(event.target===this)closeLib()">
+  <div class="sheet">
+    <div class="sheet-top">
+      <button class="ltab" data-t="uploads">Uploads</button>
+      <button class="ltab" data-t="elements">Elements</button>
+      <button class="ltab" data-t="generations">Generations</button>
+      <button class="ltab" data-t="liked">Liked</button>
+      <input type="text" id="libSearch" class="libsearch" placeholder="Search" oninput="libQuery=this.value.toLowerCase();drawLib()">
+      <button class="close" onclick="closeLib()">×</button>
+    </div>
+    <div class="sheet-body" id="libBody"></div>
+  </div>
+</div>
+
+<input type="file" id="picker" accept="image/png,image/jpeg,image/webp" class="hidden" onchange="picked(this)">
+<div class="lightbox" id="lightbox" onclick="this.style.display='none'"><img id="lightImg" alt=""></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(path, opts = {}) {
+  const r = await fetch(path, opts);
+  if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail || m; } catch {} throw new Error(m); }
+  return r.json();
+}
+const post = (path, body) => api(path, { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {}) });
+
+// ------------------------------------------------------------ state
+let OPT = null;
+let tab = 'image';
+const S = {
+  image: { aspect: '1:1', quality: 'fast', count: 1 },
+  video: { aspect: '16:9', res: '720p', quality: 'draft', seconds: '4', fps: 24, count: 1, mode: 'standard' },
+  preset: { style: 'auto', genre: 'auto', color: 'auto', tempo: 'auto', language: 'auto' },
+};
+let refs = [];                                        // image references [{path,url}]
+const slots = { start: null, end: null, look: null }; // video images
+let pendingPick = null;
+let elements = [];
+let jobsCache = [];
+const byId = {};
+const rendered = {};
+let filter = 'all';
+const LEGACY = { landscape: '16:9', portrait: '9:16', square: '1:1', photo: '4:3', 'photo-portrait': '3:4' };
+
+const LABEL = {
+  style: { 'cinematic': 'Cinematic photo', 'modern-anime': 'Modern TV anime', 'retro-cel': '1990s retro cel', 'shoujo': 'Shoujo',
+           'shounen': 'Shounen action', 'dark-sakuga': 'Dark sakuga', 'dark-fantasy': 'Dark fantasy', '3d-animation': '3D animation',
+           'watercolor': 'Watercolor', 'oil-painting': 'Oil painting', 'comic': 'Comic book', 'pixel-art': 'Pixel art' },
+  tempo: { slow: 'Slow and calm', moderate: 'Moderate', fast: 'Fast-paced' },
+};
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+const lab = (k, v) => v === 'auto' ? 'Auto' : (LABEL[k] && LABEL[k][v]) || cap(v);
+
+// ------------------------------------------------------------ popover
+let popEl = null;
+function closePop() { if (popEl) { popEl.remove(); popEl = null; } }
+document.addEventListener('mousedown', e => { if (popEl && !popEl.contains(e.target)) closePop(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { closePop(); closeLib(); } });
+function openPop(anchor, html) {
+  closePop();
+  popEl = document.createElement('div'); popEl.className = 'pop'; popEl.innerHTML = html;
+  document.body.appendChild(popEl);
+  const r = anchor.getBoundingClientRect(), h = popEl.offsetHeight;
+  const top = r.bottom + h + 8 > innerHeight ? r.top - h - 6 : r.bottom + 6;
+  popEl.style.top = Math.max(8, top) + 'px';
+  popEl.style.left = Math.max(8, Math.min(r.left, innerWidth - popEl.offsetWidth - 8)) + 'px';
+  return popEl;
+}
+function optList(items) {
+  return items.map(it => it.h ? `<h4>${esc(it.h)}</h4>` :
+    `<button class="opt ${it.active ? 'active' : ''}" onclick="${it.on}">${it.icon || ''}${esc(it.label)}${it.sub ? `<small>${esc(it.sub)}</small>` : ''}${it.active ? '<small>✓</small>' : ''}</button>`).join('');
+}
+
+// ------------------------------------------------------------ presets row
+function drawPresets() {
+  const p = S.preset;
+  const look = [p.style !== 'auto' && lab('style', p.style), p.genre !== 'auto' && cap(p.genre), p.color !== 'auto' && cap(p.color)].filter(Boolean);
+  const blocks = [{ k: 'look', title: 'Style · Genre · Color', val: look.length ? look.join(' · ') : 'Auto', set: look.length > 0 }];
+  if (tab === 'video') {
+    blocks.push({ k: 'tempo', title: 'Tempo · Frame rate', val: `${lab('tempo', p.tempo)} · ${S.video.fps} fps`, set: p.tempo !== 'auto' || S.video.fps !== 24 });
+    blocks.push({ k: 'language', title: 'Language', val: p.language === 'auto' ? 'Auto' : p.language, set: p.language !== 'auto' });
+  }
+  $('presets').style.gridTemplateColumns = `repeat(${blocks.length}, 1fr)`;
+  $('presets').innerHTML = blocks.map(b =>
+    `<button class="preset ${b.set ? 'set' : ''}" onclick="presetPop(this,'${b.k}')"><small>${b.title}</small><span>${esc(b.val)}</span></button>`).join('');
+}
+function presetPop(el, k) {
+  const p = S.preset;
+  const set = (key, v) => `setPreset('${key}','${v}')`;
+  let html;
+  if (k === 'look') {
+    const col = (key, title, vals) => `<div><h4>${title}</h4>` + optList([{ label: 'Auto', on: set(key, 'auto'), active: p[key] === 'auto' },
+      ...vals.map(v => ({ label: lab(key, v), on: set(key, v), active: p[key] === v }))]) + '</div>';
+    html = `<div style="display:grid;grid-template-columns:repeat(3,minmax(150px,1fr));gap:4px">${col('style', 'Style', OPT.styles)}${col('genre', 'Genre', OPT.genres)}${col('color', 'Color', OPT.colors)}</div>`;
+  } else if (k === 'tempo') {
+    html = '<h4>Tempo</h4>' + optList([{ label: 'Auto', on: set('tempo', 'auto'), active: p.tempo === 'auto' },
+      ...OPT.tempos.map(v => ({ label: lab('tempo', v), on: set('tempo', v), active: p.tempo === v }))]) +
+      '<h4>Frame rate</h4>' + optList([24, 25, 30].map(f => ({ label: f + ' fps', sub: f === 24 ? 'film' : f === 30 ? 'smooth' : 'PAL', on: `S.video.fps=${f};drawAll();closePop()`, active: S.video.fps === f })));
+  } else {
+    html = '<h4>Spoken language</h4>' + optList([{ label: 'Auto', sub: 'match the prompt', on: set('language', 'auto'), active: p.language === 'auto' },
+      ...OPT.languages.map(v => ({ label: v, on: set('language', v), active: p.language === v }))]);
+  }
+  openPop(el, html);
+}
+function setPreset(k, v) { S.preset[k] = v; drawAll(); closePop(); }
+
+// ------------------------------------------------------------ toolbar
+const arIcon = a => { const [w, h] = a.split(':').map(Number); const s = 13 / Math.max(w, h); return `<i class="ar" style="width:${Math.round(w*s)}px;height:${Math.round(h*s)}px"></i>`; };
+const director = () => tab === 'video' && S.video.mode === 'director';
+function drawToolbar() {
+  const s = S[tab];
+  let h = (director() ? '' : `<button class="chip icon" title="Add images" onclick="plusPop(this)">+</button>`) +
+          `<button class="chip icon" title="Saved elements (@)" onclick="openLib('elements')">@</button>`;
+  if (tab === 'video') h += `<button class="chip mode" onclick="modePop(this)">${director() ? '<b>✦ Director</b>' : 'LTX-2.5'} ›</button>`;
+  h += `<button class="chip" onclick="aspectPop(this)">${arIcon(s.aspect === 'ref' ? '1:1' : s.aspect)} ${s.aspect === 'ref' ? 'Match ref' : s.aspect}</button>`;
+  if (tab === 'image') {
+    h += `<button class="chip" onclick="openTemplates()">▦ Templates</button>`;
+    h += `<button class="chip" onclick="qualityPop(this)">◆ ${s.quality === 'max' ? 'Base model' : 'Standard'}</button>`;
+  } else {
+    h += `<button class="chip" onclick="qualityPop(this)">◆ ${s.res} · ${s.quality === 'final' ? 'Final' : 'Draft'}</button>
+          <button class="chip" onclick="durationPop(this)">◷ ${s.seconds === 'auto' ? 'Auto length' : s.seconds + 's'}</button>`;
+  }
+  if (!director()) h += `<span class="count"><button onclick="setCount(-1)">−</button><span>${s.count}/4</span><button onclick="setCount(1)">+</button></span>`;
+  $('toolbar').innerHTML = h;
+}
+function modePop(el) {
+  openPop(el, '<h4>Video model</h4>' + optList([
+    { label: 'LTX-2.5', sub: 'one prompt, optional frames', on: "setMode('standard')", active: !director() },
+    { label: '✦ Director', sub: 'plans the shot, then frames + video', on: "setMode('director')", active: director() }]) +
+    '<div class="hint" style="padding:4px 9px 8px;max-width:270px">Director asks who, where and what happens, plans one camera move and a final frame, shows the plan for approval, then renders a FLUX start and final frame and an LTX video between them.</div>');
+}
+function setMode(m) { S.video.mode = m; closePop(); drawAll(); }
+
+// estimated time on the Director button (instead of credits)
+let estKey = '', estText = '';
+async function refreshEstimate() {
+  if (!director()) return;
+  const body = directorSettings(), key = JSON.stringify(body);
+  if (key === estKey) return;
+  estKey = key;
+  try { const e = await post('/api/director/estimate', body); estText = '~' + fmtTime(e.total); } catch { estText = ''; }
+  drawGo();
+}
+function directorSettings() {
+  const s = S.video, p = S.preset;
+  return { who: 'x', where: 'x', what: 'x', size: s.aspect, res: s.res, quality: s.quality, seconds: s.seconds, fps: s.fps, ...p };
+}
+function drawGo() {
+  if (director()) { $('go').textContent = 'Plan shot'; $('queueHint').dataset.extra = estText ? `Render after approval: ${estText} at these settings. Planning takes under a minute.` : ''; showHint(); return; }
+  const n = S[tab].count;
+  $('go').textContent = `Generate ${n > 1 ? n + ' ' : ''}${tab === 'image' ? 'image' : 'video'}${n > 1 ? 's' : ''}`;
+  $('queueHint').dataset.extra = ''; showHint();
+}
+function showHint() { const h = $('queueHint'); h.textContent = (h.dataset.base || 'Jobs run one at a time, in order.') + (h.dataset.extra ? ' ' + h.dataset.extra : ''); }
+function setCount(d) { S[tab].count = Math.min(4, Math.max(1, S[tab].count + d)); drawAll(); }
+function plusPop(el) {
+  const items = tab === 'image'
+    ? [{ h: 'References' }, { label: 'Upload reference images', icon: '⇪ ', on: "pickFile('ref')" }, { label: 'From library', icon: '▦ ', on: "openLib('uploads')" }]
+    : [{ h: 'References' }, { label: 'As start frame', icon: '⇥ ', on: "pickFile('start')" }, { label: 'As end frame', icon: '⇤ ', on: "pickFile('end')" },
+       { label: 'As reference', sub: 'look, not shown', icon: '⧉ ', on: "pickFile('look')" }, { label: 'From library', icon: '▦ ', on: "openLib('uploads')" }];
+  openPop(el, optList(items));
+}
+function aspectPop(el) {
+  const cur = S[tab].aspect;
+  let html = '<h4>Aspect ratio</h4><div class="grid2">' + OPT.aspects.map(a =>
+    `<button class="opt ${a === cur ? 'active' : ''}" onclick="S[tab].aspect='${a}';drawAll();closePop()">${arIcon(a)} ${a}</button>`).join('') + '</div>';
+  if (tab === 'image') html += optList([{ label: 'Match first reference', on: "S.image.aspect='ref';drawAll();closePop()", active: cur === 'ref' }]);
+  openPop(el, html);
+}
+function qualityPop(el) {
+  if (tab === 'image') {
+    openPop(el, '<h4>Model</h4>' + optList([
+      { label: 'Standard', sub: 'distilled, ~1 min', on: "S.image.quality='fast';drawAll();closePop()", active: S.image.quality === 'fast' },
+      { label: 'Base model', sub: '50 steps, ~10 min', on: "S.image.quality='max';drawAll();closePop()", active: S.image.quality === 'max' }]));
+  } else {
+    openPop(el, '<h4>Resolution</h4>' + optList([
+      { label: '480p', sub: 'fastest', on: "S.video.res='480p';drawAll();closePop()", active: S.video.res === '480p' },
+      { label: '720p', sub: 'default', on: "S.video.res='720p';drawAll();closePop()", active: S.video.res === '720p' },
+      { label: '1080p', sub: 'slow', on: "S.video.res='1080p';drawAll();closePop()", active: S.video.res === '1080p' }]) +
+      '<h4>Quality</h4>' + optList([
+      { label: 'Draft', sub: '~3 min for 4 s at 720p', on: "S.video.quality='draft';drawAll();closePop()", active: S.video.quality === 'draft' },
+      { label: 'Final', sub: '~21 min for 4 s at 720p', on: "S.video.quality='final';drawAll();closePop()", active: S.video.quality === 'final' }]));
+  }
+}
+function durationPop(el) {
+  const v = S.video.seconds === 'auto' ? '' : S.video.seconds;
+  const p = openPop(el, `<h4>Duration</h4><div style="display:flex;gap:6px;padding:2px 6px 6px;align-items:center">
+    <input type="number" id="durIn" min="1" max="20" step="1" value="${v}" placeholder="seconds" style="width:90px"><span class="hint">seconds, 1 to 20</span></div>` +
+    optList([{ label: 'Let the model choose', on: "S.video.seconds='auto';drawAll();closePop()", active: S.video.seconds === 'auto' }]));
+  const inp = p.querySelector('#durIn'); inp.focus();
+  const apply = () => { const n = Math.round(Number(inp.value)); if (n >= 1 && n <= 20) { S.video.seconds = String(n); drawToolbar(); refreshEstimate(); } };
+  inp.addEventListener('input', apply);
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { apply(); closePop(); } });
+}
+
+// ------------------------------------------------------------ attachments
+function pickFile(which) { closePop(); pendingPick = which; $('picker').multiple = which === 'ref' || which === 'libupload'; $('picker').click(); }
+async function picked(input) {
+  const files = [...input.files]; input.value = '';
+  for (const f of files) {
+    const fd = new FormData(); fd.append('file', f);
+    try { const r = await api('/api/upload', { method: 'POST', body: fd }); attach(pendingPick, r.path, URL.createObjectURL(f)); }
+    catch (e) { alert(e.message); }
+  }
+}
+function attach(which, path, url) {
+  if (which === 'libupload') { drawLib(); return; }
+  if (which === 'newelement') { libNew.image = { path, url }; drawLib(); return; }
+  if (which === 'ref') {
+    if (refs.some(r => r.path === path)) return;
+    if (refs.length >= 10) { alert('Use at most 10 reference images.'); return; }
+    refs.push({ path, url });
+    if (tab !== 'image') setTab('image');
+  } else {
+    slots[which] = { path, url };
+    if (tab !== 'video') setTab('video');
+  }
+  drawAttach();
+}
+function detach(which, i) { if (which === 'ref') refs.splice(i, 1); else slots[which] = null; drawAttach(); }
+function drawAttach() {
+  let h;
+  if (tab === 'image') h = refs.map((r, i) => `<div class="att"><img src="${r.url}" alt=""><button class="x" onclick="detach('ref',${i})">×</button><code>ref_image_${i}</code></div>`).join('');
+  else h = [['start', 'Start frame'], ['end', 'End frame'], ['look', 'Reference']].filter(([k]) => slots[k])
+      .map(([k, l]) => `<div class="att"><img src="${slots[k].url}" alt=""><button class="x" onclick="detach('${k}')">×</button><code>${l}</code></div>`).join('');
+  $('attach').innerHTML = h;
+}
+
+// ------------------------------------------------------------ @ mentions
+let mentionTa = $('prompt');   // the field the @ menu inserts into
+document.querySelectorAll('textarea.mentionable').forEach(ta => {
+  ta.addEventListener('input', () => { mentionTa = ta; mentionSuggest(); });
+  ta.addEventListener('focus', () => { mentionTa = ta; });
+  ta.addEventListener('keydown', e => {
+    if (popEl && popEl.dataset.mention) {
+      const opts = [...popEl.querySelectorAll('.opt')]; let i = opts.findIndex(o => o.classList.contains('hl'));
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (i >= 0) opts[i].classList.remove('hl'); i = (i + (e.key === 'ArrowDown' ? 1 : opts.length - 1)) % opts.length; opts[i].classList.add('hl'); return; }
+      if ((e.key === 'Enter' || e.key === 'Tab') && i >= 0) { e.preventDefault(); opts[i].click(); return; }
+    }
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) submitJob();
+  });
+});
+function mentionSuggest() {
+  const ta = mentionTa, m = ta.value.slice(0, ta.selectionStart).match(/@([A-Za-z0-9_]*)$/);
+  if (!m) { if (popEl && popEl.dataset.mention) closePop(); return; }
+  const q = m[1].toLowerCase(), hits = elements.filter(e => e.name.toLowerCase().startsWith(q));
+  const items = hits.map(e => `<button class="opt" onclick="insertMention('${e.name}')"><img src="${e.url}" alt="">@${esc(e.name)}<small>${e.kind}</small></button>`).join('');
+  const p = openPop(ta, (items || `<div class="hint" style="padding:8px">No element named @${esc(m[1])}.</div>`) +
+    `<button class="opt" onclick="openLib('elements');startNewElement()">＋ New element…</button>`);
+  p.dataset.mention = '1';
+  const first = p.querySelector('.opt'); if (first && hits.length) first.classList.add('hl');
+}
+function insertMention(name) {
+  const ta = mentionTa, pos = ta.selectionStart;
+  const before = ta.value.slice(0, pos).replace(/@([A-Za-z0-9_]*)$/, '@' + name + ' ');
+  ta.value = before + ta.value.slice(pos); ta.focus(); ta.selectionStart = ta.selectionEnd = before.length; closePop();
+}
+
+// ------------------------------------------------------------ library
+let libTab = 'elements', libCat = 'all', libNew = null, libQuery = '';
+async function openLib(t) { closePop(); libTab = t; libNew = null; libQuery = ''; $('libSearch').value = ''; $('libModal').classList.add('open'); await drawLib(); }
+function closeLib() { $('libModal').classList.remove('open'); }
+document.querySelectorAll('.ltab').forEach(b => b.onclick = () => { libTab = b.dataset.t; libNew = null; drawLib(); });
+async function drawLib() {
+  document.querySelectorAll('.ltab').forEach(b => b.classList.toggle('active', b.dataset.t === libTab));
+  const body = $('libBody');
+  body.classList.toggle('nocats', libTab !== 'elements');
+  if (libTab === 'elements') {
+    elements = await api('/api/elements');
+    const cats = [['all', '@ All'], ['character', '☺ Characters'], ['location', '⌖ Locations'], ['prop', '⬡ Props']];
+    const shown = elements.filter(e => (libCat === 'all' || e.kind === libCat) && (!libQuery || e.name.toLowerCase().includes(libQuery)));
+    body.innerHTML = `<div class="cats">${cats.map(([k, l]) => `<button class="${k === libCat ? 'active' : ''}" onclick="libCat='${k}';libNew=null;drawLib()">${l}</button>`).join('')}</div>` +
+      (libNew ? newElementForm() :
+      `<div class="lib"><div class="tile new" onclick="startNewElement()"><b>+</b>New element</div>` +
+      shown.map(e => `<div class="tile" onclick="elementPop(this,'${e.id}')"><img src="${e.url}" alt=""><div>@${esc(e.name)}<small>${e.kind}</small></div></div>`).join('') + '</div>');
+    return;
+  }
+  let items = [];
+  if (libTab === 'uploads') items = (await api('/api/uploads')).filter(u => !u.path.includes('/element_')).map(u => ({ path: u.path, url: u.url, title: 'Upload' }));
+  else {
+    const imgs = jobsCache.filter(j => j.type === 'image' && j.status === 'done' && (libTab === 'generations' || j.liked));
+    items = await Promise.all(imgs.map(async j => ({ path: (await api('/api/image-path/' + j.id)).path, url: j.result.url, title: j.params.instruction || j.params.prompt })));
+  }
+  if (libQuery) items = items.filter(it => it.title.toLowerCase().includes(libQuery) || it.path.toLowerCase().includes(libQuery));
+  body.innerHTML = `<div class="lib">${libTab === 'uploads' ? `<div class="tile new" onclick="pickFile('libupload')"><b>⇪</b>Upload images</div>` : ''}` +
+    (items.length ? '' : `<div class="hint" style="grid-column:1/-1">${libTab === 'liked' ? 'Press ♡ on an image result to keep it here.' : libTab === 'generations' ? 'No images yet.' : ''}</div>`) +
+    items.map((it, i) => `<div class="tile" data-i="${i}"><img src="${it.url}" alt=""><div>${esc(it.title)}</div></div>`).join('') + '</div>';
+  body.querySelectorAll('.tile[data-i]').forEach(t => t.onclick = () => usePop(t, items[t.dataset.i]));
+}
+function usePop(el, it) {
+  window._use = it;
+  openPop(el, optList([{ h: 'Use this image' },
+    { label: 'As image reference', on: "attach('ref',_use.path,_use.url);closePop();closeLib()" },
+    { label: 'As video start frame', on: "attach('start',_use.path,_use.url);closePop();closeLib()" },
+    { label: 'As video end frame', on: "attach('end',_use.path,_use.url);closePop();closeLib()" },
+    { label: 'As video reference', sub: 'look', on: "attach('look',_use.path,_use.url);closePop();closeLib()" },
+    { label: 'Save as element…', on: "closePop();openLib('elements').then(()=>startNewElement(_use))" }]));
+}
+function elementPop(el, id) {
+  const e = elements.find(x => x.id === id);
+  openPop(el, optList([{ h: '@' + e.name },
+    { label: 'Insert @' + e.name + ' in prompt', on: `insertAtEnd('@${e.name} ');closePop();closeLib()` },
+    { label: 'Delete element', on: `delElement('${id}')` }]));
+}
+function insertAtEnd(s) { const ta = director() ? (mentionTa.closest('#dfields') ? mentionTa : $('dWho')) : $('prompt'); ta.value = (ta.value && !ta.value.endsWith(' ') ? ta.value + ' ' : ta.value) + s; ta.focus(); }
+async function delElement(id) {
+  const e = elements.find(x => x.id === id);
+  if (!confirm(`Delete @${e.name}? Prompts that use @${e.name} will no longer find it. Images already made are not affected.`)) return;
+  closePop(); await api('/api/elements/' + id, { method: 'DELETE' }); drawLib();
+}
+function startNewElement(img) {
+  libTab = 'elements';
+  libNew = { kind: libCat === 'all' ? 'character' : libCat, image: img ? { path: img.path, url: img.url } : null, name: '' };
+  drawLib();
+}
+function newElementForm() {
+  return `<div class="newform"><h3 style="margin:0">New element</h3>
+    <span class="hint">Save a character, location or prop once, then type @Name in any prompt to bring it in.</span>
+    ${libNew.image ? `<img src="${libNew.image.url}" alt="">` : ''}
+    <div><button class="btn" onclick="pickFile('newelement')">${libNew.image ? 'Change image' : 'Choose image'}</button>
+      <span class="hint"> or use "Save as element" on any image in Uploads or Generations</span></div>
+    <label class="hint">Name (letters, numbers, _)</label>
+    <input type="text" value="${esc(libNew.name)}" placeholder="e.g. Mika" oninput="libNew.name=this.value">
+    <label class="hint">Type</label>
+    <select onchange="libNew.kind=this.value">${['character', 'location', 'prop'].map(k => `<option value="${k}" ${k === libNew.kind ? 'selected' : ''}>${cap(k)}</option>`).join('')}</select>
+    <div style="display:flex;gap:8px"><button class="go" style="width:auto;padding:9px 18px" onclick="saveElement()">Save element</button>
+      <button class="btn" onclick="libNew=null;drawLib()">Cancel</button></div></div>`;
+}
+async function saveElement() {
+  if (!libNew.image) { alert('Choose an image first.'); return; }
+  try { await post('/api/elements', { name: libNew.name, kind: libNew.kind, image: libNew.image.path }); libNew = null; drawLib(); }
+  catch (e) { alert(e.message); }
+}
+
+// ------------------------------------------------------------ tabs and submit
+function setTab(t) {
+  tab = t;
+  $('tabImage').classList.toggle('active', t === 'image'); $('tabVideo').classList.toggle('active', t === 'video');
+  drawAll();
+}
+function drawAll() {
+  drawPresets(); drawToolbar(); drawAttach();
+  const d = director();
+  $('prompt').classList.toggle('hidden', d); $('dfields').classList.toggle('hidden', !d);
+  $('attach').classList.toggle('hidden', d);
+  drawGo(); refreshEstimate();
+}
+async function submitJob() {
+  if (director()) return submitPlan();
+  const prompt = $('prompt').value.trim();
+  if (!prompt) { $('prompt').focus(); return; }
+  const seed = parseInt($('seed').value || '-1', 10);
+  const s = S[tab], p = S.preset;
+  const body = tab === 'image'
+    ? { prompt, size: s.aspect, quality: s.quality, count: s.count, seed, refs: refs.map(r => r.path), style: p.style, genre: p.genre, color: p.color }
+    : { prompt, size: s.aspect, res: s.res, quality: s.quality, seconds: s.seconds, fps: s.fps, count: s.count, seed, ...p,
+        image: slots.start && slots.start.path, end_image: slots.end && slots.end.path, look_image: slots.look && slots.look.path };
+  $('go').disabled = true;
+  try { await post('/api/' + tab, body); refresh(); } catch (e) { alert(e.message); }
+  finally { $('go').disabled = false; }
+}
+
+async function submitPlan() {
+  const who = $('dWho').value.trim(), where = $('dWhere').value.trim(), what = $('dWhat').value.trim();
+  const miss = [[who, 'dWho'], [where, 'dWhere'], [what, 'dWhat']].find(([v]) => !v);
+  if (miss) { $(miss[1]).focus(); return; }
+  const s = S.video;
+  const body = { who, where, what, size: s.aspect, res: s.res, quality: s.quality, seconds: s.seconds, fps: s.fps,
+                 seed: parseInt($('seed').value || '-1', 10), ...S.preset };
+  $('go').disabled = true;
+  try { await post('/api/director/plan', body); refresh(); } catch (e) { alert(e.message); }
+  finally { $('go').disabled = false; }
+}
+
+// ------------------------------------------------------------ templates (one-click starting points)
+const TEMPLATES = [
+  { t: 'Anime reaction', photo: true, a: '3:4', p: 'Redraw the person in <ref_image_0> as a modern TV anime character with an over-the-top joyful reaction: heart-shaped eyes, sparkles, blushing cheeks, hands pressed to the face, little floating hearts. Keep their hairstyle, hair colour, outfit and features recognizable. Clean cel shading, soft cream background.' },
+  { t: 'Aerial view', photo: true, a: '3:4', p: 'Show the subject of <ref_image_0> from directly overhead: a top-down drone photo, the subject small in the centre of the frame on a natural ground texture such as grass or sand, soft daylight, crisp detail.' },
+  { t: 'Collector\'s tin', photo: true, a: '3:4', p: 'Turn <ref_image_0> into a collectible keepsake set inside an open vintage metal tin: a small chibi figurine of the subject, tiny printed photos, stamps, trinkets and art supplies arranged neatly in both halves of the tin. Top-down product photo, soft natural light.' },
+  { t: 'Sticker sheet', photo: true, a: '1:1', p: 'Make a sheet of six die-cut vinyl stickers of the subject in <ref_image_0> in a cute cartoon style, each with a different expression or pose, thick white borders, soft drop shadows, on a plain light background.' },
+  { t: 'Studio portrait', photo: true, a: '3:4', p: 'A professional studio headshot of the person in <ref_image_0>: same face and hair, smart casual outfit, soft key light with gentle rim light, neutral grey seamless background, 85 mm lens, shallow depth of field.' },
+  { t: 'Coloring page', photo: true, a: '3:4', p: 'Convert <ref_image_0> into a clean black and white coloring book page: bold even outlines, no shading, no grey, pure white background, simple shapes suitable for coloring.' },
+  { t: 'Product shot', photo: true, a: '1:1', p: 'Place the product from <ref_image_0> on a minimal stone pedestal in a clean studio scene, soft gradient background, gentle reflections, premium commercial product photography.' },
+  { t: 'Poster', photo: false, a: '3:4', p: 'A bold typographic art poster with the title "BLOOM" in large condensed red serif letters across the top, a single red poppy illustrated below on a warm cream paper background, subtle print texture, mid-century style.' },
+  { t: 'Interior design', photo: false, a: '1:1', p: 'An isometric 3D cutaway of a cozy modern living room: cream sofa, wooden coffee table, large window with sunlight, potted plants, framed art, soft pastel walls, clean miniature diorama style.' },
+  { t: 'Logo', photo: false, a: '1:1', p: 'A flat vector emblem logo: a stylized fish inside a navy circular badge with a thin inner ring, minimal and symmetric, white background, no text.' },
+  { t: 'Pet portrait', photo: true, a: '3:4', p: 'A regal Renaissance oil painting portrait of the pet in <ref_image_0>, wearing a velvet cape and a small crown, dark moody background, dramatic window light, visible brushstrokes.' },
+  { t: 'Line doodle', photo: false, a: '1:1', p: 'A playful hand-drawn doodle of a smiling bee flying past a daisy, thick black marker lines with flat yellow and orange fills, white background, simple and charming.' },
+];
+function openTemplates() {
+  closePop();
+  $('libModal').classList.add('open');
+  document.querySelectorAll('.ltab').forEach(b => b.classList.remove('active'));
+  const body = $('libBody'); body.classList.add('nocats');
+  body.innerHTML = `<div class="lib">` + TEMPLATES.map((x, i) =>
+    `<div class="tile new" style="align-items:flex-start;justify-content:flex-end;padding:12px;text-align:left" onclick="useTemplate(${i})">
+       <b style="font-size:13px;width:auto;height:auto;background:none;border-radius:0;font-weight:650">${esc(x.t)}</b>
+       <span class="hint">${x.photo ? 'Uses your photo' : 'Text only'} · ${x.a}</span></div>`).join('') + '</div>';
+}
+function useTemplate(i) {
+  const x = TEMPLATES[i];
+  closeLib(); setTab('image');
+  $('prompt').value = x.p; S.image.aspect = x.a;
+  if (x.photo) { refs = []; pickFile('ref'); }
+  drawAll(); $('prompt').focus();
+}
+
+// ------------------------------------------------------------ Director cards
+const PLAN_FIELDS = [['camera_move', 'Camera move', 'input'], ['start_frame', 'Start frame', 'ta'], ['final_frame', 'Final frame (the payoff)', 'ta'], ['motion', 'Motion and sound', 'ta']];
+function planBox(job) {
+  const pl = job.result.plan, p = job.params, e = job.result.estimate || {};
+  const sel = (k, vals, cur) => `<select data-k="${k}" onchange="planEstimate('${job.id}')">${vals.map(([v, l]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  return `<div class="plan" data-plan="${job.id}">
+    <input type="text" class="ptitle" data-f="title" value="${esc(pl.title)}">
+    ${PLAN_FIELDS.map(([k, l, t]) => `<label>${l}</label>` + (t === 'input' ? `<input type="text" data-f="${k}" value="${esc(pl[k])}">` : `<textarea data-f="${k}">${esc(pl[k])}</textarea>`)).join('')}
+    ${pl.why ? `<div class="why">${esc(pl.why)}</div>` : ''}
+    <div class="row2">${sel('res', [['480p', '480p'], ['720p', '720p'], ['1080p', '1080p']], p.res)}${sel('quality', [['draft', 'Draft'], ['final', 'Final']], p.quality)}
+      <span class="hint" data-est>Render ~${fmtTime(e.total || 0)} (frames ${fmtTime(e.frames || 0)}, video ${fmtTime(e.video || 0)})</span></div>
+  </div>`;
+}
+function planValues(id) {
+  const box = document.querySelector(`[data-plan="${id}"]`), plan = {}, set = {};
+  box.querySelectorAll('[data-f]').forEach(el => plan[el.dataset.f] = el.value);
+  box.querySelectorAll('select[data-k]').forEach(el => set[el.dataset.k] = el.value);
+  return { plan, set };
+}
+async function planEstimate(id) {
+  const job = byId[id], { set } = planValues(id);
+  try {
+    const e = await post('/api/director/estimate', { ...job.params, ...set });
+    document.querySelector(`[data-plan="${id}"] [data-est]`).textContent = `Render ~${fmtTime(e.total)} (frames ${fmtTime(e.frames)}, video ${fmtTime(e.video)})`;
+  } catch {}
+}
+async function renderPlan(id) {
+  const job = byId[id], { plan, set } = planValues(id);
+  plan.why = job.result.plan.why || '';
+  const p = job.params;
+  const body = { who: p.who, where: p.where, what: p.what, size: p.size, res: set.res, quality: set.quality, seconds: p.seconds, fps: p.fps,
+                 seed: job.seed, style: p.style, genre: p.genre, color: p.color, tempo: p.tempo, language: p.language, plan_id: id, plan };
+  try { await post('/api/director/render', body); refresh(); } catch (e) { alert(e.message); }
+}
+async function replan(id) {
+  const p = byId[id].params;
+  try { await post('/api/director/plan', { ...p, seed: -1 }); refresh(); } catch (e) { alert(e.message); }
+}
+function framesStrip(r) {
+  if (!r || !(r.start || r.final)) return '';
+  const f = (x, l) => x ? `<figure><img src="${x.url}" alt="${l}" onclick="zoom('${x.url}')"><figcaption>${l}</figcaption></figure>` : '<figure></figure>';
+  return `<div class="frames">${f(r.start, 'Start frame')}${f(r.final, 'Final frame')}</div>`;
+}
+
+// ------------------------------------------------------------ result cards
+function fmtTime(s) { s = Math.round(s); return s < 60 ? s + ' s' : Math.floor(s / 60) + ' min ' + (s % 60) + ' s'; }
+function describe(job) {
+  const p = job.params;
+  const look = [p.style, p.genre, p.color].filter(v => v && v !== 'auto').map(v => lab('style', v));
+  if (job.type === 'image') {
+    const n = (p.refs || []).length;
+    return [p.quality === 'max' ? 'base model' : 'standard', p.size === 'ref' ? 'match ref' : (LEGACY[p.size] || p.size), n && `${n} ref${n > 1 ? 's' : ''}`, ...look].filter(Boolean).join(', ');
+  }
+  if (job.type === 'plan' || job.type === 'director')
+    return [p.quality, p.res, p.size, p.seconds === 'auto' ? 'auto length' : p.seconds + ' s', p.plan && p.plan.camera_move, ...look].filter(Boolean).join(', ');
+  const imgs = ['image', 'end_image', 'look_image'].filter(k => p[k]).length;
+  return [p.quality, p.res || '720p', LEGACY[p.size] || p.size, p.seconds === 'auto' ? 'auto length' : p.seconds + ' s',
+          p.fps && p.fps !== 24 ? p.fps + ' fps' : '', imgs && `${imgs} image${imgs > 1 ? 's' : ''}`, ...look].filter(Boolean).join(', ');
+}
+function card(job, editJob) {
+  const kind = { image: 'Image', video: 'Video', plan: 'Shot plan', director: 'Director' }[job.type];
+  let media, extra = '';
+  if (job.status === 'done' && job.type === 'plan') {
+    media = planBox(job);
+  } else if (job.status === 'done') {
+    media = job.type === 'image' ? `<img src="${job.result.url}" alt="" onclick="zoom('${job.result.url}')">`
+                                 : `<video src="${job.result.url}" controls preload="metadata"></video>`;
+    if (editJob) {
+      const pct = Math.round((editJob.progress || 0) * 100);
+      media = `<div class="editing">${media}<div class="overlay">${editJob.status === 'queued' ? 'Edit waiting in queue' : 'Editing: ' + esc(editJob.stage || '')}<div class="bar"><div style="width:${pct}%"></div></div></div></div>`;
+    }
+    media += `<button class="heart ${job.liked ? 'on' : ''}" title="${job.liked ? 'Unlike' : 'Like'}" onclick="likeJob('${job.id}')">${job.liked ? '♥' : '♡'}</button>`;
+  } else {
+    const pct = Math.round((job.progress || 0) * 100);
+    const label = job.status === 'queued' ? 'Waiting in queue' : job.status === 'running' ? esc(job.stage || 'Working') : job.status === 'cancelled' ? 'Cancelled' : 'Failed';
+    media = `<div class="pending">${label}${job.status === 'running' ? `<div class="bar"><div style="width:${pct}%"></div></div>` : ''}</div>`;
+  }
+  if (job.type === 'director') extra += framesStrip(job.status === 'done' ? job.result : job.partial);
+  if (job.type === 'plan' && job.rendered) extra += `<div class="hint" style="margin-top:6px">Sent to render. Edit and render again for another take.</div>`;
+  if (job.error && job.status === 'failed') extra += `<div class="err">${esc(job.error)}</div>`;
+  if (job.versions && job.versions.length > 1) {
+    const v = job.vidx, n = job.versions.length, ins = job.versions[v].instruction;
+    extra += `<div class="versions"><button ${v === 0 ? 'disabled' : ''} onclick="stepVersion('${job.id}','undo')">↶ Undo</button>
+      <span title="${esc(ins || 'original')}">Version ${v + 1} of ${n}${ins ? ': ' + esc(ins) : ' (original)'}</span>
+      <button ${v === n - 1 ? 'disabled' : ''} onclick="stepVersion('${job.id}','redo')">Redo ↷</button></div>`;
+  }
+  const took = job.finished && job.started ? ' · ' + fmtTime(job.finished - job.started)
+             : job.status === 'running' && job.started ? ' · ' + fmtTime(Date.now() / 1000 - job.started) : '';
+  const a = [];
+  if (job.status === 'queued' || job.status === 'running') a.push(`<button onclick="cancelJob('${job.id}')">Cancel</button>`);
+  if (job.status === 'done' && job.type === 'image') {
+    if (!editJob) a.push(`<button class="primary" onclick="toggleInline('${job.id}','edit')">Edit</button>`);
+    a.push(`<button class="primary" onclick="animateJob('${job.id}')">Animate</button>`);
+    a.push(`<button onclick="useResult('${job.id}', this)">Use as…</button>`);
+  }
+  if (job.status === 'done' && job.type === 'plan') {
+    a.push(`<button class="primary" onclick="renderPlan('${job.id}')">Approve and render</button>`);
+    a.push(`<button onclick="replan('${job.id}')">New plan</button>`);
+  }
+  if (job.status === 'done' && (job.type === 'image' || job.type === 'video')) a.push(`<button onclick="toggleInline('${job.id}','vary')">Variation</button>`);
+  a.push(`<button onclick="reuse('${job.id}')">${job.type === 'plan' || job.type === 'director' ? 'Reuse brief' : 'Reuse prompt'}</button>`);
+  if (job.status === 'done' && job.type === 'plan') a.push(`<button onclick="removeJob('${job.id}')">Remove</button>`);
+  else if (job.status === 'done') {
+    a.push(`<button onclick="collectPop(this,'${job.id}')">${(job.collections || []).length ? '▦ ' + esc(job.collections.join(', ')) : 'Add to…'}</button>`);
+    a.push(`<button onclick="downloadJob('${job.id}')">Download</button>`);
+    a.push(`<button onclick="reveal('${job.id}')">Show in Finder</button>`);
+    a.push(`<button class="danger" onclick="deleteJob('${job.id}')">Delete</button>`);
+  } else if (!['queued', 'running'].includes(job.status)) a.push(`<button onclick="removeJob('${job.id}')">Remove</button>`);
+  return `<div class="card" id="c_${job.id}"><div class="media ${job.status === 'done' && job.type === 'plan' ? 'planbox' : ''}">${media}</div>
+    <div class="meta"><div class="p">${esc(job.params.instruction ? 'Edit: ' + job.params.instruction : job.params.prompt)}</div>
+    <div class="sub">${kind} · ${esc(describe(job))} · seed ${job.seed}${took}</div>${extra}
+    <div class="actions">${a.join('')}</div></div></div>`;
+}
+
+async function refresh() {
+  let data;
+  try { data = await api('/api/jobs'); } catch { return; }
+  $('comfyDot').className = 'dot ' + (data.comfy ? 'on' : 'off');
+  $('comfyText').textContent = data.comfy ? 'ComfyUI connected' : 'ComfyUI not running (opens automatically for images)';
+  jobsCache = data.jobs;
+  const active = j => ['queued', 'running'].includes(j.status);
+  const edits = {};
+  data.jobs.forEach(j => { byId[j.id] = j; if (j.params.edit_of && active(j)) edits[j.params.edit_of] = j; });
+  const text = j => [j.params.prompt, j.params.instruction, j.params.who, j.params.where, j.params.what,
+                     j.params.plan && j.params.plan.title, (j.collections || []).join(' ')].filter(Boolean).join(' ').toLowerCase();
+  const took = j => j.finished && j.started ? j.finished - j.started : 0;
+  const shown = data.jobs.filter(j => !(j.params.edit_of && active(j)))
+    .filter(j => filter === 'all' || (filter === 'liked' ? j.liked : filter === 'video' ? j.type !== 'image' : j.type === filter))
+    .filter(j => !collFilter || (j.collections || []).includes(collFilter))
+    .filter(j => !resQuery || text(j).includes(resQuery))
+    .sort((a, b) => resSort === 'old' ? a.created - b.created : resSort === 'liked' ? (b.liked ? 1 : 0) - (a.liked ? 1 : 0) || b.created - a.created
+                  : resSort === 'slow' ? took(b) - took(a) : b.created - a.created);
+  drawCollFilter(data.jobs);
+  const grid = $('grid');
+  $('empty').classList.toggle('hidden', shown.length > 0);
+  const ids = new Set(shown.map(j => j.id));
+  [...grid.children].forEach(c => { if (!ids.has(c.id.slice(2))) { c.remove(); delete rendered[c.id.slice(2)]; } });
+  shown.forEach((job, i) => {
+    let el = $('c_' + job.id);
+    const ej = edits[job.id];
+    const key = [job.status, job.status === 'running' ? job.stage + job.progress : '', job.vidx ?? '', job.versions ? job.versions.length : 0,
+                 job.liked ? 1 : 0, ej ? ej.status + ej.stage + ej.progress : '', job.rendered || '',
+                 job.partial ? Object.keys(job.partial).length : 0, (job.collections || []).join(',')].join('|');
+    if (!el || rendered[job.id] !== key) {
+      const open = el && el.querySelector('.inline');      // keep an open Edit/Variation box across re-renders
+      const tmp = document.createElement('div'); tmp.innerHTML = card(job, ej); const fresh = tmp.firstElementChild;
+      if (open && job.status === 'done' && !ej) fresh.querySelector('.actions').after(open);
+      if (el) el.replaceWith(fresh); else grid.appendChild(fresh);
+      el = fresh; rendered[job.id] = key;
+    }
+    if (grid.children[i] !== el) grid.insertBefore(el, grid.children[i]);
+  });
+  const waiting = data.jobs.filter(j => j.status === 'queued').length;
+  $('queueHint').dataset.base = waiting ? `${waiting} job${waiting > 1 ? 's' : ''} waiting. Jobs run one at a time.` : 'Jobs run one at a time, in order.';
+  showHint();
+}
+let resQuery = '', resSort = 'new', collFilter = '';
+function rerender() { $('grid').innerHTML = ''; for (const k in rendered) delete rendered[k]; refresh(); }
+const allCollections = jobs => [...new Set(jobs.flatMap(j => j.collections || []))].sort((a, b) => a.localeCompare(b));
+function drawCollFilter(jobs) {
+  const names = allCollections(jobs), sel = $('collFilter'), key = names.join('|');
+  if (sel.dataset.key === key) return;
+  sel.dataset.key = key;
+  if (collFilter && !names.includes(collFilter)) collFilter = '';
+  sel.innerHTML = '<option value="">All collections</option>' + names.map(n => `<option ${n === collFilter ? 'selected' : ''}>${esc(n)}</option>`).join('');
+}
+function collectPop(el, id) {
+  const job = byId[id], mine = job.collections || [];
+  window._coll = { id, names: allCollections(jobsCache) };
+  openPop(el, '<h4>Collections</h4>' + optList([
+    ..._coll.names.map((n, i) => ({ label: n, on: `toggleColl(${i})`, active: mine.includes(n) })),
+    { label: '＋ New collection…', on: 'newColl()' }]));
+}
+async function setColl(id, names) { await post(`/api/jobs/${id}/collections`, { names }); closePop(); refresh(); }
+function toggleColl(i) {
+  const n = _coll.names[i], cur = byId[_coll.id].collections || [];
+  setColl(_coll.id, cur.includes(n) ? cur.filter(x => x !== n) : [...cur, n]);
+}
+function newColl() {
+  const n = (prompt('Name the new collection') || '').trim();
+  if (n) setColl(_coll.id, [...(byId[_coll.id].collections || []), n]);
+}
+document.querySelectorAll('.filter').forEach(b => b.onclick = () => {
+  filter = b.dataset.f; document.querySelectorAll('.filter').forEach(x => x.classList.toggle('active', x === b));
+  $('grid').innerHTML = ''; for (const k in rendered) delete rendered[k]; refresh();
+});
+
+// ------------------------------------------------------------ card actions
+function toggleInline(id, kind) {
+  const c = $('c_' + id), old = c.querySelector('.inline');
+  if (old) { const same = old.dataset.kind === kind; old.remove(); if (same) return; }
+  const job = byId[id];
+  let h;
+  if (kind === 'edit') {
+    h = `<input type="text" placeholder="Describe the change, e.g. make the sky stormy" onkeydown="if(event.key==='Enter')applyEdit('${id}')"><button onclick="applyEdit('${id}')">Apply edit</button>`;
+  } else {
+    const opts = [...OPT.aspects, ...(job.type === 'image' && (job.params.refs || []).length ? ['ref'] : [])];
+    const cur = LEGACY[job.params.size] || job.params.size;
+    h = `<select>${opts.map(a => `<option value="${a}" ${a === cur ? 'selected' : ''}>${a === 'ref' ? 'Match first reference' : a}${a === cur ? ' (same)' : ''}</option>`).join('')}</select>`;
+    if (job.type === 'video') h += `<select>${['480p', '720p', '1080p'].map(r => `<option ${r === (job.params.res || '720p') ? 'selected' : ''}>${r}</option>`).join('')}</select>`;
+    h += `<button onclick="vary('${id}')">Generate variation</button>`;
+  }
+  c.querySelector('.actions').insertAdjacentHTML('afterend', `<div class="inline" data-kind="${kind}">${h}</div>`);
+  const inp = c.querySelector('.inline input'); if (inp) inp.focus();
+}
+async function applyEdit(id) {
+  const box = $('c_' + id).querySelector('.inline'), instruction = box.querySelector('input').value.trim();
+  if (!instruction) return;
+  try { await post(`/api/jobs/${id}/edit`, { instruction, quality: byId[id].params.quality }); box.remove(); refresh(); } catch (e) { alert(e.message); }
+}
+async function vary(id) {
+  const job = byId[id], box = $('c_' + id).querySelector('.inline'), sel = box.querySelectorAll('select');
+  const body = { ...job.params, seed: -1, count: 1, size: sel[0].value };
+  if (job.type === 'video') body.res = sel[1].value;
+  try { await post('/api/' + job.type, body); box.remove(); refresh(); } catch (e) { alert(e.message); }
+}
+async function stepVersion(id, dir) { try { await post(`/api/jobs/${id}/${dir}`); } catch (e) { alert(e.message); } refresh(); }
+async function likeJob(id) { await post(`/api/jobs/${id}/like`); refresh(); }
+async function animateJob(id) {
+  const job = byId[id], r = await api('/api/image-path/' + id);
+  slots.start = { path: r.path, url: job.result.url };
+  if (!$('prompt').value.trim()) $('prompt').value = job.params.instruction || job.params.prompt;
+  const a = LEGACY[job.params.size] || job.params.size;
+  S.video.aspect = OPT.aspects.includes(a) ? a : '16:9';
+  setTab('video'); $('prompt').focus();
+}
+async function useResult(id, el) {
+  const job = byId[id], r = await api('/api/image-path/' + id);
+  usePop(el, { path: r.path, url: job.result.url });
+}
+const fileUrl = path => '/api/local-file?path=' + encodeURIComponent(path);
+function reuse(id) {
+  const job = byId[id], p = job.params;
+  $('seed').value = job.seed;
+  for (const k of ['style', 'genre', 'color', 'tempo', 'language']) S.preset[k] = p[k] || 'auto';
+  if (job.type === 'plan' || job.type === 'director') {
+    $('dWho').value = p.who; $('dWhere').value = p.where; $('dWhat').value = p.what;
+    Object.assign(S.video, { aspect: p.size, res: p.res, quality: p.quality, seconds: p.seconds, fps: p.fps || 24, mode: 'director' });
+    setTab('video'); return;
+  }
+  $('prompt').value = p.prompt;
+  if (job.type === 'image') {
+    const a = LEGACY[p.size] || p.size;
+    S.image.aspect = a === 'ref' || OPT.aspects.includes(a) ? a : '1:1'; S.image.quality = p.quality;
+    refs = (p.refs || []).map(x => ({ path: x, url: fileUrl(x) }));
+  } else {
+    Object.assign(S.video, { aspect: LEGACY[p.size] || p.size, res: p.res || '720p', quality: p.quality, seconds: p.seconds, fps: p.fps || 24 });
+    slots.start = p.image ? { path: p.image, url: fileUrl(p.image) } : null;
+    slots.end = p.end_image ? { path: p.end_image, url: fileUrl(p.end_image) } : null;
+    slots.look = p.look_image ? { path: p.look_image, url: fileUrl(p.look_image) } : null;
+  }
+  setTab(job.type);
+}
+async function cancelJob(id) { await post(`/api/jobs/${id}/cancel`); refresh(); }
+function downloadJob(id) {
+  const a = document.createElement('a'); a.href = byId[id].result.url + '?download=true'; a.download = byId[id].result.file;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+async function deleteJob(id) {
+  const j = byId[id], n = (j.versions || []).length;
+  if (!confirm(`Delete this ${j.type}${n > 1 ? ` and all ${n} versions` : ''}? The file${n > 1 ? 's move' : ' moves'} to the Trash, so you can still restore ${n > 1 ? 'them' : 'it'} from there.`)) return;
+  try { await api(`/api/jobs/${id}?trash=true`, { method: 'DELETE' }); } catch (e) { alert(e.message); }
+  refresh();
+}
+async function removeJob(id) { await api(`/api/jobs/${id}`, { method: 'DELETE' }); refresh(); }
+async function reveal(id) { await post(`/api/reveal/${id}`); }
+function zoom(url) { $('lightImg').src = url; $('lightbox').style.display = 'flex'; }
+async function quitStudio() {
+  const busy = jobsCache.some(j => ['queued', 'running'].includes(j.status));
+  if (!confirm(busy ? 'Quit Local Studio? Running and queued jobs will be cancelled.' : 'Quit Local Studio?')) return;
+  try { await post('/api/quit'); } catch {}
+  document.body.innerHTML = '<div class="empty" style="padding-top:30vh">Local Studio has stopped. Open it again from the Dock.</div>';
+}
+
+// ------------------------------------------------------------ start
+(async () => {
+  OPT = await api('/api/options');
+  elements = await api('/api/elements');
+  drawAll(); refresh(); setInterval(refresh, 1500);
+})();
+</script>
+</body>
+</html>
