@@ -36,6 +36,12 @@ def wait(job_id, timeout=300):
     raise TimeoutError(job_id)
 
 
+def duration(path):
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                         capture_output=True, text=True).stdout.strip()
+    return float(out or 0)
+
+
 def check(name, ok, detail=""):
     print(("PASS " if ok else "FAIL ") + name + (f": {detail}" if detail and not ok else ""))
     return ok
@@ -106,6 +112,29 @@ def main():
         vin = (vid.get("runner_inputs") or {}).get("video") or {}
         results.append(check("video records its runner inputs", "a test clip" in vin.get("prompt", "") and vin.get("seconds") == "2"
                              and vin.get("frames") == 49 and vin.get("start_image") is None and vin.get("end_image") is None, json.dumps(vin)))
+        # Extend: a new, longer Generation that starts with the original; the original is kept
+        est = call(f"/api/jobs/{vid['id']}/extend/estimate", {"seconds": 2})
+        results.append(check("extend estimate", est.get("total", 0) > 0, str(est)))
+        ext = wait(call(f"/api/jobs/{vid['id']}/extend", {"seconds": 2, "prompt": "the clip goes on"})["id"])
+        src = APP / ".test" / "videos" / vid["result"]["file"]
+        out = APP / ".test" / "videos" / ((ext.get("result") or {}).get("file") or "x")
+        dur = duration(out) if out.is_file() else 0
+        results.append(check("extend makes a new, longer Generation and keeps the original",
+                             ext["status"] == "done" and ext["id"] != vid["id"] and 3.5 <= dur <= 4.6 and src.is_file()
+                             and any(x["id"] == vid["id"] for x in call("/api/jobs")["jobs"]),
+                             f"status={ext['status']} error={ext.get('error')} duration={dur}"))
+        xin = (ext.get("runner_inputs") or {}).get("extend") or {}
+        results.append(check("extend records its source and length", xin.get("extend_source") == str(src)
+                             and xin.get("extend_seconds") == 2 and "the clip goes on" in xin.get("prompt", ""), json.dumps(xin)))
+        busy = call("/api/video", {"prompt": "a test clip", "seconds": "2", "count": 2})[-1]  # queued behind the first
+        refused = []
+        for target in (img["id"], busy["id"], "no-such-job"):
+            try:
+                call(f"/api/jobs/{target}/extend", {"seconds": 2})
+                refused.append(False)
+            except urllib.error.HTTPError as err:
+                refused.append(err.code == 400)
+        results.append(check("extend refuses an image, an unfinished job and an unknown job", all(refused), str(refused)))
         iin = (img.get("runner_inputs") or {}).get("image") or {}
         results.append(check("image records its runner inputs", "a test cube" in iin.get("prompt", "") and iin.get("refs") == [],
                              json.dumps(iin)))
