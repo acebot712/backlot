@@ -10,7 +10,6 @@ Run: uv run python comfyui_check.py [config.json] [--port 8190]
 Without a path it reads Backlot's own config.json. The config is read, never written.
 """
 import argparse
-import json
 import socket
 import sys
 import tempfile

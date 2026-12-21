@@ -21,6 +21,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from checks import check
+
 APP = Path(__file__).resolve().parent
 PORT = os.environ.get("STUDIO_TEST_PORT", "8766")  # set a different port to run several test servers at once
 BASE = f"http://127.0.0.1:{PORT}"
@@ -47,12 +49,6 @@ def duration(path):
     out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
                          capture_output=True, text=True).stdout.strip()
     return float(out or 0)
-
-
-def check(name, ok, detail=""):
-    ok = bool(ok)
-    print(("PASS " if ok else "FAIL ") + name + (f": {detail}" if detail and not ok else ""))
-    return ok
 
 
 def start_server():
@@ -529,8 +525,8 @@ def main():
     sys.path.insert(0, str(APP))
     import install_test
     import setup_test
-    results += setup_test.run(check)
-    results += install_test.run(check)
+    results += setup_test.run()
+    results += install_test.run()
     srv = start_server()
     try:
         test_cfg = APP / ".test" / "config.json"

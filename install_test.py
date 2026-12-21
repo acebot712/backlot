@@ -15,6 +15,9 @@ import tarfile
 import tempfile
 from pathlib import Path
 
+import checks
+from checks import check
+
 APP = Path(__file__).resolve().parent
 # The files a fake Backlot release needs: the scripts under test and what they look for.
 CODE = ["install.sh", "bin/backlot", "setup/uninstall.sh", "setup/uv.pin", "backlot.py", "config.py", "model_files.py"]
@@ -58,9 +61,8 @@ class FakeGitHub:
         _tar(self.source, files, "backlot-master")
 
 
-def run(report):
-    def check(name, ok, detail=""):
-        return bool(report(name, bool(ok), detail))
+def run():
+    """Runs every check, printing each one. Returns the results."""
     results = []
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp).resolve()
@@ -209,12 +211,5 @@ def run(report):
     return results
 
 
-def _check(name, ok, detail=""):
-    print(("PASS " if ok else "FAIL ") + name + (f": {detail}" if detail and not ok else ""))
-    return ok
-
-
 if __name__ == "__main__":
-    res = run(_check)
-    print(f"{sum(res)}/{len(res)} passed")
-    sys.exit(0 if all(res) else 1)
+    checks.main(run)
