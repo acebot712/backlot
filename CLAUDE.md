@@ -1,13 +1,15 @@
-# Local Studio
+# Backlot
 
-Local image and video generation for one person on their own Mac: FLUX 3 Klein (ComfyUI) for images, LTX-2.5 (MLX) for video, Director mode for planned shots. Read `HANDOFF.md` for current state and backlog.
+Backlot (formerly Local Studio): local image and video generation for one person on their own Mac: FLUX 3 Klein (ComfyUI) for images, LTX-2.5 (MLX) for video, Director mode for planned shots. Read `HANDOFF.md` for current state and backlog.
 
 ## Rules
 
 - No em or en dashes anywhere: code, comments, docs, UI copy, commit messages.
-- This is a local git repo with no remote. Never push or add a remote unless asked.
+- The repo is public on GitHub (`acebot712/backlot`). Push `master` only after merged work passes the smoke test; never force-push.
+- Ask before deleting files, downloading models, spending money, or anything else outward-facing.
+- Use tiny models or the test-mode stand-ins for code tests; run the full models only for quality checks the owner agrees to.
 - Restart the server only when the job queue is idle (see `HANDOFF.md`); a restart cancels running jobs.
-- Jobs run one at a time on purpose: FLUX, LTX and the planner share 48 GB of unified memory.
+- Jobs run one at a time on purpose: FLUX, LTX and the planner share the Mac's unified memory.
 
 ## Agent skills
 

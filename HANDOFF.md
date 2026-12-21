@@ -1,15 +1,10 @@
-# Local Studio handoff
+# Backlot handoff
 
 Updated 2026-12-21. Model setup, measured timings and commands below the app layer: `~/ComfyUI-Installs/ComfyUI/HANDOFF-local-image-video-setup.md`.
 
-## The user
-- Wants the best local setup for a 16" M5 Pro MacBook Pro (48 GB), using the hardware fully.
-- Short, direct replies. No em or en dashes anywhere (code, docs, chat).
-- Lets the agent work autonomously, but confirm before deleting things, purchases, downloads or anything outward-facing.
-
 ## Where things are
-- Repo: `~/Projects/local-studio` (local git, no remote; do not push to GitHub). `~/video-gen/studio` is a symlink to it.
-- `server.py` (FastAPI queue, ComfyUI and LTX runners, Director pipeline), `static/index.html` (single-page UI, vanilla JS), `planner.py` + `director_system.txt` (shot planner), `start.sh` / `stop.sh` (start with `~/Projects/local-studio/start.sh`, which opens the page). The hand-built Dock app was removed (moved to the Trash) on 2026-12-21: the user runs Backlot from the command line, as everyone else will (see the v1 spec).
+- Repo: `~/Projects/local-studio`, pushed to the public GitHub repo `acebot712/backlot`. `~/video-gen/studio` is a symlink to it.
+- `server.py` (FastAPI queue, ComfyUI and LTX runners, Director pipeline), `static/index.html` (single-page UI, vanilla JS), `planner.py` + `director_system.txt` (shot planner), `start.sh` / `stop.sh` (start with `~/Projects/local-studio/start.sh`, which opens the page). The hand-built Dock app was removed (moved to the Trash) on 2026-12-21: Backlot runs from the command line, as everyone else will (see the v1 spec).
 - Runtime data, not in git: `jobs.json`, `elements.json`, `uploads/`, `studio.log`, `.venv/`.
 - Locations: `config.json` in the repo folder (not in git; see `config.py` for the keys). Written on first start: an existing install gets today's locations (Library in the repo folder, images `~/ComfyUI-Shared/output`, videos `~/video-gen/outputs`, models `~/video-gen/models`, runner `~/video-gen/ltx-2-mlx`); a new install gets folders under Backlot's own folder. Test mode uses `.test/config.json` with everything under `.test/`.
 - Restart only when the queue is idle: `curl -s http://127.0.0.1:8765/api/jobs` (count queued/running), then `pkill -f "$HOME/Projects/local-studio/.venv/bin/python server.py"` and `~/Projects/local-studio/start.sh`.
@@ -43,7 +38,7 @@ Updated 2026-12-21. Model setup, measured timings and commands below the app lay
 - `smoke_test.py` covers cameras, enhance, area edit, mask validation: 12 checks.
 
 ## Higgsfield
-- The full Higgsfield connector (`mcp.higgsfield.ai/mcp`) works in new and forked sessions. Balance: 0 credits, free plan, so ask before any paid generation. Its `/anime-studio` reference guides are free to read with `get_preset_instructions` and were the source for the planner rewrite.
+- The full Higgsfield connector (`mcp.higgsfield.ai/mcp`) works in new and forked sessions. Paid generations need the owner's approval. Its `/anime-studio` reference guides are free to read with `get_preset_instructions` and were the source for the planner rewrite.
 - Taken from their model catalog into the planner prompt: genre-driven camera grammar (Cinema Studio genres), one move per shot, optional slow-motion beat at the payoff.
 
 ## Other sessions
