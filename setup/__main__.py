@@ -144,10 +144,7 @@ def install(app_dir, plan, models_dir=None, fetch=None, run=None, base_env=None,
 
 
 def _stopped(out, what, message, fix, log=True):
-    if log:
-        out.start_log()
-    err = models.Output(stream=sys.stderr, log_path=out.log_path if log else None, tokens=out.tokens)
-    err._logging = log  # the header is already written
+    err = out.on_stream(sys.stderr, log=log)
     err.say()
     err.say(f"Setup stopped at: {what}")
     err.say(message)

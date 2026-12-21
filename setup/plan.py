@@ -144,12 +144,30 @@ def recommend(facts):
     return "full" if facts.memory_gb >= manifest.FULL_MIN_MEMORY_GB else "images"
 
 
+def hf_home():
+    """Hugging Face's own settings folder (HF_HOME, else ~/.cache/huggingface)."""
+    return Path(os.environ.get("HF_HOME") or Path.home() / ".cache" / "huggingface").expanduser()
+
+
 def default_hf_cache():
     """Where Hugging Face's own tools keep downloads, following their environment variables."""
     if os.environ.get("HF_HUB_CACHE"):
         return Path(os.environ["HF_HUB_CACHE"]).expanduser()
-    home = Path(os.environ.get("HF_HOME") or Path.home() / ".cache" / "huggingface").expanduser()
-    return home / "hub"
+    return hf_home() / "hub"
+
+
+def hub_token():
+    """The Hugging Face token from where Hugging Face's own tools keep it, or None. Callers only send it to Hugging
+    Face or use it to redact output; it is never printed, logged or copied."""
+    for var in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"):
+        if os.environ.get(var):
+            return os.environ[var].strip()
+    for p in (os.environ.get("HF_TOKEN_PATH"), hf_home() / "token"):
+        if p and Path(p).is_file():
+            t = Path(p).read_text().strip()
+            if t:
+                return t
+    return None
 
 
 def _find_in_cache(cache, repo, path, size):
@@ -267,22 +285,8 @@ class HubAccessChecker:
         self.endpoint = (endpoint or os.environ.get("HF_ENDPOINT") or "https://huggingface.co").rstrip("/")
         self.timeout = timeout
 
-    @staticmethod
-    def _token():
-        for var in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"):
-            if os.environ.get(var):
-                return os.environ[var].strip()
-        paths = [os.environ.get("HF_TOKEN_PATH"),
-                 Path(os.environ.get("HF_HOME") or Path.home() / ".cache" / "huggingface").expanduser() / "token"]
-        for p in paths:
-            if p and Path(p).is_file():
-                t = Path(p).read_text().strip()
-                if t:
-                    return t
-        return None
-
     def __call__(self, repo):
-        token = self._token()
+        token = hub_token()
         headers = {"User-Agent": "backlot-setup"}
         if token:
             headers["Authorization"] = f"Bearer {token}"
