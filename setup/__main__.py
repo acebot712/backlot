@@ -34,47 +34,40 @@ from . import finish as finishing, models, tools  # noqa: E402
 from .plan import HubAccessChecker, build_plan, render  # noqa: E402
 
 
-def locations(app_dir, write=False):
-    """Backlot's locations as the server would see them; config.json is only written when write is True."""
+def _config(app_dir):
+    """Backlot's config module (config.py in Backlot's folder; setup is not part of the installed project)."""
     if str(app_dir) not in sys.path:
         sys.path.insert(0, str(app_dir))
     import config
-    return config.load(Path(app_dir) / "config.json", write=write)
+    return config
 
 
-def read_config(app_dir):
-    path = Path(app_dir) / "config.json"
-    return json.loads(path.read_text()) if path.exists() else {}
+def config_file(app_dir):
+    return Path(app_dir) / "config.json"
 
 
-def write_config(app_dir, raw):
-    path = Path(app_dir) / "config.json"
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(raw, indent=2) + "\n")
-    tmp.replace(path)
+def locations(app_dir, write=False):
+    """Backlot's locations as the server would see them; config.json is only written when write is True."""
+    return _config(app_dir).load(config_file(app_dir), write=write)
 
 
 def save_models_dir(app_dir, models_dir):
     """Record model storage in config.json (written already by locations(write=True)), keeping every other key."""
-    raw = read_config(app_dir)
-    if raw.get("models") and Path(raw["models"]).expanduser().resolve() == Path(models_dir).resolve():
+    config = _config(app_dir)
+    saved = config.read(config_file(app_dir)).get("models")
+    if saved and Path(saved).expanduser().resolve() == Path(models_dir).resolve():
         return False
-    raw["models"] = str(models_dir)
-    write_config(app_dir, raw)
-    return True
+    return config.set_key(config_file(app_dir), "models", str(models_dir))
 
 
 def saved_profile(app_dir):
     """The profile the last install chose, or None."""
-    profile = read_config(app_dir).get("profile")
+    profile = _config(app_dir).read(config_file(app_dir)).get("profile")
     return profile if profile in manifest.PROFILES else None
 
 
 def save_profile(app_dir, profile):
-    raw = read_config(app_dir)
-    if raw.get("profile") != profile:
-        raw["profile"] = profile
-        write_config(app_dir, raw)
+    _config(app_dir).set_key(config_file(app_dir), "profile", profile)
 
 
 def main(argv=None, facts=None, check_access=None, hf_cache=None, app_dir=None, fetch=None, run=None, base_env=None,
@@ -151,10 +144,7 @@ def install(app_dir, plan, models_dir=None, fetch=None, run=None, base_env=None,
 
 
 def _stopped(out, what, message, fix, log=True):
-    if log:
-        out.start_log()
-    err = models.Output(stream=sys.stderr, log_path=out.log_path if log else None, tokens=out.tokens)
-    err._logging = log  # the header is already written
+    err = out.on_stream(sys.stderr, log=log)
     err.say()
     err.say(f"Setup stopped at: {what}")
     err.say(message)

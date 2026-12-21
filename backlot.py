@@ -5,9 +5,9 @@
   backlot stop      quit cleanly through the server (cancels work, frees model memory); safe when not running
   backlot status    say whether Backlot is running; exit code 0 when running, 1 when not
 
-Options: --port N (talk to and start the server on another port), --no-open (do not open the browser;
-also BACKLOT_NO_OPEN=1). With STUDIO_TEST=1 it drives a test-mode server (port 8766 or STUDIO_TEST_PORT,
-state in .test/), which is how the smoke test checks this command without touching the real Library.
+Options: --port N (talk to and start the server on another port; default 8765 or BACKLOT_PORT), --no-open (do not
+open the browser; also BACKLOT_NO_OPEN=1). With STUDIO_TEST=1 it drives a test-mode server (port 8766 or
+STUDIO_TEST_PORT, state in .test/), which is how the smoke test checks this command without touching the real Library.
 
 Run it with `uv run backlot` from Backlot's folder, or with bin/backlot from anywhere.
 """
@@ -18,10 +18,11 @@ import signal
 import subprocess
 import sys
 import time
-import urllib.error
 import urllib.request
 import webbrowser
 from pathlib import Path
+
+import config
 
 NAME = "Backlot"
 APP_DIR = Path(__file__).resolve().parent
@@ -31,11 +32,11 @@ STOP_TIMEOUT = 15   # seconds to wait for a clean quit before the fallback
 
 
 def test_mode():
-    return os.environ.get("STUDIO_TEST") == "1"
+    return config.test_mode_and_port()[0]
 
 
 def default_port():
-    return int(os.environ.get("STUDIO_TEST_PORT", "8766")) if test_mode() else 8765
+    return config.test_mode_and_port()[1]
 
 
 def state_dir():
@@ -62,19 +63,9 @@ def request(port, path, method="GET", timeout=2):
 
 
 def health(port):
-    """What the server on port says about itself, or None when nothing answers.
-
-    A server from before /api/health existed still counts as running when its job list answers."""
+    """What the server on port says about itself, or None when nothing answers."""
     try:
         return request(port, "/api/health")
-    except urllib.error.HTTPError as err:
-        if err.code != 404:
-            return None
-    except Exception:
-        return None
-    try:
-        request(port, "/api/jobs")
-        return {"name": NAME, "pid": None}
     except Exception:
         return None
 
@@ -113,20 +104,12 @@ def open_page(port, no_open):
     webbrowser.open(url)
 
 
-# Model services. The server runs its own headless ComfyUI (comfyui.py), started on demand when the first image job
-# needs it and stopped by the server's shutdown, which `backlot stop` reaches through /api/quit. Nothing to start here;
-# this function stays the one place for model services that must be running before the server.
-def start_model_services():
-    return
-
-
 def start(port, no_open):
     h = health(port)
     if h:
         print(f"{NAME} is already running.")
         open_page(port, no_open)
         return 0
-    start_model_services()
     env = dict(os.environ)
     if test_mode():
         env["STUDIO_TEST_PORT"] = str(port)
@@ -198,7 +181,7 @@ def status(port):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="backlot", description="Start, stop or check Backlot.")
     ap.add_argument("command", nargs="?", default="start", choices=["start", "stop", "status"])
-    ap.add_argument("--port", type=int, default=None, help="port of Backlot's server (default 8765)")
+    ap.add_argument("--port", type=int, default=None, help="port of Backlot's server (default 8765, or BACKLOT_PORT)")
     ap.add_argument("--no-open", action="store_true", help="do not open the page in the browser")
     args = ap.parse_args(argv)
     port = args.port or default_port()

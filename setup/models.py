@@ -27,7 +27,7 @@ import time
 import webbrowser
 from pathlib import Path
 
-from .plan import GRANTED, MISSING, NOT_SIGNED_IN, UNKNOWN, HubAccessChecker, gb
+from .plan import GRANTED, MISSING, NOT_SIGNED_IN, UNKNOWN, HubAccessChecker, gb, hub_token
 
 POLL_SECONDS = 5           # how often to ask Hugging Face whether the license click went through
 REMIND_EVERY = 12          # polls between "still waiting" lines (about a minute)
@@ -61,7 +61,7 @@ class Output:
     def __init__(self, stream=None, log_path=None, tokens=None):
         self.stream = stream or sys.stdout
         self.log_path = Path(log_path) if log_path else None
-        self.tokens = tokens if tokens is not None else (lambda: [HubAccessChecker._token()])
+        self.tokens = tokens if tokens is not None else (lambda: [hub_token()])
         self.tty = bool(getattr(self.stream, "isatty", lambda: False)())
         self._open_line = False
         self._pending, self._logging = [], False
@@ -77,10 +77,20 @@ class Output:
         with open(self.log_path, "a") as f:
             f.write(f"--- {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
         for line in self._pending:
-            self._log(line)
+            self.log(line)
         self._pending = []
 
-    def _log(self, text):
+    def on_stream(self, stream, log=True):
+        """Another Output writing to stream with the same token redaction. With log, it appends to this one's log file,
+        which is started first if it has not been; without, it logs nothing."""
+        other = Output(stream=stream, log_path=self.log_path if log else None, tokens=self.tokens)
+        if log and self.log_path:
+            self.start_log()
+            other._logging = True  # the header is already written
+        return other
+
+    def log(self, text):
+        """Write text to the log file only (held back until start_log)."""
         if not self.log_path:
             return
         if not self._logging:
@@ -96,7 +106,7 @@ class Output:
             self._open_line = False
         self.stream.write(text + "\n")
         self.stream.flush()
-        self._log(text)
+        self.log(text)
 
     def progress(self, text, milestone):
         """A progress line: rewritten in place in a terminal; written (and logged) only at milestones otherwise."""
@@ -109,7 +119,7 @@ class Output:
             self.stream.write(text + "\n")
             self.stream.flush()
         if milestone:
-            self._log(text)
+            self.log(text)
 
 
 def time_left(seconds):
@@ -127,8 +137,8 @@ class ModelProgress:
     """Progress for one model across its files: bytes in place out of the model's size, speed and time left.
     Speed counts only bytes fetched in this run, so resumed bytes do not make the estimate look faster."""
 
-    def __init__(self, out, name, total, done_before, clock, every=0.5):
-        self.out, self.name, self.total, self.clock, self.every = out, name, total, clock, every
+    def __init__(self, out, total, done_before, clock, every=0.5):
+        self.out, self.total, self.clock, self.every = out, total, clock, every
         self.base = done_before      # bytes of this model already in place before the current file
         self.start_done = done_before
         self.t0 = clock()
@@ -165,11 +175,7 @@ class ModelProgress:
                 left = (self.total - self.done) / (fetched / spent)
             rate = f", {fetched / spent / 1e6:.0f} MB/s" if fetched > 0 and spent > 0 else ""
             left_text = time_left(left) + rate
-        return f"    {_gb2(self.done)} of {_gb2(self.total)}  {pct:3.0f}%  {left_text}"
-
-
-def _gb2(n):
-    return f"{n / 1e9:.2f} GB" if n < 1e9 else f"{n / 1e9:.1f} GB"
+        return f"    {gb(self.done)} of {gb(self.total)}  {pct:3.0f}%  {left_text}"
 
 
 class _Bar:
@@ -376,14 +382,14 @@ class ModelInstaller:
         if cached:
             parts.append(f"{len(cached)} file{'s' if len(cached) > 1 else ''} from the Hugging Face cache")
         self.say(f"  {m.name}  {gb(m.size)}  ({'; '.join(parts)})")
-        progress = ModelProgress(self.out, m.name, m.size, before, self.clock)
+        progress = ModelProgress(self.out, m.size, before, self.clock)
         checks = {f.path: f for f in mc.files}
         for s in steps:
             fc = checks[s.file]
             progress.base -= fc.have_bytes if fc.state == "partial" else 0
             if s.action == "use_cached":
                 how = place_from_cache(s.source, s.dest, progress.update)
-                self.out._log(f"    {s.file}: {how} from {s.source}")
+                self.out.log(f"    {s.file}: {how} from {s.source}")
                 progress.start_done += fc.size  # placed, not fetched: keep it out of the speed
             else:
                 self.fetch_file(m, s, progress)

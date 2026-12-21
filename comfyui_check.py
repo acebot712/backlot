@@ -7,10 +7,9 @@ ComfyUI's UNETLoader lists the FLUX files, including the one it can only find th
 Then it stops ComfyUI.
 
 Run: uv run python comfyui_check.py [config.json] [--port 8190]
-Without a config it uses an existing install's locations (config.LEGACY) and writes no config.
+Without a path it reads Backlot's own config.json. The config is read, never written.
 """
 import argparse
-import json
 import socket
 import sys
 import tempfile
@@ -18,20 +17,15 @@ from pathlib import Path
 
 import comfyui
 import config
-
-KLEIN = "flux3-image-klein-bf16.safetensors"
+from model_files import FLUX_UNET as KLEIN
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("config", nargs="?")
+    ap.add_argument("config", nargs="?", default=str(Path(__file__).resolve().parent / "config.json"))
     ap.add_argument("--port", type=int, default=None)
     args = ap.parse_args()
-    if args.config:
-        cfg = config.load(args.config)
-    else:
-        cfg = {k: v if k in config.NUMBERS else Path(v).expanduser() for k, v in config.LEGACY.items()}
-        cfg["models"] = Path(cfg["models"])
+    cfg = config.load(args.config, write=False)
     port = args.port or cfg["comfyui_port"]
     with socket.socket() as s:
         if s.connect_ex(("127.0.0.1", port)) == 0:

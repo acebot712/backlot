@@ -15,12 +15,14 @@ Setup also keeps "profile" here (images or full: what the last install chose), w
 Relative paths count from the folder that holds config.json; "~" is the Creator's home. ltx_model and
 planner_model are names inside "models" unless given as full paths, so moving model storage is one edit.
 
-On first start without a config: an install that already has a Library in Backlot's folder gets today's
-locations written in, so nothing moves; a new install gets the defaults under Backlot's folder. A config from before
-a key existed gets that key written in the same way (today's location for an existing install, else the default).
+On first start without a config, the defaults under Backlot's folder are written in. A config from before a key existed
+gets that key's default written in the same way; every key already there is read as it is.
 """
 import json
+import os
 from pathlib import Path
+
+from model_files import LTX_FOLDER, PLANNER_FOLDER
 
 DEFAULTS = {
     "library": "library",
@@ -28,51 +30,62 @@ DEFAULTS = {
     "videos": "library/videos",
     "models": "models",
     "ltx_runner": "tools/ltx-2-mlx",
-    "ltx_model": "ltx-2.5-mlx-q8",
-    "planner_model": "qwen3.5-9b-mlx-8bit",
+    "ltx_model": LTX_FOLDER,
+    "planner_model": PLANNER_FOLDER,
     "comfyui": "tools/ComfyUI",
     "comfyui_python": "tools/ComfyUI/.venv/bin/python",
     "comfyui_port": 8190,
 }
-# Where an install from before this config kept everything (the Library sat in Backlot's folder itself).
-LEGACY = {
-    "library": ".",
-    "images": "~/ComfyUI-Shared/output",
-    "videos": "~/video-gen/outputs",
-    "models": "~/video-gen/models",
-    "ltx_runner": "~/video-gen/ltx-2-mlx",
-    "ltx_model": "ltx-2.5-mlx-q8",
-    "planner_model": "qwen3.5-9b-mlx-8bit",
-    "comfyui": "~/ComfyUI-Installs/ComfyUI/ComfyUI",  # Comfy Desktop's ComfyUI: run read-only, never changed
-    "comfyui_python": "~/ComfyUI-Installs/ComfyUI/ComfyUI/.venv/bin/python3",  # the venv Comfy Desktop runs it with
-    "comfyui_port": 8190,
-}
 NUMBERS = ("comfyui_port",)  # keys that are not locations
-LIBRARY_MARKERS = ("jobs.json", "elements.json", "uploads")
 
 
-def is_existing_install(folder):
-    """True when Backlot's folder already holds a Library from before the config existed."""
-    return any((Path(folder) / m).exists() for m in LIBRARY_MARKERS)
+def test_mode_and_port(env=None):
+    """(test_mode, port) from the environment; reads only. STUDIO_TEST=1 is test mode, on STUDIO_TEST_PORT (default
+    8766); otherwise the real server, on BACKLOT_PORT (default 8765)."""
+    env = os.environ if env is None else env
+    if env.get("STUDIO_TEST") == "1":
+        return True, int(env.get("STUDIO_TEST_PORT") or 8766)
+    return False, int(env.get("BACKLOT_PORT") or 8765)
 
 
-def load(path, migrate=True, write=True):
+def read(path):
+    """The raw keys in the config file at path, or {} when there is none."""
+    path = Path(path)
+    return json.loads(path.read_text()) if path.exists() else {}
+
+
+def save(path, raw):
+    """Write raw as the config file at path, atomically (a reader never sees half a file)."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(raw, indent=2) + "\n")
+    tmp.replace(path)
+
+
+def set_key(path, key, value):
+    """Set one key in the config file at path, keeping every other key. Returns True when the file changed."""
+    raw = read(path)
+    if key in raw and raw[key] == value:
+        return False
+    raw[key] = value
+    save(path, raw)
+    return True
+
+
+def load(path, write=True, migrate=None):
     """Read the config at path, writing it first if missing. Returns every location as an absolute Path
     and comfyui_port as a number.
 
-    migrate=False always writes the plain defaults (test mode uses this so it never points at real data).
-    write=False works out the same locations without writing anything (setup's dry run uses this)."""
+    write=False works out the same locations without writing anything (setup's dry run uses this).
+    migrate is ignored: it is accepted only until studio/settings.py stops passing it."""
     path = Path(path)
     base = path.parent
-    fill = LEGACY if migrate and is_existing_install(base) else DEFAULTS
-    raw = json.loads(path.read_text()) if path.exists() else {}
-    missing = {k: v for k, v in fill.items() if k not in raw}
+    raw = read(path)
+    missing = {k: v for k, v in DEFAULTS.items() if k not in raw}
     raw.update(missing)
     if missing and write:  # a new file, or one from before a key existed: write the missing keys in so the Creator sees them
-        base.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(json.dumps(raw, indent=2) + "\n")
-        tmp.replace(path)
+        save(path, raw)
     cfg = {}
     for key, default in DEFAULTS.items():  # a key left empty in a hand-edited file takes its default
         if key in NUMBERS:

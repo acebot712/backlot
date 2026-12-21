@@ -59,10 +59,6 @@ def existing_parent(path):
     return p
 
 
-def free_bytes(path):
-    return shutil.disk_usage(existing_parent(path)).free
-
-
 def gather(target):
     """Read this machine's facts; free disk is measured where the models will go (target)."""
     raw = platform.system()

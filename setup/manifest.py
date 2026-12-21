@@ -9,6 +9,8 @@ Models Backlot does not use, the FLUX base model and the prompt upsampler, are d
 """
 from dataclasses import dataclass
 
+from model_files import FLUX_TEXT_ENCODER, FLUX_UNET, FLUX_VAE, LTX_FOLDER, PLANNER_FOLDER
+
 
 @dataclass(frozen=True)
 class ModelFile:
@@ -42,11 +44,11 @@ PLANNER_REPO = "mlx-community/Qwen3.5-9B-8bit"
 
 _MODELS = [
     Model("flux-klein", "FLUX 3 Klein (distilled)", FLUX_REPO,
-          (ModelFile("diffusion_models/flux3-image-klein-bf16.safetensors", 11097404512),), "", True, FLUX_LICENSE),
+          (ModelFile(f"diffusion_models/{FLUX_UNET}", 11097404512),), "", True, FLUX_LICENSE),
     Model("flux-text-encoder", "FLUX text encoder (Qwen3-VL 4B)", FLUX_REPO,
-          (ModelFile("text_encoders/qwen3vl_4b_bf16.safetensors", 8875719408),), "", True, FLUX_LICENSE),
+          (ModelFile(f"text_encoders/{FLUX_TEXT_ENCODER}", 8875719408),), "", True, FLUX_LICENSE),
     Model("flux-vae", "FLUX VAE", FLUX_REPO,
-          (ModelFile("vae/flux2-vae.safetensors", 336211292),), "", True, FLUX_LICENSE),
+          (ModelFile(f"vae/{FLUX_VAE}", 336211292),), "", True, FLUX_LICENSE),
     Model("ltx", "LTX-2.5 video (int8 MLX)", LTX_REPO, (
         ModelFile("LICENSE", 34441),
         ModelFile("README.md", 2410),
@@ -75,7 +77,7 @@ _MODELS = [
         ModelFile("vae_encoder_av.safetensors", 637886994),
         ModelFile("vae_encoder_conv.safetensors", 637887026),
         ModelFile("vocoder.safetensors", 258315824),
-    ), "ltx-2.5-mlx-q8", True, LTX_LICENSE, config_key="ltx_model"),
+    ), LTX_FOLDER, True, LTX_LICENSE, config_key="ltx_model"),
     Model("planner", "Director planner (Qwen 3.5 9B, 8-bit MLX)", PLANNER_REPO, (
         ModelFile("README.md", 666),
         ModelFile("chat_template.jinja", 7756),
@@ -89,7 +91,7 @@ _MODELS = [
         ModelFile("tokenizer_config.json", 1139),
         ModelFile("video_preprocessor_config.json", 385),
         ModelFile("vocab.json", 6722759),
-    ), "qwen3.5-9b-mlx-8bit", False, "https://huggingface.co/Qwen/Qwen3.5-9B/blob/main/LICENSE", config_key="planner_model"),
+    ), PLANNER_FOLDER, False, "https://huggingface.co/Qwen/Qwen3.5-9B/blob/main/LICENSE", config_key="planner_model"),
 ]
 MODELS = {m.id: m for m in _MODELS}
 
