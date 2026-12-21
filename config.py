@@ -44,20 +44,22 @@ def is_existing_install(folder):
     return any((Path(folder) / m).exists() for m in LIBRARY_MARKERS)
 
 
-def load(path, migrate=True):
+def load(path, migrate=True, write=True):
     """Read the config at path, writing it first if missing. Returns every key as an absolute Path.
 
-    migrate=False always writes the plain defaults (test mode uses this so it never points at real data)."""
+    migrate=False always writes the plain defaults (test mode uses this so it never points at real data).
+    write=False works out the same locations without writing anything (setup's dry run uses this)."""
     path = Path(path)
     base = path.parent
     if path.exists():
         raw = json.loads(path.read_text())
     else:
         raw = dict(LEGACY if migrate and is_existing_install(base) else DEFAULTS)
-        base.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_name(path.name + ".tmp")
-        tmp.write_text(json.dumps(raw, indent=2) + "\n")
-        tmp.replace(path)
+        if write:
+            base.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_name(path.name + ".tmp")
+            tmp.write_text(json.dumps(raw, indent=2) + "\n")
+            tmp.replace(path)
     cfg = {}
     for key, default in DEFAULTS.items():  # a key missing from an older or hand-edited file takes its default
         p = Path(str(raw.get(key) or default)).expanduser()
