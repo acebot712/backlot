@@ -22,172 +22,23 @@ from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from websockets.sync.client import connect as ws_connect
 
 import comfyui
-import config
 
-APP_DIR = Path(__file__).resolve().parent  # this repo (Backlot's folder); config.json lives here
-# STUDIO_TEST=1: a separate test server (port 8766 or STUDIO_TEST_PORT, state in .test/) where FLUX and LTX are replaced by
-# instant ffmpeg stand-ins, for checking code paths without loading the real models. It has its own config in .test/
-# with every location under .test/, so it never reads or writes the real Library or outputs.
-TEST_MODE = os.environ.get("STUDIO_TEST") == "1"
-NAME = "Backlot"
-PORT = int(os.environ.get("STUDIO_TEST_PORT", "8766")) if TEST_MODE else int(os.environ.get("BACKLOT_PORT", "8765"))
-TEST_DIR = APP_DIR / ".test"
-CONFIG_FILE = (TEST_DIR if TEST_MODE else APP_DIR) / "config.json"
-CFG = config.load(CONFIG_FILE, migrate=not TEST_MODE)
-LIBRARY_DIR = CFG["library"]
-IMAGE_DIR = CFG["images"]
-VIDEO_DIR = CFG["videos"]
-UPLOAD_DIR = LIBRARY_DIR / "uploads"
-LTX_DIR = CFG["ltx_runner"]
-LTX_MODEL = CFG["ltx_model"]
-PLANNER_MODEL = CFG["planner_model"]
-STATE_FILE = LIBRARY_DIR / "jobs.json"
-ELEMENTS_FILE = LIBRARY_DIR / "elements.json"
-SCENES_FILE = STATE_FILE.with_name("scenes.json")  # Scenes live alongside jobs
-STATIC = Path(__file__).parent / "static"
+from studio.elements import MENTION_RE, elements, mentioned, plain_names, save_elements
+from studio.errors import Refused
+from studio.presets import (ASPECTS, CAMERAS, COLORS, GENRES, IMAGE_SIZES, LANGUAGES, LEGACY_VIDEO, STYLES, TEMPOS,
+                            VIDEO_SIZES, extend_frames, preset_text, resolve, video_dims, video_frames)
+from studio.settings import (APP_DIR, IMAGE_DIR, LIBRARY_DIR, LTX_DIR, LTX_MODEL, NAME, PLANNER_MODEL, PORT, SCENES_FILE,
+                             STATE_FILE, STATIC, TEST_DIR, TEST_MODE, UPLOAD_DIR, VIDEO_DIR, CFG)
+
 # Backlot's own headless ComfyUI (images), on its own port with its state in the Library. Test mode never starts it.
 COMFYUI = comfyui.ComfyUI(CFG, LIBRARY_DIR / ".comfyui", enabled=not TEST_MODE)
 atexit.register(COMFYUI.stop)  # also when the server is stopped with a signal rather than Quit
-
-for d in (LIBRARY_DIR, VIDEO_DIR, UPLOAD_DIR, IMAGE_DIR):
-    d.mkdir(parents=True, exist_ok=True)
-
-# FLUX 3 Klein sizes, about 1 megapixel, multiples of 16. The old names stay for jobs saved before aspect ratios.
-IMAGE_SIZES = {
-    "16:9": (1344, 768), "9:16": (768, 1344), "1:1": (1024, 1024),
-    "4:3": (1152, 864), "3:4": (864, 1152), "21:9": (1536, 640),
-    "square": (1024, 1024), "landscape": (1344, 768), "portrait": (768, 1344),
-    "photo": (1152, 896), "photo-portrait": (896, 1152),
-}
-ASPECTS = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]
-# LTX-2.5 sizes, multiples of 32
-VIDEO_SIZES = {
-    "480p": {"16:9": (864, 480), "9:16": (480, 864), "1:1": (512, 512), "4:3": (640, 480), "3:4": (480, 640), "21:9": (1120, 480)},
-    "720p": {"16:9": (1280, 704), "9:16": (704, 1280), "1:1": (960, 960), "4:3": (960, 736), "3:4": (736, 960), "21:9": (1664, 704)},
-    "1080p": {"16:9": (1920, 1088), "9:16": (1088, 1920), "1:1": (1440, 1440), "4:3": (1440, 1088), "3:4": (1088, 1440), "21:9": (2528, 1088)},
-}
-LEGACY_VIDEO = {"landscape": "16:9", "portrait": "9:16", "square": "1:1"}
-
-# Prompt presets (the Style / Genre / Color, Tempo / Frame rate and Language pickers)
-STYLES = {
-    "cinematic": "cinematic film still, photorealistic, natural film lighting",
-    "modern-anime": "modern TV anime style, clean cel shading, crisp line art, vivid backgrounds",
-    "retro-cel": "1990s retro cel anime style, hand-painted backgrounds, soft film grain",
-    "shoujo": "shoujo anime style, soft sparkling highlights, delicate expressive features, floral accents",
-    "shounen": "shounen action anime style, dynamic poses, bold speed lines, dramatic impact frames",
-    "dark-sakuga": "dark sakuga anime style, intense high-contrast lighting, fluid dramatic animation",
-    "dark-fantasy": "dark fantasy anime style, gothic architecture, moody atmospheric lighting",
-    "3d-animation": "3D animated feature film style, soft global illumination, stylized characters",
-    "watercolor": "watercolor painting, soft washes, visible paper texture",
-    "oil-painting": "oil painting, visible brushstrokes, rich texture",
-    "comic": "western comic book style, bold ink outlines, halftone shading",
-    "pixel-art": "pixel art, limited palette, crisp pixels",
-}
-GENRES = ["action", "romance", "family", "thriller", "horror", "fantasy", "sci-fi", "comedy", "sports", "supernatural", "drama"]
-COLORS = {
-    "vibrant": "vibrant saturated colors", "pastel": "soft pastel color palette", "muted": "muted desaturated colors",
-    "monochrome": "black and white monochrome", "duotone": "two-tone duotone color palette",
-    "warm": "warm golden color palette", "cool": "cool blue and teal color palette", "neon": "neon glowing colors on dark tones",
-}
-TEMPOS = {
-    "slow": "slow, calm pacing with gentle, steady camera movement",
-    "moderate": "natural, moderate pacing",
-    "fast": "fast-paced, energetic action with quick camera moves",
-    "slowmo": "shot in slow motion, every movement stretched and graceful",
-    "speed-ramp": "speed ramp: real-time action that slows into slow motion at the key moment, then snaps back",
-    "timelapse": "timelapse, time visibly compressed, light and crowds moving fast",
-}
-# Camera moves for video (Higgsfield-style presets): appended to the prompt as one clear instruction
-CAMERAS = {
-    "static": "static locked-off camera, no camera movement",
-    "push-in": "slow dolly push-in toward the subject",
-    "pull-out": "slow dolly pull-back that reveals the surroundings",
-    "pan-left": "smooth pan to the left across the scene",
-    "pan-right": "smooth pan to the right across the scene",
-    "tilt-up": "camera tilts up from the ground to the subject and sky",
-    "crane-up": "crane shot rising up and over the scene",
-    "orbit": "camera orbits around the subject in a smooth arc",
-    "tracking": "tracking shot moving alongside the subject as it moves",
-    "handheld": "handheld camera with natural, subtle shake",
-    "crash-zoom": "sudden fast crash zoom into the subject",
-    "dolly-zoom": "dolly zoom, vertigo effect: the background stretches while the subject stays the same size",
-    "fpv": "FPV drone shot flying fast and low through the scene",
-    "bullet-time": "bullet time: the action freezes while the camera sweeps around the subject",
-}
-LANGUAGES = ["English", "Japanese", "Spanish", "French", "German", "Hindi", "Korean", "Mandarin Chinese", "Portuguese", "Italian"]
-
-
-def preset_text(p, kind):
-    """Turn the chosen presets into prompt text appended after the user's prompt."""
-    parts = []
-    if p.get("style") in STYLES:
-        parts.append(STYLES[p["style"]])
-    if p.get("genre") in GENRES:
-        parts.append(f"staged with the mood and drama of a {p['genre']} story")
-    if p.get("color") in COLORS:
-        parts.append(COLORS[p["color"]])
-    if kind == "video" and p.get("tempo") in TEMPOS:
-        parts.append(TEMPOS[p["tempo"]])
-    s = ". ".join(x[0].upper() + x[1:] for x in parts)
-    if s:
-        s = " Style: " + s + "."
-    if kind == "video" and p.get("camera") in CAMERAS:
-        s += f" Camera: {CAMERAS[p['camera']]}."
-    if kind == "video" and p.get("language") in LANGUAGES:
-        s += f" Any spoken dialogue is in {p['language']}."
-    return s
-
-
-# ---------------------------------------------------------------- elements (@Name library)
-
-elements: list[dict] = json.loads(ELEMENTS_FILE.read_text()) if ELEMENTS_FILE.exists() else []
-MENTION_RE = re.compile(r"@([A-Za-z0-9_]+)")
-
-
-def save_elements():
-    tmp = ELEMENTS_FILE.with_name("elements.tmp")
-    tmp.write_text(json.dumps(elements, indent=1))
-    tmp.replace(ELEMENTS_FILE)
-
-
-def mentioned(prompt):
-    names = {e["name"].lower(): e for e in elements}
-    out = []
-    for m in MENTION_RE.finditer(prompt):
-        e = names.get(m.group(1).lower())
-        if e and e not in out:
-            out.append(e)
-    return out
-
-
-def resolve(kind, p):
-    """Work out what actually runs: the prompt with @mentions and presets applied, plus the images to use."""
-    prompt = p["prompt"].strip()
-    if prompt and prompt[-1] not in ".!?" and preset_text(p, kind):
-        prompt += "."
-    mention = mentioned(prompt)
-    if kind == "image":
-        refs = list(p.get("refs") or [])
-        for e in mention:
-            if e["image"] not in refs:
-                refs.append(e["image"])
-            k = refs.index(e["image"])
-            prompt = re.sub(rf"@{re.escape(e['name'])}\b", f"{e['name']} (the {e['kind']} shown in <ref_image_{k}>)", prompt, flags=re.I)
-        if len(refs) > 10:
-            raise HTTPException(400, "Too many reference images: references plus @elements must be 10 or fewer.")
-        return {"prompt": prompt + preset_text(p, kind), "refs": refs}
-    guides = [p["look_image"]] if p.get("look_image") else []
-    for e in mention:
-        if e["image"] not in guides:
-            guides.append(e["image"])
-        prompt = re.sub(rf"@{re.escape(e['name'])}\b", e["name"], prompt, flags=re.I)
-    return {"prompt": prompt + preset_text(p, kind), "guides": guides}
 
 # ---------------------------------------------------------------- job store
 
@@ -435,18 +286,6 @@ STEP_RE = re.compile(r"(\d+)/(\d+) \[")
 SECTION_RE = re.compile(r"^\[([^\]]+)\] \.\.\.")
 
 
-def video_frames(seconds, fps=24):
-    """Frame count on LTX's 8k+1 grid for a length in seconds (None = let the model choose)."""
-    if seconds == "auto":
-        return None
-    n = round(float(seconds) * fps / 8)
-    return max(n, 1) * 8 + 1
-
-
-def video_dims(p):
-    aspect = LEGACY_VIDEO.get(p["size"], p["size"])
-    return VIDEO_SIZES[p.get("res") or "720p"][aspect]
-
 
 def run_video(job, p=None, run=None, label="", span=(0.0, 1.0)):
     p = p or job["params"]
@@ -529,9 +368,6 @@ EXTEND_FROM = ("video", "director", "extend")  # job types whose result is one v
 EXTEND_CARRY = 25  # pixel frames of the source that LTX pins at the start of the new window
 
 
-def extend_frames(seconds, fps):
-    """Latent frames to add for a length in seconds: LTX appends 8 pixel frames per latent frame."""
-    return max(1, round(float(seconds) * fps / 8))
 
 
 def extend_estimate(p):
@@ -624,10 +460,6 @@ def planner_env():
     """The planner reads its model from STUDIO_PLANNER_MODEL; an explicit override (a tiny test model) wins over the config."""
     return dict(os.environ, STUDIO_PLANNER_MODEL=os.environ.get("STUDIO_PLANNER_MODEL") or str(PLANNER_MODEL))
 
-
-def plain_names(text):
-    """@Mika -> Mika for text that goes to the planner (the element images are added later)."""
-    return MENTION_RE.sub(lambda m: m.group(1), text)
 
 
 def is_continue(p):
@@ -1024,6 +856,11 @@ def worker():
 # ---------------------------------------------------------------- API
 
 app = FastAPI(title=NAME)
+
+
+@app.exception_handler(Refused)
+async def refused(_request, e: Refused):
+    return JSONResponse({"detail": e.detail}, status_code=e.status)
 
 
 class Presets(BaseModel):
