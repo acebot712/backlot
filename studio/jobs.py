@@ -1,0 +1,107 @@
+"""The Job store: every Job by id, the queue, saving to jobs.json, and the worker loop that runs Jobs one at a time."""
+import json
+import random
+import threading
+import time
+import uuid
+
+from .settings import STATE_FILE
+from .storage import write_json
+
+lock = threading.Lock()
+jobs: dict[str, dict] = {}
+queue: list[str] = []
+wake = threading.Event()
+current = {"id": None, "proc": None}  # the running Job and its subprocess, if any (Cancel and Quit stop it)
+
+
+def save_state():
+    with lock:
+        data = json.dumps(list(jobs.values()), indent=1)
+    write_json(STATE_FILE, data)
+
+
+def load_state():
+    if not STATE_FILE.exists():
+        return
+    for j in json.loads(STATE_FILE.read_text()):
+        if j["status"] in ("queued", "running"):
+            j["status"] = "failed"
+            j["error"] = "Interrupted: the studio was restarted."
+        jobs[j["id"]] = j
+
+
+def update(job_id, **kw):
+    with lock:
+        jobs[job_id].update(kw)
+    save_state()
+
+
+def enqueue(kind, params, seed, run=None, front=False):
+    job_id = uuid.uuid4().hex
+    job = {"id": job_id, "type": kind, "params": params, "status": "queued", "created": time.time(),
+           "seed": seed if seed >= 0 else random.randint(0, 2**31 - 1), "progress": 0.0, "stage": "Queued"}
+    if run:
+        job["run"] = run
+    with lock:
+        jobs[job_id] = job
+        if front:  # runs next, after the job in progress (never at the same time)
+            queue.insert(0, job_id)
+        else:
+            queue.append(job_id)
+        wake.set()
+    save_state()
+    return job
+
+
+def record_inputs(job, label, inputs):
+    """Test mode: keep on the job what the real runner would have received, one entry per phase.
+
+    job["runner_inputs"] = {phase: {"prompt", "start_image", "end_image", "refs", ...}}, where phase is the stage label
+    in snake case ("start_frame", "final_frame", "video") or the job type for a single-runner job ("image", "video",
+    "plan", "enhance", "assemble"). An assemble record adds files, width, height and fps. Video phases add seconds, frames, fps, width and height; an Extend adds extend_source and
+    extend_seconds to the same record."""
+    phase = label.strip().rstrip(":").strip().lower().replace(" ", "_") or job["type"]
+    with lock:
+        job.setdefault("runner_inputs", {})[phase] = inputs
+    save_state()
+
+
+def check_cancel(job):
+    if job.get("cancel"):
+        raise RuntimeError("Cancelled")
+
+
+def communicate(proc, input=None):
+    """Wait for a runner's subprocess as the Job's current process (so Cancel and Quit can stop it); its output."""
+    current["proc"] = proc
+    out = proc.communicate(input)
+    current["proc"] = None
+    return out
+
+
+def worker(runners, after_done):
+    """Run queued Jobs one at a time, forever: runners maps a Job type to its runner, after_done(job, result) runs when
+    a Job finished. Every failure is stored on the Job for the Creator to see."""
+    while True:
+        wake.wait()
+        with lock:
+            job_id = queue.pop(0) if queue else None
+            if not queue:
+                wake.clear()
+        if not job_id:
+            continue
+        job = jobs[job_id]
+        if job.get("cancel"):
+            continue
+        current["id"] = job_id
+        update(job_id, status="running", started=time.time(), stage="Starting", progress=0.0)
+        try:
+            result = runners[job["type"]](job)
+            update(job_id, status="done", finished=time.time(), result=result, progress=1.0, stage="Done")
+            after_done(job, result)
+        except Exception as e:  # noqa: BLE001 - every failure is shown to the user
+            update(job_id, status="cancelled" if job.get("cancel") else "failed",
+                   finished=time.time(), error=str(e)[:2000])
+        finally:
+            current["id"] = None

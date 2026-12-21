@@ -1,0 +1,124 @@
+"""Test mode (STUDIO_TEST=1): instant stand-ins for every runner and for the Trash, so code paths are checked without
+loading a model or touching anything outside .test/. Each records what the real runner would have received
+(jobs.record_inputs). runners.py picks these instead of the real ones; nothing else knows about them."""
+import subprocess
+import uuid
+
+from . import assembly, media
+from .director import anchor_start, director_brief, director_elements, estimate
+from .elements import plain_names
+from .errors import Refused
+from .jobs import record_inputs, update
+from .presets import IMAGE_SIZES, extend_frames, job_run, video_dims, video_fps, video_frames
+from .settings import IMAGE_DIR, TEST_DIR, VIDEO_DIR
+
+
+def run_image(job, p=None, run=None, label="", span=(0.0, 1.0)):
+    """A flat 256 px image at the requested aspect, made instantly with ffmpeg."""
+    p = p or job["params"]
+    run = run or job_run(job, p, "image")
+    W, H = IMAGE_SIZES.get(p["size"], IMAGE_SIZES["1:1"])
+    record_inputs(job, label, {"prompt": run["prompt"], "start_image": None, "end_image": None, "refs": list(run["refs"]),
+                               "mask": p.get("mask"), "size": p["size"]})
+    name = f"test_{job['id'][:6]}_{uuid.uuid4().hex[:4]}.png"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c=0x{job['seed'] % 0xFFFFFF:06x}:s={W // 4}x{H // 4}",
+                    "-frames:v", "1", str(IMAGE_DIR / name)], check=True)
+    update(job["id"], progress=span[1], stage=label + "Test image")
+    return media.image_result(name)
+
+
+def run_video(job, p=None, run=None, label="", span=(0.0, 1.0)):
+    """A tiny clip of the requested length (the start image if given, else a test pattern) with a tone."""
+    p = p or job["params"]
+    run = run or job_run(job, p, "video")
+    secs = 2 if p["seconds"] == "auto" else float(p["seconds"])
+    W, H = video_dims(p)
+    fps = video_fps(p)
+    record_inputs(job, label, {"prompt": run["prompt"], "start_image": p.get("image"), "end_image": p.get("end_image"),
+                               "refs": list(run["guides"]), "seconds": p["seconds"], "frames": video_frames(p["seconds"], fps),
+                               "fps": fps, "width": W, "height": H})
+    name = f"test_{job['id'][:6]}.mp4"
+    src = ["-loop", "1", "-i", p["image"]] if p.get("image") else ["-f", "lavfi", "-i", "testsrc=s=160x96"]
+    subprocess.run(["ffmpeg", "-v", "error", "-y", *src, "-f", "lavfi", "-i", "sine=f=440", "-t", str(secs),
+                    "-vf", "scale=160:-2", "-pix_fmt", "yuv420p", "-shortest", str(VIDEO_DIR / name)], check=True)
+    update(job["id"], progress=span[1], stage=label + "Test video")
+    return media.video_result(name)
+
+
+def extend_inputs(p):
+    """What the extend runner receives, recorded in the video record shape plus the extend fields."""
+    W, H = video_dims(p)
+    fps = video_fps(p)
+    k = extend_frames(p["extend_seconds"], fps)
+    return {"prompt": p["prompt"], "start_image": None, "end_image": None, "refs": [], "seconds": str(p["extend_seconds"]),
+            "frames": 8 * k, "fps": fps, "width": W, "height": H,
+            "extend_source": p["extend_source"], "extend_seconds": p["extend_seconds"]}
+
+
+def run_extend(job):
+    """The source clip unchanged, then the added seconds of test pattern and tone, joined with ffmpeg."""
+    p = job["params"]
+    record_inputs(job, "", extend_inputs(p))
+    src = p["extend_source"]
+    info = media.probe(src, "stream=codec_type,width,height,r_frame_rate:format=duration")
+    v = next(s for s in info["streams"] if s["codec_type"] == "video")
+    secs = str(p["extend_seconds"])
+    name = f"test_{job['id'][:6]}_ext.mp4"
+    inputs = ["-i", src, "-f", "lavfi", "-i", f"testsrc=s={v['width']}x{v['height']}:r={v['r_frame_rate']}:d={secs}",
+              "-f", "lavfi", "-i", f"sine=f=660:d={secs}"]
+    if any(s["codec_type"] == "audio" for s in info["streams"]):
+        a0 = "[0:a]"
+    else:  # a silent source gets silence of its own length, so the tone still starts where the new seconds do
+        inputs += ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono"]
+        a0 = f"[3:a]atrim=0:{info['format']['duration']},"
+    graph = (f"[0:v]format=yuv420p,setsar=1[v0];{a0}aresample=44100,aformat=channel_layouts=mono[a0];"
+             f"[1:v]format=yuv420p,setsar=1[nv];[2:a]aresample=44100,aformat=channel_layouts=mono[na];"
+             f"[v0][a0][nv][na]concat=n=2:v=1:a=1[v][a]")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", graph, "-map", "[v]", "-map", "[a]",
+                    "-pix_fmt", "yuv420p", str(VIDEO_DIR / name)], check=True)
+    update(job["id"], progress=1.0, stage="Test extend")
+    return media.video_result(name)
+
+
+def run_plan(job):
+    """A canned Plan, no LLM at all (wiring tests)."""
+    p = job["params"]
+    ents = director_elements(p)
+    who = plain_names(p["who"]).split(",")[0]
+    plan = {"title": "Test plan", "camera_move": "slow push-in",
+            "start_frame": f"Medium shot of {who} before the action. " + plain_names(p["where"]),
+            "final_frame": f"Close-up of {who} after: {plain_names(p['what'])}. " + plain_names(p["where"]),
+            "motion": "SOUND. Room tone. ACTION. 0-1s " + plain_names(p["what"]) + " TALK. No dialogue.",
+            "why": f"Canned test plan ({len(ents)} element(s) mentioned)."}
+    anchor_start(plan, p)
+    record_inputs(job, "", {"prompt": director_brief(p), "start_image": None, "end_image": None, "refs": []})
+    update(job["id"], progress=1.0, stage="Test plan")
+    return {"kind": "plan", "plan": plan, "brief": director_brief(p), "seconds": 0, "estimate": estimate(p)}
+
+
+def run_enhance(job):
+    """The prompt with a fixed phrase added, no LLM at all (wiring tests)."""
+    p = job["params"]
+    record_inputs(job, "", {"prompt": p["prompt"], "start_image": None, "end_image": None, "refs": [], "kind": p["kind"]})
+    update(job["id"], progress=1.0, stage="Test enhance")
+    return {"kind": "text", "text": p["prompt"].strip() + ", enhanced with more detail (test)"}
+
+
+def run_assemble(job):
+    """The real assembly (plain ffmpeg), faster settings, with its inputs recorded."""
+    p = job["params"]
+    W, H = video_dims(p)
+    assembly.check_files(p["files"])
+    record_inputs(job, "", {"prompt": p["prompt"], "start_image": None, "end_image": None, "refs": [], "files": list(p["files"]),
+                            "width": W, "height": H, "fps": video_fps(p)})
+    return assembly.run_assemble(job, x264_preset="veryfast")
+
+
+def move_to_trash(path):
+    """Never Finder: move the file to .test/trash/, and refuse any file outside .test/."""
+    if not path.exists():
+        return
+    if not path.resolve().is_relative_to(TEST_DIR.resolve()):
+        raise Refused(500, f"Test mode refuses to trash a file outside .test: {path}")
+    (TEST_DIR / "trash").mkdir(exist_ok=True)
+    path.replace(TEST_DIR / "trash" / f"{uuid.uuid4().hex[:6]}_{path.name}")

@@ -1,0 +1,32 @@
+"""Where everything lives: the config file, test mode, the port and Backlot's folders."""
+import os
+from pathlib import Path
+
+import config
+
+APP_DIR = Path(__file__).resolve().parent.parent  # this repo (Backlot's folder); config.json lives here
+# STUDIO_TEST=1: a separate test server (port 8766 or STUDIO_TEST_PORT, state in .test/) where FLUX and LTX are replaced by
+# instant ffmpeg stand-ins, for checking code paths without loading the real models. It has its own config in .test/
+# with every location under .test/, so it never reads or writes the real Library or outputs.
+TEST_MODE = os.environ.get("STUDIO_TEST") == "1"
+NAME = "Backlot"
+PORT = int(os.environ.get("STUDIO_TEST_PORT", "8766")) if TEST_MODE else int(os.environ.get("BACKLOT_PORT", "8765"))
+TEST_DIR = APP_DIR / ".test"
+CONFIG_FILE = (TEST_DIR if TEST_MODE else APP_DIR) / "config.json"
+CFG = config.load(CONFIG_FILE, migrate=not TEST_MODE)
+LIBRARY_DIR = CFG["library"]
+IMAGE_DIR = CFG["images"]
+VIDEO_DIR = CFG["videos"]
+UPLOAD_DIR = LIBRARY_DIR / "uploads"
+LTX_DIR = CFG["ltx_runner"]
+LTX_MODEL = CFG["ltx_model"]
+PLANNER_MODEL = CFG["planner_model"]
+STATE_FILE = LIBRARY_DIR / "jobs.json"
+ELEMENTS_FILE = LIBRARY_DIR / "elements.json"
+SCENES_FILE = STATE_FILE.with_name("scenes.json")  # Scenes live alongside jobs
+STATIC = APP_DIR / "static"
+PLANNER = APP_DIR / "planner.py"
+DIRECTOR_SYSTEM = APP_DIR / "director_system.txt"
+
+for d in (LIBRARY_DIR, VIDEO_DIR, UPLOAD_DIR, IMAGE_DIR):
+    d.mkdir(parents=True, exist_ok=True)

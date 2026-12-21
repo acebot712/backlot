@@ -1,0 +1,159 @@
+"""Sizes, Presets and the prompt that actually runs: the Creator's prompt with @Elements and Presets applied."""
+import re
+
+from .elements import mentioned
+from .errors import Refused
+
+# FLUX 3 Klein sizes, about 1 megapixel, multiples of 16. The old names stay for jobs saved before aspect ratios.
+IMAGE_SIZES = {
+    "16:9": (1344, 768), "9:16": (768, 1344), "1:1": (1024, 1024),
+    "4:3": (1152, 864), "3:4": (864, 1152), "21:9": (1536, 640),
+    "square": (1024, 1024), "landscape": (1344, 768), "portrait": (768, 1344),
+    "photo": (1152, 896), "photo-portrait": (896, 1152),
+}
+ASPECTS = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]
+# LTX-2.5 sizes, multiples of 32
+VIDEO_SIZES = {
+    "480p": {"16:9": (864, 480), "9:16": (480, 864), "1:1": (512, 512), "4:3": (640, 480), "3:4": (480, 640), "21:9": (1120, 480)},
+    "720p": {"16:9": (1280, 704), "9:16": (704, 1280), "1:1": (960, 960), "4:3": (960, 736), "3:4": (736, 960), "21:9": (1664, 704)},
+    "1080p": {"16:9": (1920, 1088), "9:16": (1088, 1920), "1:1": (1440, 1440), "4:3": (1440, 1088), "3:4": (1088, 1440), "21:9": (2528, 1088)},
+}
+LEGACY_VIDEO = {"landscape": "16:9", "portrait": "9:16", "square": "1:1"}
+
+# Prompt presets (the Style / Genre / Color, Tempo / Frame rate and Language pickers)
+STYLES = {
+    "cinematic": "cinematic film still, photorealistic, natural film lighting",
+    "modern-anime": "modern TV anime style, clean cel shading, crisp line art, vivid backgrounds",
+    "retro-cel": "1990s retro cel anime style, hand-painted backgrounds, soft film grain",
+    "shoujo": "shoujo anime style, soft sparkling highlights, delicate expressive features, floral accents",
+    "shounen": "shounen action anime style, dynamic poses, bold speed lines, dramatic impact frames",
+    "dark-sakuga": "dark sakuga anime style, intense high-contrast lighting, fluid dramatic animation",
+    "dark-fantasy": "dark fantasy anime style, gothic architecture, moody atmospheric lighting",
+    "3d-animation": "3D animated feature film style, soft global illumination, stylized characters",
+    "watercolor": "watercolor painting, soft washes, visible paper texture",
+    "oil-painting": "oil painting, visible brushstrokes, rich texture",
+    "comic": "western comic book style, bold ink outlines, halftone shading",
+    "pixel-art": "pixel art, limited palette, crisp pixels",
+}
+GENRES = ["action", "romance", "family", "thriller", "horror", "fantasy", "sci-fi", "comedy", "sports", "supernatural", "drama"]
+COLORS = {
+    "vibrant": "vibrant saturated colors", "pastel": "soft pastel color palette", "muted": "muted desaturated colors",
+    "monochrome": "black and white monochrome", "duotone": "two-tone duotone color palette",
+    "warm": "warm golden color palette", "cool": "cool blue and teal color palette", "neon": "neon glowing colors on dark tones",
+}
+TEMPOS = {
+    "slow": "slow, calm pacing with gentle, steady camera movement",
+    "moderate": "natural, moderate pacing",
+    "fast": "fast-paced, energetic action with quick camera moves",
+    "slowmo": "shot in slow motion, every movement stretched and graceful",
+    "speed-ramp": "speed ramp: real-time action that slows into slow motion at the key moment, then snaps back",
+    "timelapse": "timelapse, time visibly compressed, light and crowds moving fast",
+}
+# Camera moves for video (Higgsfield-style presets): appended to the prompt as one clear instruction
+CAMERAS = {
+    "static": "static locked-off camera, no camera movement",
+    "push-in": "slow dolly push-in toward the subject",
+    "pull-out": "slow dolly pull-back that reveals the surroundings",
+    "pan-left": "smooth pan to the left across the scene",
+    "pan-right": "smooth pan to the right across the scene",
+    "tilt-up": "camera tilts up from the ground to the subject and sky",
+    "crane-up": "crane shot rising up and over the scene",
+    "orbit": "camera orbits around the subject in a smooth arc",
+    "tracking": "tracking shot moving alongside the subject as it moves",
+    "handheld": "handheld camera with natural, subtle shake",
+    "crash-zoom": "sudden fast crash zoom into the subject",
+    "dolly-zoom": "dolly zoom, vertigo effect: the background stretches while the subject stays the same size",
+    "fpv": "FPV drone shot flying fast and low through the scene",
+    "bullet-time": "bullet time: the action freezes while the camera sweeps around the subject",
+}
+LANGUAGES = ["English", "Japanese", "Spanish", "French", "German", "Hindi", "Korean", "Mandarin Chinese", "Portuguese", "Italian"]
+
+
+def preset_text(p, kind):
+    """Turn the chosen presets into prompt text appended after the user's prompt."""
+    parts = []
+    if p.get("style") in STYLES:
+        parts.append(STYLES[p["style"]])
+    if p.get("genre") in GENRES:
+        parts.append(f"staged with the mood and drama of a {p['genre']} story")
+    if p.get("color") in COLORS:
+        parts.append(COLORS[p["color"]])
+    if kind == "video" and p.get("tempo") in TEMPOS:
+        parts.append(TEMPOS[p["tempo"]])
+    s = ". ".join(x[0].upper() + x[1:] for x in parts)
+    if s:
+        s = " Style: " + s + "."
+    if kind == "video" and p.get("camera") in CAMERAS:
+        s += f" Camera: {CAMERAS[p['camera']]}."
+    if kind == "video" and p.get("language") in LANGUAGES:
+        s += f" Any spoken dialogue is in {p['language']}."
+    return s
+
+
+
+def video_dims(p):
+    aspect = LEGACY_VIDEO.get(p["size"], p["size"])
+    return VIDEO_SIZES[p.get("res") or "720p"][aspect]
+
+
+def video_fps(p):
+    return int(p.get("fps") or 24)
+
+
+def video_frames(seconds, fps=24):
+    """Frame count on LTX's 8k+1 grid for a length in seconds (None = let the model choose)."""
+    if seconds == "auto":
+        return None
+    n = round(float(seconds) * fps / 8)
+    return max(n, 1) * 8 + 1
+
+
+def extend_frames(seconds, fps):
+    """Latent frames an Extend adds for a length in seconds: LTX appends 8 pixel frames per latent frame."""
+    return max(1, round(float(seconds) * fps / 8))
+
+
+def check_video_settings(p):
+    """Refuse video settings (size, res, quality, fps, seconds) that the studio does not make."""
+    if LEGACY_VIDEO.get(p["size"], p["size"]) not in ASPECTS or p["res"] not in VIDEO_SIZES or p["quality"] not in ("draft", "final"):
+        raise Refused(400, "Unknown aspect ratio, resolution or quality.")
+    if p["fps"] not in (24, 25, 30):
+        raise Refused(400, "Frame rate must be 24, 25 or 30.")
+    if p["seconds"] != "auto":
+        try:
+            s = float(p["seconds"])
+        except ValueError:
+            raise Refused(400, "Length must be a number of seconds or auto.")
+        if not 1 <= s <= 20:
+            raise Refused(400, "Length must be 1 to 20 seconds.")
+
+
+def resolve(kind, p):
+    """Work out what actually runs: the prompt with @mentions and presets applied, plus the images to use."""
+    prompt = p["prompt"].strip()
+    if prompt and prompt[-1] not in ".!?" and preset_text(p, kind):
+        prompt += "."
+    mention = mentioned(prompt)
+    if kind == "image":
+        refs = list(p.get("refs") or [])
+        for e in mention:
+            if e["image"] not in refs:
+                refs.append(e["image"])
+            k = refs.index(e["image"])
+            prompt = re.sub(rf"@{re.escape(e['name'])}\b", f"{e['name']} (the {e['kind']} shown in <ref_image_{k}>)", prompt, flags=re.I)
+        if len(refs) > 10:
+            raise Refused(400, "Too many reference images: references plus @elements must be 10 or fewer.")
+        return {"prompt": prompt + preset_text(p, kind), "refs": refs}
+    guides = [p["look_image"]] if p.get("look_image") else []
+    for e in mention:
+        if e["image"] not in guides:
+            guides.append(e["image"])
+        prompt = re.sub(rf"@{re.escape(e['name'])}\b", e["name"], prompt, flags=re.I)
+    return {"prompt": prompt + preset_text(p, kind), "guides": guides}
+
+
+def job_run(job, p, kind):
+    """The resolved prompt and images a runner uses: stored on the job when it was queued, else made from p."""
+    if kind == "image":
+        return job.get("run") or {"prompt": p["prompt"], "refs": p.get("refs") or []}
+    return job.get("run") or {"prompt": p["prompt"], "guides": [p["look_image"]] if p.get("look_image") else []}

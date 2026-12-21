@@ -1,0 +1,73 @@
+"""What the worker runs for each Job type, what happens when a Job finishes, and stopping work (Cancel and Quit)."""
+import os
+import signal
+import threading
+import time
+from functools import partial
+
+from . import edits, flux, jobs, runners, scenes
+from .director import run_director
+from .jobs import current, lock, queue, save_state, update
+
+RUNNERS = {
+    "image": runners.run_image,
+    "video": runners.run_video,
+    "plan": runners.run_plan,
+    "director": partial(run_director, render_image=runners.run_image, render_video=runners.run_video),
+    "enhance": runners.run_enhance,
+    "extend": partial(scenes.run_extend, extend_video=runners.run_extend),
+    "assemble": runners.run_assemble,
+}
+
+
+def after_done(job, result):
+    """A finished Scene Shot or Scene Extend takes its place in its Scene; a finished Edit becomes a version of its image."""
+    if job["type"] == "director" and job["params"].get("scene"):
+        scenes.link_shot(job)
+    if job["type"] == "extend" and job["params"].get("scene_extend"):
+        scenes.link_extend(job)
+    edits.add_version(job, result)
+
+
+def start_worker():
+    threading.Thread(target=jobs.worker, args=(RUNNERS, after_done), daemon=True).start()
+
+
+def cancel(job):
+    """Cancel a queued Job, or stop the running one (ComfyUI for an image, else its subprocess)."""
+    job["cancel"] = True
+    if job["status"] == "queued":
+        with lock:
+            if job["id"] in queue:
+                queue.remove(job["id"])
+        update(job["id"], status="cancelled", stage="Cancelled")
+    elif job["status"] == "running" and current["id"] == job["id"]:
+        if job["type"] == "image":
+            flux.interrupt()
+        elif current["proc"]:
+            os.killpg(current["proc"].pid, signal.SIGTERM)
+
+
+def shutdown():
+    """Cancel queued and running work, stop Backlot's ComfyUI if Backlot started it, exit. Comfy Desktop is never touched.
+    A test server never reaches the real ComfyUI: its ComfyUI is disabled and refuses every call."""
+    with lock:
+        for j in jobs.jobs.values():
+            if j["status"] in ("queued", "running"):
+                j["cancel"] = True
+        queue.clear()
+    if current["proc"]:
+        try:
+            os.killpg(current["proc"].pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+    flux.interrupt()
+    flux.comfy_free()
+    flux.COMFYUI.stop()  # only if this Backlot started it; Comfy Desktop is never touched
+    time.sleep(1)
+    with lock:
+        for j in jobs.jobs.values():
+            if j["status"] in ("queued", "running"):
+                j["status"], j["stage"] = "cancelled", "Cancelled (studio quit)"
+    save_state()
+    os._exit(0)

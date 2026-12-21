@@ -1,0 +1,58 @@
+"""The assembly runner: a Scene's Shot videos joined into one video with ffmpeg."""
+import subprocess
+from pathlib import Path
+
+from . import media
+from .jobs import communicate, update
+from .presets import video_dims, video_fps
+from .settings import VIDEO_DIR
+
+
+def check_files(files):
+    for f in files:
+        if not Path(f).is_file():
+            raise RuntimeError(f"A Shot's video is missing: {f}")
+
+
+def run_assemble(job, x264_preset="medium"):
+    """Concatenate the Scene's Shot videos in order with their sound, re-encoded to the Scene's size and frame rate.
+
+    Plain ffmpeg in real and test mode alike. Each Shot is letterboxed to the common size, and its sound is padded or trimmed
+    to its picture (silence for a Shot without sound), so the result lasts exactly the sum of the Shots."""
+    p = job["params"]
+    W, H = video_dims(p)
+    fps = video_fps(p)
+    files = p["files"]
+    check_files(files)
+    update(job["id"], stage="Joining the Shots", progress=0.1)
+    inputs, chains, pads, total, n = [], [], [], 0.0, 0  # n = ffmpeg input index
+    for i, f in enumerate(files):
+        dur, has_audio = media.media_info(f)
+        total += dur
+        vi = ai = n
+        inputs += ["-i", f]
+        n += 1
+        if not has_audio:  # silence as long as the picture, so the concat stays in step
+            ai = n
+            inputs += ["-f", "lavfi", "-t", f"{dur:.6f}", "-i", "anullsrc=r=48000:cl=stereo"]
+            n += 1
+        chains.append(f"[{vi}:v:0]trim=duration={dur:.6f},setpts=PTS-STARTPTS,scale={W}:{H}:force_original_aspect_ratio=decrease,"
+                      f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},format=yuv420p[v{i}]")
+        chains.append(f"[{ai}:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,"
+                      f"atrim=duration={dur:.6f},asetpts=PTS-STARTPTS[a{i}]")
+        pads.append(f"[v{i}][a{i}]")
+    graph = ";".join(chains) + ";" + "".join(pads) + f"concat=n={len(files)}:v=1:a=1[v][a]"
+    name = media.stamped("scene", job, "mp4")
+    out = VIDEO_DIR / name
+    cmd = ["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", graph, "-map", "[v]", "-map", "[a]",
+           "-c:v", "libx264", "-preset", x264_preset, "-crf", "18", "-r", str(fps),
+           "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out)]
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, start_new_session=True)
+    _, err = communicate(proc)
+    if job.get("cancel"):
+        out.unlink(missing_ok=True)
+        raise RuntimeError("Cancelled")
+    if proc.returncode != 0 or not out.exists():
+        raise RuntimeError(f"Assembling the Scene failed (exit {proc.returncode}).\n{err[-800:]}")
+    update(job["id"], progress=1.0, stage="Assembled")
+    return dict(media.video_result(name), scene=p["scene_id"], seconds=round(total, 3))
