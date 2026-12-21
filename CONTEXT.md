@@ -1,0 +1,73 @@
+# Local Studio
+
+A personal image and video studio that runs entirely on one person's Mac. It exists so a solo creator can make images, edits and short films with open models, with no account, no credits and nothing leaving the machine.
+
+## Language
+
+### People and scope
+
+**Creator**:
+The one person using the studio on their own machine. There is no other kind of user.
+_Avoid_: User account, member, team, customer
+
+**Local**:
+Everything happens on the Creator's machine after the models are downloaded: generation, storage, planning. Nothing is uploaded and no service is called.
+_Avoid_: Offline mode (it is not a mode; it is the only way the studio works)
+
+### Making things
+
+**Generation**:
+One image or video the studio made, with the settings and seed that produced it.
+_Avoid_: Asset, output, render (as a noun), media
+
+**Job**:
+A request waiting for or running on the machine. Jobs run one at a time, in order, because they share the GPU.
+_Avoid_: Task, run
+
+**Shot**:
+One continuous take with one camera move, the unit Director plans and renders.
+_Avoid_: Clip (for a planned shot), scene
+
+**Director**:
+The flagship way to make a Shot: the Creator says who, where and what happens; the studio proposes a Plan; the Creator approves it; the studio renders a start frame, a final frame and the video between them.
+_Avoid_: Anime Studio, story mode, auto mode
+
+**Plan**:
+Director's editable proposal for one Shot: camera move, start frame, final frame, motion and the reason the ending works. Nothing is rendered until the Creator approves it.
+_Avoid_: Script, storyboard, shot list
+
+**Edit**:
+A change to an existing image that keeps everything else, saved as a new version of the same Generation with undo and redo.
+_Avoid_: Variation (that is a new Generation with a new seed)
+
+**Variation**:
+A new Generation from the same request with a different seed or size.
+_Avoid_: Edit, retry
+
+### Reusable building blocks
+
+**Element**:
+A saved character, location or prop with a reference image, used by name with @ in any prompt to keep it consistent.
+_Avoid_: Asset, Soul, cast member, reference (on its own)
+
+**Template**:
+A ready-made starting prompt and aspect ratio for a common kind of image, optionally using the Creator's photo.
+_Avoid_: Preset (presets are the style, genre, color and tempo pickers), effect
+
+**Preset**:
+A named choice of style, genre, color, tempo, frame rate or spoken language that is added to a prompt.
+_Avoid_: Template, filter
+
+**Recipe**:
+The prompt, settings and seed of a Generation as plain text the Creator can copy, keep or paste anywhere. The only form of sharing the studio has.
+_Avoid_: Share link, community prompt, published prompt
+
+### Organizing
+
+**Library**:
+Everything the Creator has: Uploads, Elements, Generations and Liked.
+_Avoid_: Gallery, workspace, project
+
+**Collection**:
+A named folder the Creator puts Generations into. A Generation can be in several.
+_Avoid_: Folder, album, project, board
