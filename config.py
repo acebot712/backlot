@@ -20,6 +20,7 @@ locations written in, so nothing moves; a new install gets the defaults under Ba
 a key existed gets that key written in the same way (today's location for an existing install, else the default).
 """
 import json
+import os
 from pathlib import Path
 
 DEFAULTS = {
@@ -49,6 +50,15 @@ LEGACY = {
 }
 NUMBERS = ("comfyui_port",)  # keys that are not locations
 LIBRARY_MARKERS = ("jobs.json", "elements.json", "uploads")
+
+
+def test_mode_and_port(env=None):
+    """(test_mode, port) from the environment; reads only. STUDIO_TEST=1 is test mode, on STUDIO_TEST_PORT (default
+    8766); otherwise the real server, on BACKLOT_PORT (default 8765)."""
+    env = os.environ if env is None else env
+    if env.get("STUDIO_TEST") == "1":
+        return True, int(env.get("STUDIO_TEST_PORT") or 8766)
+    return False, int(env.get("BACKLOT_PORT") or 8765)
 
 
 def is_existing_install(folder):

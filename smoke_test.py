@@ -113,6 +113,10 @@ def config_checks():
         results.append(check("model storage can move", c["ltx_model"] == ext.resolve() / "ltx-2.5-mlx-q8"
                              and c["planner_model"] == ext.resolve() / "qwen3.5-9b-mlx-8bit" and json.loads((new / "config.json").read_text()) == cfg,
                              str(c)))
+    results.append(check("port and test mode come from the environment", config.test_mode_and_port({}) == (False, 8765)
+                         and config.test_mode_and_port({"BACKLOT_PORT": "9001"}) == (False, 9001)
+                         and config.test_mode_and_port({"STUDIO_TEST": "1", "BACKLOT_PORT": "9001"}) == (True, 8766)
+                         and config.test_mode_and_port({"STUDIO_TEST": "1", "STUDIO_TEST_PORT": "8822"}) == (True, 8822)))
     return results
 
 
