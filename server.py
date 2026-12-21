@@ -30,7 +30,7 @@ HOME = Path.home()
 APP_DIR = Path(__file__).resolve().parent  # this repo; runtime data lives here too
 COMFY = "http://127.0.0.1:8188"
 COMFY_WS = "ws://127.0.0.1:8188/ws"
-# STUDIO_TEST=1: a separate test server (port 8766, state in .test/) where FLUX and LTX are replaced by
+# STUDIO_TEST=1: a separate test server (port 8766 or STUDIO_TEST_PORT, state in .test/) where FLUX and LTX are replaced by
 # instant ffmpeg stand-ins, for checking code paths without loading the real models.
 TEST_MODE = os.environ.get("STUDIO_TEST") == "1"
 TEST_DIR = APP_DIR / ".test"
@@ -1191,4 +1191,5 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 if __name__ == "__main__":
     load_state()
     threading.Thread(target=worker, daemon=True).start()
-    uvicorn.run(app, host="127.0.0.1", port=8766 if TEST_MODE else 8765, log_level="warning")
+    uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("STUDIO_TEST_PORT", "8766")) if TEST_MODE else 8765,
+                log_level="warning")

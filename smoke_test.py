@@ -14,7 +14,8 @@ import urllib.request
 from pathlib import Path
 
 APP = Path(__file__).resolve().parent
-BASE = "http://127.0.0.1:8766"
+PORT = os.environ.get("STUDIO_TEST_PORT", "8766")  # set a different port to run several test servers at once
+BASE = f"http://127.0.0.1:{PORT}"
 
 
 def call(path, body=None):
