@@ -439,7 +439,6 @@ def video_dims(p):
 
 def run_video(job, p=None, run=None, label="", span=(0.0, 1.0)):
     p = p or job["params"]
-    lo, hi = span
     if TEST_MODE:
         run = run or job.get("run") or {"prompt": p["prompt"], "guides": [p["look_image"]] if p.get("look_image") else []}
         return fake_video(job, p, run, label, span)
@@ -448,11 +447,10 @@ def run_video(job, p=None, run=None, label="", span=(0.0, 1.0)):
     fps = int(p.get("fps") or 24)
     run = run or job.get("run") or {"prompt": p["prompt"], "guides": [p["look_image"]] if p.get("look_image") else []}
     name = f"studio_{time.strftime('%Y%m%d_%H%M%S')}_{job['id'][:6]}.mp4"
-    out = VIDEO_DIR / name
     cmd = ["uv", "run", "ltx-2-mlx", "generate", "--model", str(LTX_MODEL),
            "--two-stage" if p["quality"] == "final" else "--distilled",
            "-p", run["prompt"], "-H", str(H), "-W", str(W), "--frame-rate", str(fps),
-           "--seed", str(job["seed"]), "-o", str(out)]
+           "--seed", str(job["seed"]), "-o", str(VIDEO_DIR / name)]
     frames = video_frames(p["seconds"], fps)
     if frames:
         cmd += ["-f", str(frames)]
@@ -464,6 +462,13 @@ def run_video(job, p=None, run=None, label="", span=(0.0, 1.0)):
         cmd += ["--image", p["end_image"], "last", "1.0", "guide"]
     for i, g in enumerate(run["guides"]):  # look reference and @elements: stills just before the shot
         cmd += ["--image", g, str(-1 - i), "1.0", "guide"]
+    return run_ltx(job, cmd, name, label, span)
+
+
+def run_ltx(job, cmd, name, label, span):
+    """Run one ltx-2-mlx command in LTX_DIR, turning its log into stage and progress updates; returns the video result."""
+    lo, hi = span
+    out = VIDEO_DIR / name
     log_path = VIDEO_DIR / (name + ".log")
     proc = subprocess.Popen(cmd, cwd=LTX_DIR, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             start_new_session=True)
@@ -505,6 +510,79 @@ def run_video(job, p=None, run=None, label="", span=(0.0, 1.0)):
         tail = log_path.read_text(errors="replace")[-600:]
         raise RuntimeError(f"Video generation failed (exit {code}). Log: {log_path}\n{tail}")
     return {"kind": "video", "file": name, "url": f"/files/videos/{name}"}
+
+
+# ---------------------------------------------------------------- Extend (a finished video, longer from its last moment)
+
+EXTEND_FROM = ("video", "director", "extend")  # job types whose result is one video file
+EXTEND_CARRY = 25  # pixel frames of the source that LTX pins at the start of the new window
+
+
+def extend_frames(seconds, fps):
+    """Latent frames to add for a length in seconds: LTX appends 8 pixel frames per latent frame."""
+    return max(1, round(float(seconds) * fps / 8))
+
+
+def extend_estimate(p):
+    """Distilled extend denoises only the new window (the source's last 25 frames plus the added ones), so it costs
+    about what a draft clip of that window costs, with the same measured numbers as estimate()."""
+    W, H = video_dims(p)
+    fps = int(p.get("fps") or 24)
+    window = EXTEND_CARRY + 8 * extend_frames(p["extend_seconds"], fps)
+    video = 30 + 192 * (W * H * window) / (1280 * 704 * 97)
+    if p.get("res") == "1080p":
+        video *= 1.15
+    return {"frames": 0, "video": round(video), "total": round(video)}
+
+
+def extend_inputs(job, p):
+    """What the extend runner receives, recorded in test mode in the video record shape plus the extend fields."""
+    W, H = video_dims(p)
+    fps = int(p.get("fps") or 24)
+    k = extend_frames(p["extend_seconds"], fps)
+    return {"prompt": p["prompt"], "start_image": None, "end_image": None, "refs": [], "seconds": str(p["extend_seconds"]),
+            "frames": 8 * k, "fps": fps, "width": W, "height": H,
+            "extend_source": p["extend_source"], "extend_seconds": p["extend_seconds"]}
+
+
+def fake_extend(job, p):
+    """Test mode: the source clip unchanged, then the added seconds of test pattern and tone, joined with ffmpeg."""
+    record_inputs(job, "", extend_inputs(job, p))
+    src = p["extend_source"]
+    probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height,r_frame_rate:format=duration",
+                            "-of", "json", src], capture_output=True, text=True, check=True).stdout
+    info = json.loads(probe)
+    v = next(s for s in info["streams"] if s["codec_type"] == "video")
+    secs = str(p["extend_seconds"])
+    name = f"test_{job['id'][:6]}_ext.mp4"
+    inputs = ["-i", src, "-f", "lavfi", "-i", f"testsrc=s={v['width']}x{v['height']}:r={v['r_frame_rate']}:d={secs}",
+              "-f", "lavfi", "-i", f"sine=f=660:d={secs}"]
+    if any(s["codec_type"] == "audio" for s in info["streams"]):
+        a0 = "[0:a]"
+    else:  # a silent source gets silence of its own length, so the tone still starts where the new seconds do
+        inputs += ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono"]
+        a0 = f"[3:a]atrim=0:{info['format']['duration']},"
+    graph = (f"[0:v]format=yuv420p[v0];{a0}aresample=44100,aformat=channel_layouts=mono[a0];"
+             f"[1:v]format=yuv420p[nv];[2:a]aresample=44100,aformat=channel_layouts=mono[na];"
+             f"[v0][a0][nv][na]concat=n=2:v=1:a=1[v][a]")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", graph, "-map", "[v]", "-map", "[a]",
+                    "-pix_fmt", "yuv420p", str(VIDEO_DIR / name)], check=True)
+    update(job["id"], progress=1.0, stage="Test extend")
+    return {"kind": "video", "file": name, "url": f"/files/videos/{name}"}
+
+
+def run_extend(job):
+    """LTX extend in distilled mode: the source is kept as it is and only the new window is generated."""
+    p = job["params"]
+    if TEST_MODE:
+        return fake_extend(job, p)
+    comfy_free()  # give LTX the memory ComfyUI was holding
+    fps = int(p.get("fps") or 24)
+    name = f"studio_{time.strftime('%Y%m%d_%H%M%S')}_{job['id'][:6]}.mp4"
+    cmd = ["uv", "run", "ltx-2-mlx", "extend", "--model", str(LTX_MODEL), "--distilled",
+           "-p", p["prompt"], "--video", p["extend_source"], "--extend-frames", str(extend_frames(p["extend_seconds"], fps)),
+           "--seed", str(job["seed"]), "-o", str(VIDEO_DIR / name)]
+    return run_ltx(job, cmd, name, "", (0.0, 1.0))
 
 
 # ---------------------------------------------------------------- Director (plan a shot, then frames + video)
@@ -699,7 +777,7 @@ def worker():
         update(job_id, status="running", started=time.time(), stage="Starting", progress=0.0)
         try:
             runner = {"image": run_image, "video": run_video, "plan": run_plan, "director": run_director,
-                      "enhance": run_enhance}[job["type"]]
+                      "enhance": run_enhance, "extend": run_extend}[job["type"]]
             result = runner(job)
             update(job_id, status="done", finished=time.time(), result=result, progress=1.0, stage="Done")
             root_id = job["params"].get("edit_of")
@@ -948,6 +1026,49 @@ def edit(job_id: str, r: EditReq):
     if r.mask:
         params["mask"] = save_mask(r.mask)
     return enqueue("image", params, -1, resolve("image", params))
+
+
+class ExtendReq(BaseModel):
+    seconds: float = 4  # seconds to add, 1 to 20
+    prompt: str = ""  # what happens in the added seconds; empty keeps the source's own prompt
+    seed: int = -1
+
+
+def extend_params(job_id, r):
+    """Check an Extend request against its source and build the new job's params."""
+    src = jobs.get(job_id)
+    if not src or src["type"] not in EXTEND_FROM or src["status"] != "done" or not src.get("result"):
+        raise HTTPException(400, "Only finished videos can be extended.")
+    path = VIDEO_DIR / src["result"]["file"]
+    if not path.is_file():
+        raise HTTPException(400, "The video file for this Generation is missing.")
+    if not 1 <= r.seconds <= 20:
+        raise HTTPException(400, "Add 1 to 20 seconds.")
+    sp = src["params"]
+    W, H = video_dims({"size": sp.get("size", "16:9"), "res": sp.get("res") or "720p"})
+    if W % 64 or H % 64:  # LTX's distilled extend renders at the source size on its two-stage grid
+        raise HTTPException(400, f"This video is {W}x{H}; Extend needs a size that is a multiple of 64 on both sides, "
+                                 "such as 720p 16:9, 9:16 or 1:1, or 1080p 16:9.")
+    desc = r.prompt.strip()
+    if len(desc) > 4000:
+        raise HTTPException(400, "That description is too long.")
+    base = (src.get("run") or {}).get("prompt") or sp.get("prompt", "")
+    seconds = int(r.seconds) if float(r.seconds).is_integer() else r.seconds
+    return {"prompt": plain_names(desc) if desc else base, "description": desc, "extend_of": job_id,
+            "extend_source": str(path), "extend_seconds": seconds,
+            "size": sp.get("size", "16:9"), "res": sp.get("res") or "720p", "fps": int(sp.get("fps") or 24), "quality": "draft"}
+
+
+@app.post("/api/jobs/{job_id}/extend/estimate")
+def extend_estimate_api(job_id: str, r: ExtendReq):
+    """Rough time for an Extend, shown before it runs. Same shape as /api/director/estimate."""
+    return extend_estimate(extend_params(job_id, r))
+
+
+@app.post("/api/jobs/{job_id}/extend")
+def extend(job_id: str, r: ExtendReq):
+    """Queue an Extend of a finished video. The result is a new Generation; the source is not changed."""
+    return enqueue("extend", extend_params(job_id, r), r.seed)
 
 
 def set_version(root, idx):
