@@ -75,6 +75,39 @@ def main():
         results.append(check("collections dedupe", c["collections"] == ["Tests", "Picks"], str(c)))
         e = call("/api/director/estimate", brief)
         results.append(check("estimate", e["total"] > 0, str(e)))
+
+        # UI overhaul features: camera presets, enhance prompt, area (mask) edit
+        opts = call("/api/options")
+        results.append(check("options list cameras and speed effects", "orbit" in opts.get("cameras", []) and "slowmo" in opts["tempos"], str(opts.get("cameras"))))
+        cam = wait(call("/api/video", {"prompt": "a test clip", "seconds": "2", "camera": "orbit", "tempo": "slowmo"})[0]["id"])
+        run_prompt = (cam.get("run") or {}).get("prompt", "")
+        results.append(check("camera and speed reach the video prompt", cam["status"] == "done" and "orbits around" in run_prompt
+                             and "slow motion" in run_prompt, run_prompt))
+        en = wait(call("/api/enhance", {"prompt": "a fox in snow", "kind": "image"})["id"])
+        results.append(check("enhance job", en["status"] == "done" and "a fox in snow" in en["result"]["text"], en.get("error", "")))
+        import base64
+        png = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=white:s=336x192", "-frames:v", "1", "-f", "image2pipe",
+                              "-vcodec", "png", "-"], capture_output=True, check=True).stdout
+        ed = call(f"/api/jobs/{img['id']}/edit", {"instruction": "make it red", "mask": "data:image/png;base64," + base64.b64encode(png).decode()})
+        mask = ed["params"].get("mask", "")
+        end, root, edit_job = time.time() + 60, {}, None
+        while time.time() < end:  # a finished edit leaves the list and becomes a version of its image
+            js = call("/api/jobs")["jobs"]
+            root = next(x for x in js if x["id"] == img["id"])
+            edit_job = next((x for x in js if x["id"] == ed["id"]), None)
+            if len(root.get("versions", [])) == 2 or (edit_job and edit_job["status"] in ("failed", "cancelled")):
+                break
+            time.sleep(0.3)
+        results.append(check("area edit becomes a version", Path(mask).is_file() and len(root.get("versions", [])) == 2,
+                             f"mask={mask} versions={len(root.get('versions', []))} edit={edit_job and edit_job.get('error')}"))
+        ups = call("/api/uploads")
+        results.append(check("masks hidden from uploads", not any("/mask_" in u["path"] for u in ups), str(ups)[:200]))
+        Path(mask).unlink(missing_ok=True)  # uploads/ is shared with the real studio
+        try:
+            call(f"/api/jobs/{img['id']}/edit", {"instruction": "x", "mask": "data:image/jpeg;base64,AAAA"})
+            results.append(check("bad mask rejected", False, "accepted a JPEG mask"))
+        except urllib.error.HTTPError as err:
+            results.append(check("bad mask rejected", err.code == 400, str(err.code)))
     finally:
         srv.terminate()
         srv.wait(timeout=10)
