@@ -16,12 +16,18 @@ APP = Path(__file__).resolve().parent
 sys.path.insert(0, str(APP))
 
 from setup import manifest  # noqa: E402
-from setup.__main__ import main  # noqa: E402
+from setup.__main__ import main as setup_main  # noqa: E402
 from setup.machine import MachineFacts  # noqa: E402
 from setup import models, tools  # noqa: E402
 from setup.plan import build_plan, render  # noqa: E402
 
 GIB = 1024 ** 3
+
+
+def main(argv, **kw):
+    """setup's command line, with the finish (smoke test, start, one image, PATH) left out unless a test passes one."""
+    kw.setdefault("finish", lambda *a: None)
+    return setup_main(argv, **kw)
 FLUX_REPO = "black-forest-labs/flux-3-image-klein-comfy"
 
 
@@ -185,6 +191,8 @@ def run(report):
     with no_real_hub():
         results += tool_checks(check)
         results += model_checks(check)
+        results += profile_checks(check)
+    results += finish_checks(check)
     return results
 
 
@@ -731,6 +739,199 @@ def model_checks(check):
             bar.update(35)
         results.append(check("setup models: the progress bridge reads huggingface_hub's progress bar, resumed bytes included",
                              seen == [40, 65, 100], str(seen)))
+    return results
+
+
+# ---- the profile: remembered, so a rerun keeps it, and --profile full adds video later --------------------------
+
+def profile_checks(check):
+    results = []
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp).resolve()
+        app, cache, home = tmp / "app", tmp / "hf-cache", tmp / "home"
+        for d in (app, cache, home):
+            d.mkdir()
+        base_env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
+        with fake_artifacts(tmp / "served") as served:
+            def setup(*argv):
+                hub = FakeHub()
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                    code = main(list(argv), facts=mac(48), check_access=FakeChecker(), hf_cache=cache, app_dir=app,
+                                fetch=FakeNet(served), run=FakeUv(), base_env=base_env, download=hub)
+                return code, {c[0] for c in hub.calls}, json.loads((app / "config.json").read_text()).get("profile")
+
+            flux = {manifest.MODELS[i].repo for i in manifest.PROFILES["images"]}
+            video = {manifest.MODELS[i].repo for i in manifest.PROFILES["full"]} - flux
+            first = setup("--profile", "images")
+            again = setup()
+            full = setup("--profile", "full")
+            after = setup()
+        results.append(check("setup profile: an images install on a 48 GB Mac fetches only the images models and remembers it",
+                             first == (0, flux, "images"), str(first)))
+        results.append(check("setup profile: rerunning setup without --profile keeps images (no video download)",
+                             again == (0, set(), "images"), str(again)))
+        results.append(check("setup profile: --profile full switches an images install to full, fetching only the video models",
+                             full == (0, video, "full"), str(full)))
+        results.append(check("setup profile: after the switch, a rerun stays full and fetches nothing", after == (0, set(), "full"),
+                             str(after)))
+    return results
+
+
+# ---- the finish: self-check, start, one real image, open, PATH ---------------------------------------------------
+
+class FakeLauncher:
+    """Stands in for the backlot module: records start and open instead of running a server or a browser."""
+    def __init__(self, events, start_code=0):
+        self.events, self.start_code = events, start_code
+
+    def default_port(self):
+        return 9999
+
+    def start(self, port, no_open):
+        self.events.append(("start", port, no_open))
+        return self.start_code
+
+    def open_page(self, port, no_open):
+        self.events.append(("open", port, no_open))
+
+
+class FakeApi:
+    """Backlot's API for the one-image check: the job is queued once, then ends as given (writing its image when done)."""
+    def __init__(self, events, images, status="done", error=None):
+        self.events, self.images, self.status, self.error, self.polls = events, Path(images), status, error, 0
+
+    def __call__(self, port, path, body=None, method=None):
+        self.events.append(("api", method or ("POST" if body is not None else "GET"), path))
+        if path == "/api/image":
+            return [{"id": "j1"}]
+        if path == "/api/jobs":
+            self.polls += 1
+            if self.polls == 1:
+                return {"jobs": [{"id": "j1", "status": "running"}]}
+            job = {"id": "j1", "status": self.status, "error": self.error}
+            if self.status == "done":
+                (self.images / "check.png").write_bytes(b"png")
+                job["result"] = {"file": "check.png"}
+            return {"jobs": [job]}
+        return {"ok": True}
+
+
+def finish_checks(check):
+    from setup import finish as fin
+    from setup import __main__ as setup_cli
+    results = []
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp).resolve()
+        app, home, images, models_dir = tmp / "app", tmp / "home", tmp / "images", tmp / "models"
+        for d in (app / "bin", home, images, models_dir):
+            d.mkdir(parents=True)
+        (app / "bin" / "backlot").write_text("#!/bin/bash\n")
+        plan = build_plan(mac(16), models_dir, check_access=FakeChecker(), hf_cache=tmp / "no-cache")
+        local_bin = home / ".local" / "bin"
+        env = {"HOME": str(home), "PATH": f"{local_bin}:/usr/bin:/bin", "SHELL": "/bin/zsh"}
+
+        def smoke_ok(cmd, cwd, e):
+            events.append(("smoke", Path(cmd[-1]).name, e.get("STUDIO_TEST_PORT"), e["PATH"].split(":")[0], "STUDIO_TEST" in e))
+            return 0, "PASS one\nPASS two\n2/2 passed\n"
+
+        def finish(run=smoke_ok, api=None, skip=False, ask=None, environ=None, start_code=0):
+            said = []
+            try:
+                fin.finish(app, plan, {"images": images}, skip_image_check=skip, run=run, launcher=FakeLauncher(events, start_code),
+                           call=api or FakeApi(events, images), ask=ask or (lambda q: 1 / 0), env=environ or env,
+                           sleep=lambda s: None, say=lambda *a: said.append(" ".join(str(x) for x in a)))
+                return None, "\n".join(said)
+            except models.Stop as e:
+                return e, "\n".join(said)
+
+        events = []
+        stop, said = finish()
+        kinds = [e[0] if e[0] != "api" else e[1] + " " + e[2] for e in events]
+        smoke = events[0]
+        results.append(check("setup finish: smoke test, then start, then one image, then open the page, in that order",
+                             stop is None and kinds == ["smoke", "start", "POST /api/image", "GET /api/jobs", "GET /api/jobs",
+                                                        "DELETE /api/jobs/j1", "open"], str(kinds)))
+        results.append(check("setup finish: the smoke test runs in test mode on a spare port with Backlot's own tools first",
+                             smoke[1] == "smoke_test.py" and smoke[2] not in (None, "8765", "8766")
+                             and smoke[3] == str(app / "tools" / "bin") and not smoke[4] and "2/2 passed" in said
+                             and (app / "tools" / "logs" / "self-check.log").read_text().endswith("2/2 passed\n"), str(smoke)))
+        results.append(check("setup finish: Backlot starts without opening the browser until the checks pass",
+                             ("start", 9999, True) in events and events[-1] == ("open", 9999, False), str(events)))
+        results.append(check("setup finish: the check image and its job are removed again", not (images / "check.png").exists()
+                             and "removed" in said, said))
+        link = local_bin / "backlot"
+        results.append(check("setup finish: with ~/.local/bin on PATH the backlot command is linked there, no profile touched",
+                             link.is_symlink() and link.resolve() == (app / "bin" / "backlot").resolve()
+                             and not (home / ".zshrc").exists(), said))
+        results.append(check("setup finish: an images install says how to add video later", "backlot setup --profile full" in said, said))
+
+        events = []
+        stop, said = finish(skip=True)
+        results.append(check("setup finish: --skip-image-check makes no image", stop is None and not any(e[0] == "api" for e in events)
+                             and "skipped" in said, str(events)))
+
+        events = []
+        stop, said = finish(run=lambda c, w, e: (1, "PASS a\nFAIL image job: boom\n1/2 passed\n"))
+        results.append(check("setup finish: a failing smoke test stops setup with the failure and a fix, before starting",
+                             stop is not None and "FAIL image job: boom" in stop.message and "self-check.log" in stop.fix
+                             and not any(e[0] == "start" for e in events), str(stop and stop.message)))
+
+        events = []
+        stop, said = finish(api=FakeApi(events, images, status="failed", error="ComfyUI ran out of memory"))
+        results.append(check("setup finish: a failing check image stops with the reason and how to skip it",
+                             stop is not None and "ran out of memory" in stop.message and "--skip-image-check" in stop.fix
+                             and not any(e[0] == "open" for e in events), str(stop and stop.message)))
+
+        events = []
+        stop, _ = finish(start_code=1)
+        results.append(check("setup finish: Backlot not starting stops setup", stop is not None and stop.what == "Starting Backlot"))
+
+        # ~/.local/bin not on PATH: print the exact line; change the profile only on yes
+        link.unlink()
+        other = dict(env, PATH="/usr/bin:/bin")
+        events = []
+        stop, said = finish(skip=True, ask=lambda q: False, environ=other)
+        line = f'export PATH="{app / "bin"}:$PATH"'
+        results.append(check("setup finish: without ~/.local/bin on PATH it prints the line and edits nothing on No",
+                             line in said and not (home / ".zshrc").exists() and not link.exists(), said))
+        (home / ".zshrc").write_text("alias ll='ls -l'")
+        finish(skip=True, ask=lambda q: True, environ=other)
+        finish(skip=True, ask=lambda q: True, environ=other)
+        zshrc = (home / ".zshrc").read_text()
+        results.append(check("setup finish: on Yes it adds the line to the profile once, keeping what was there",
+                             zshrc.startswith("alias ll='ls -l'\n") and zshrc.count(line) == 1, zshrc))
+        local_bin.mkdir(parents=True, exist_ok=True)
+        link.write_text("someone else's backlot")
+        stop, said = finish(skip=True, environ=dict(env, SHELL="/bin/fish"))
+        results.append(check("setup finish: a backlot file of someone else's in ~/.local/bin is left alone",
+                             link.read_text() == "someone else's backlot" and line in said, said))
+
+        # through setup's command line: --skip-image-check reaches the finish, and a failed finish exits 1 with a fix
+        seen = []
+
+        def fake_finish(app_dir, done_plan, locs, skip_image_check=False, say=print):
+            seen.append(skip_image_check)
+            raise models.Stop("Self-check", "The smoke test failed: x", "Run setup again.")
+        saved = setup_cli.finishing.finish
+        setup_cli.finishing.finish = fake_finish
+        try:
+            app2 = tmp / "app2"
+            app2.mkdir()
+            sparse_models = app2 / "models"
+            for i in manifest.PROFILES["images"]:
+                for f in manifest.MODELS[i].files:
+                    sparse(sparse_models / f.path, f.size)
+            err = io.StringIO()
+            with fake_artifacts(tmp / "served") as served, contextlib.redirect_stdout(io.StringIO()), \
+                    contextlib.redirect_stderr(err), no_real_hub():
+                code = setup_main(["--profile", "images", "--skip-image-check"], facts=mac(16), check_access=FakeChecker(),
+                                  hf_cache=tmp / "no-cache", app_dir=app2, fetch=FakeNet(served), run=FakeUv(),
+                                  base_env={"HOME": str(home), "PATH": "/usr/bin:/bin"})
+        finally:
+            setup_cli.finishing.finish = saved
+        results.append(check("setup finish: setup passes --skip-image-check on, and a failed self-check exits 1 with a fix",
+                             code == 1 and seen == [True] and "Setup stopped at: Self-check" in err.getvalue()
+                             and "What to try: Run setup again." in err.getvalue(), err.getvalue()[-400:]))
     return results
 
 

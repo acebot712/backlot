@@ -12,6 +12,7 @@
 # Local settings and runtime files
 /config.json
 /config.json.tmp
+/.backlot-files
 /backlot.log
 /backlot-*.pid
 .venv/

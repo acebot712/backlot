@@ -38,12 +38,20 @@ class Artifact:
     source: str    # where the checksum comes from
 
 
-# uv: Astral's release tarball (not the install script, which edits shell profiles and writes to ~/.local/bin).
-# Checksum: the release's own uv-aarch64-apple-darwin.tar.gz.sha256.
-UV = Artifact("uv", "0.14.0",
-              "https://github.com/astral-sh/uv/releases/download/0.14.0/uv-aarch64-apple-darwin.tar.gz",
-              "9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1", 14761448,
-              "published with the GitHub release")
+UV_PIN = HERE / "uv.pin"
+
+
+def read_pin(path):
+    """The key=value lines of a pin file (install.sh reads the same file before any Python exists)."""
+    lines = (line.strip() for line in Path(path).read_text().splitlines())
+    return dict(line.split("=", 1) for line in lines if line and not line.startswith("#"))
+
+
+# uv and the Python of Backlot's own environment: named in setup/uv.pin, shared with install.sh and bin/backlot so the
+# pin lives in one place.
+_uv = read_pin(UV_PIN)
+UV = Artifact("uv", _uv["version"], _uv["url"], _uv["sha256"], int(_uv["size"]), "published with the GitHub release")
+BACKLOT_PYTHON = _uv["python"]
 # ffmpeg and ffprobe: static macOS arm64 builds from Martin Riedl's FFmpeg build server (ffmpeg.martin-riedl.de).
 # ffmpeg.org's macOS link (evermeet.cx) is Intel only. Checksums: the build server's .sha256 files.
 _FF = "https://ffmpeg.martin-riedl.de/download/macos/arm64/1795207104_9.1"
@@ -63,7 +71,6 @@ COMFYUI_CONSTRAINTS = HERE / "comfyui-constraints.txt"
 LTX_COMMIT = "fb838fbdde30b8f93b6bdf27099528946181c524"
 LTX = Artifact("ltx-2-mlx", "0.18.0", f"https://github.com/dgrauet/ltx-2-mlx/archive/{LTX_COMMIT}.tar.gz",
                "0dabc8dd1c78ec61aa61a424cab2fcb160f368cede523193b337c6aea8c188c5", 6320487, "recorded at pin time")
-BACKLOT_PYTHON = "3.13"
 LTX_PYTHON = "3.11"  # what the runner's .python-version asks for and the dev Mac renders with; passed explicitly because
                      # uv with UV_NO_CONFIG picked 3.13 in the real test run
 

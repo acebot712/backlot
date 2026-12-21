@@ -3,7 +3,8 @@ drives image, video and the Director flow through the API, and checks the output
 backlot command against another test-mode server on a spare port (start, start again, status, stop, stop again).
 Also drives a three-Shot Scene (a Cut, then a Continue) through the API, edits it (rename, replace, reorder, remove,
 Collections, search, Extend, delete with and without the Trash) and checks that Scenes persist across a restart.
-It also runs setup's dry-run checks (setup_test.py: fake machine facts, a fake model folder, no network).
+It also runs setup's checks (setup_test.py: fake machine facts, a fake model folder, no network) and the install script's
+(install_test.py: install.sh, update and uninstall against local file:// tarballs in a temporary HOME).
 
 Run: cd ~/Projects/backlot && uv run python smoke_test.py
 Add STUDIO_PLANNER_MODEL=/path/to/tiny-mlx-model to also check the planner's JSON with a tiny LLM.
@@ -523,8 +524,10 @@ def main():
     real_before = real_cfg.read_bytes() if real_cfg.exists() else None
     results = config_checks() + comfyui_checks()
     sys.path.insert(0, str(APP))
+    import install_test
     import setup_test
     results += setup_test.run(check)
+    results += install_test.run(check)
     srv = start_server()
     try:
         test_cfg = APP / ".test" / "config.json"
