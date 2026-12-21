@@ -11,7 +11,10 @@ import sys
 import time
 from pathlib import Path
 
-MODEL = Path.home() / "video-gen" / "models" / "qwen3.5-9b-mlx-8bit"
+import os
+
+# STUDIO_PLANNER_MODEL overrides the model, e.g. a tiny one for format tests.
+MODEL = Path(os.environ.get("STUDIO_PLANNER_MODEL") or Path.home() / "video-gen" / "models" / "qwen3.5-9b-mlx-8bit")
 KEYS = ["title", "camera_move", "start_frame", "final_frame", "motion", "why"]
 
 
@@ -48,7 +51,7 @@ def main():
     sampler = make_sampler(temp=0.7, top_p=0.9)
     plan, raw = None, ""
     for attempt in range(2):  # one retry if the reply is not valid JSON
-        raw = generate(model, tok, prompt=prompt, max_tokens=1400, sampler=sampler, verbose=False)
+        raw = generate(model, tok, prompt=prompt, max_tokens=2000, sampler=sampler, verbose=False)
         plan = parse(raw)
         if plan:
             break

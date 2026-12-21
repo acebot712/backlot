@@ -29,18 +29,26 @@ HOME = Path.home()
 APP_DIR = Path(__file__).resolve().parent  # this repo; runtime data lives here too
 COMFY = "http://127.0.0.1:8188"
 COMFY_WS = "ws://127.0.0.1:8188/ws"
-IMAGE_DIR = HOME / "ComfyUI-Shared" / "output"
-VIDEO_DIR = HOME / "video-gen" / "outputs"
+# STUDIO_TEST=1: a separate test server (port 8766, state in .test/) where FLUX and LTX are replaced by
+# instant ffmpeg stand-ins, for checking code paths without loading the real models.
+TEST_MODE = os.environ.get("STUDIO_TEST") == "1"
+TEST_DIR = APP_DIR / ".test"
+IMAGE_DIR = TEST_DIR / "images" if TEST_MODE else HOME / "ComfyUI-Shared" / "output"
+VIDEO_DIR = TEST_DIR / "videos" if TEST_MODE else HOME / "video-gen" / "outputs"
 UPLOAD_DIR = APP_DIR / "uploads"
 LTX_DIR = HOME / "video-gen" / "ltx-2-mlx"
 LTX_MODEL = HOME / "video-gen" / "models" / "ltx-2.5-mlx-q8"
-STATE_FILE = APP_DIR / "jobs.json"
+STATE_FILE = (TEST_DIR if TEST_MODE else APP_DIR) / "jobs.json"
 STATIC = Path(__file__).parent / "static"
 
-for d in (VIDEO_DIR, UPLOAD_DIR):
+for d in (VIDEO_DIR, UPLOAD_DIR, IMAGE_DIR):
     d.mkdir(parents=True, exist_ok=True)
 
 ELEMENTS_FILE = APP_DIR / "elements.json"
+if TEST_MODE:  # work on a copy so tests never change the real element library
+    if ELEMENTS_FILE.exists() and not (TEST_DIR / "elements.json").exists():
+        shutil.copy2(ELEMENTS_FILE, TEST_DIR / "elements.json")
+    ELEMENTS_FILE = TEST_DIR / "elements.json"
 
 # FLUX 3 Klein sizes, about 1 megapixel, multiples of 16. The old names stay for jobs saved before aspect ratios.
 IMAGE_SIZES = {
@@ -277,10 +285,33 @@ def ensure_comfy(job):
             raise RuntimeError("ComfyUI is not reachable on port 8188. Open Comfy Desktop and try again.")
 
 
+def fake_image(job, p, run, label, span):
+    """Test mode: a flat 256 px image at the requested aspect, made instantly with ffmpeg."""
+    W, H = IMAGE_SIZES.get(p["size"], IMAGE_SIZES["1:1"])
+    name = f"test_{job['id'][:6]}_{uuid.uuid4().hex[:4]}.png"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c=0x{job['seed'] % 0xFFFFFF:06x}:s={W // 4}x{H // 4}",
+                    "-frames:v", "1", str(IMAGE_DIR / name)], check=True)
+    update(job["id"], progress=span[1], stage=label + "Test image")
+    return {"kind": "image", "file": name, "url": f"/files/images/{name}"}
+
+
+def fake_video(job, p, run, label, span):
+    """Test mode: a tiny clip of the requested length (the start image if given, else a test pattern) with a tone."""
+    secs = 2 if p["seconds"] == "auto" else float(p["seconds"])
+    name = f"test_{job['id'][:6]}.mp4"
+    src = ["-loop", "1", "-i", p["image"]] if p.get("image") else ["-f", "lavfi", "-i", "testsrc=s=160x96"]
+    subprocess.run(["ffmpeg", "-v", "error", "-y", *src, "-f", "lavfi", "-i", "sine=f=440", "-t", str(secs),
+                    "-vf", "scale=160:-2", "-pix_fmt", "yuv420p", "-shortest", str(VIDEO_DIR / name)], check=True)
+    update(job["id"], progress=span[1], stage=label + "Test video")
+    return {"kind": "video", "file": name, "url": f"/files/videos/{name}"}
+
+
 def run_image(job, p=None, run=None, label="", span=(0.0, 1.0)):
     """Render one FLUX image. Director jobs pass their own params, prompt, stage label and progress span."""
-    ensure_comfy(job)
     p = p or job["params"]
+    if TEST_MODE:
+        return fake_image(job, p, run, label, span)
+    ensure_comfy(job)
     lo, hi = span
     client = uuid.uuid4().hex
     with ws_connect(f"{COMFY_WS}?clientId={client}", open_timeout=10) as ws:
@@ -343,6 +374,8 @@ def video_dims(p):
 def run_video(job, p=None, run=None, label="", span=(0.0, 1.0)):
     p = p or job["params"]
     lo, hi = span
+    if TEST_MODE:
+        return fake_video(job, p, run, label, span)
     comfy_free()  # give LTX the memory ComfyUI was holding
     W, H = video_dims(p)
     fps = int(p.get("fps") or 24)
@@ -470,6 +503,16 @@ def estimate(p):
 
 def run_plan(job):
     p = job["params"]
+    if TEST_MODE and not os.environ.get("STUDIO_PLANNER_MODEL"):  # wiring tests: no LLM at all
+        ents = director_elements(p)
+        who = plain_names(p["who"]).split(",")[0]
+        plan = {"title": "Test plan", "camera_move": "slow push-in",
+                "start_frame": f"Medium shot of {who} before the action. " + plain_names(p["where"]),
+                "final_frame": f"Close-up of {who} after the action. " + plain_names(p["where"]),
+                "motion": "SOUND. Room tone. ACTION. 0-1s " + plain_names(p["what"]) + " TALK. No dialogue.",
+                "why": f"Canned test plan ({len(ents)} element(s) mentioned)."}
+        update(job["id"], progress=1.0, stage="Test plan")
+        return {"kind": "plan", "plan": plan, "brief": director_brief(p), "seconds": 0, "estimate": estimate(p)}
     comfy_free()  # the planner needs GPU memory too
     update(job["id"], stage="Planning the shot (Qwen 3.5 9B)", progress=0.1)
     req = {"system": DIRECTOR_SYSTEM.read_text(), "brief": director_brief(p), "seed": job["seed"]}
@@ -504,7 +547,8 @@ def run_director(job):
                       "Start frame: ", (0.0, 0.08))
     update(job["id"], partial={"start": start})
     start_path = str(IMAGE_DIR / start["file"])
-    final_prompt = ("Same characters, outfits, setting and art style as <ref_image_0>. "
+    final_prompt = ("Keep the characters' identity, outfits, colors and the art style from <ref_image_0>, "
+                    "but show the new moment described here, with its new pose, action, framing and light. "
                     + frame_prompt(plan["final_frame"], ents, 1) + style)
     final = run_image(job, img_p, {"prompt": final_prompt, "refs": [start_path] + imgs}, "Final frame: ", (0.08, 0.16))
     update(job["id"], partial={"start": start, "final": final})
@@ -1015,4 +1059,4 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 if __name__ == "__main__":
     load_state()
     threading.Thread(target=worker, daemon=True).start()
-    uvicorn.run(app, host="127.0.0.1", port=8765, log_level="warning")
+    uvicorn.run(app, host="127.0.0.1", port=8766 if TEST_MODE else 8765, log_level="warning")
