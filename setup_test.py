@@ -7,6 +7,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
@@ -17,7 +18,7 @@ sys.path.insert(0, str(APP))
 from setup import manifest  # noqa: E402
 from setup.__main__ import main  # noqa: E402
 from setup.machine import MachineFacts  # noqa: E402
-from setup import tools  # noqa: E402
+from setup import models, tools  # noqa: E402
 from setup.plan import build_plan, render  # noqa: E402
 
 GIB = 1024 ** 3
@@ -181,7 +182,9 @@ def run(report):
         real = machine.gather(tmp)
         results.append(check("setup: real machine facts are readable", real.memory_bytes > 0 and real.free_bytes > 0 and real.system,
                              str(real)))
-    results += tool_checks(check)
+    with no_real_hub():
+        results += tool_checks(check)
+        results += model_checks(check)
     return results
 
 
@@ -292,7 +295,7 @@ def tool_checks(check):
             out, err = io.StringIO(), io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 code = main(argv, facts=mac(48), check_access=FakeChecker(), hf_cache=cache, app_dir=app, fetch=net, run=uv,
-                            base_env=base_env)
+                            base_env=base_env, download=FakeHub())
             return code, out.getvalue(), err.getvalue()
 
         with fake_artifacts(tmp / "served") as served:
@@ -368,6 +371,58 @@ def tool_checks(check):
                                  and "nothing changed" in out and out.count(": already installed") == len(ids),
                                  str({k for k in set(snapshot(tmp)) | set(before_all) if snapshot(tmp).get(k) != before_all.get(k)})))
 
+            # models through the command line: the token stays out of stdout, stderr and every log, even in an error
+            vae = app / "models" / manifest.MODELS["flux-vae"].files[0].path
+            vae.unlink()
+            old_env = os.environ.get("HF_TOKEN")
+            os.environ["HF_TOKEN"] = TOKEN
+            try:
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    code = main([], facts=mac(48), check_access=FakeChecker(), hf_cache=cache, app_dir=app, fetch=FakeNet(served),
+                                run=FakeUv(), base_env=base_env,
+                                download=FakeHub(error=RuntimeError(f"403 Forbidden, token {TOKEN} / hf_abcdefghijklmnop")))
+            finally:
+                if old_env is None:
+                    os.environ.pop("HF_TOKEN", None)
+                else:
+                    os.environ["HF_TOKEN"] = old_env
+            logs = "".join(f.read_text() for f in (app / "tools/logs").glob("*.log"))
+            results.append(check("setup models: a failed download stops with a fix, and the token is in no output or log",
+                                 code == 1 and "Setup stopped at: downloading FLUX VAE" in err.getvalue()
+                                 and "What to try:" in err.getvalue() and "did not finish" in logs
+                                 and not any(TOKEN in t or "hf_abcdefghijklmnop" in t for t in (out.getvalue(), err.getvalue(), logs)),
+                                 out.getvalue()[-300:] + err.getvalue() + logs[-300:]))
+
+            # Ctrl+C while waiting on a license page: a plain message, and the next run picks up
+            def interrupt(seconds):
+                raise KeyboardInterrupt
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                code = main([], facts=mac(48), check_access=FlipChecker({FLUX_REPO: ["missing"]}), hf_cache=cache, app_dir=app,
+                            fetch=FakeNet(served), run=FakeUv(), base_env=base_env, download=FakeHub(), open_page=lambda u: None,
+                            sleep=interrupt)
+            results.append(check("setup models: Ctrl+C cancels with a plain message", code == 1 and "Setup cancelled" in out.getvalue()
+                                 and "picks up where" in out.getvalue() and not vae.exists(), out.getvalue()[-400:]))
+
+            # model storage on another drive, set with --models-dir: saved in config.json, models land there
+            ext = tmp / "Volumes" / "T7" / "Backlot models"
+            hub = FakeHub()
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                code = main(["--profile", "images", "--models-dir", str(ext)], facts=mac(48), check_access=FakeChecker(),
+                            hf_cache=cache, app_dir=app, fetch=FakeNet(served), run=FakeUv(), base_env=base_env, download=hub)
+                code2 = main(["--dry-run", "--json", "--offline"], facts=mac(48), hf_cache=cache, app_dir=app)
+            cfg = json.loads((app / "config.json").read_text())
+            js = json.loads(out.getvalue()[out.getvalue().index("{\n"):])
+            results.append(check("setup models: model storage on another drive is saved in config.json and used", code == 0
+                                 and code2 == 0 and cfg["models"] == str(ext) and js["models_dir"] == str(ext)
+                                 and all((ext / f.path).stat().st_size == f.size for f in manifest.MODELS["flux-klein"].files)
+                                 and {c[2] for c in hub.calls} == {ext} and "Models are ready" in out.getvalue(),
+                                 out.getvalue()[-600:]))
+            cfg["models"] = "models"  # back to the folder the rest of the checks expect
+            (app / "config.json").write_text(json.dumps(cfg))
+
             # tools that are already there (an existing install's ComfyUI and LTX runner) are detected and left alone
             app2 = tmp / "app2"
             app2.mkdir()
@@ -387,7 +442,7 @@ def tool_checks(check):
             out = io.StringIO()
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
                 code = main([], facts=mac(48), check_access=FakeChecker(), hf_cache=cache, app_dir=app2, fetch=net, run=uv,
-                            base_env=base_env)
+                            base_env=base_env, download=FakeHub())
             results.append(check("setup tools: an existing ComfyUI and LTX runner are detected and skipped", code == 0
                                  and not any("comfy" in u or "ltx" in u for u in net.urls)
                                  and [str(c[0][1]) for c in uv.calls] == ["sync"] and snapshot(tmp / "existing") == existing
@@ -423,6 +478,259 @@ def tool_checks(check):
         for a in (tools.UV, tools.FFMPEG, tools.FFPROBE, tools.COMFYUI, tools.LTX))))
     results.append(check("setup tools: ComfyUI's constraints file is there", tools.COMFYUI_CONSTRAINTS.is_file()
                          and "torch==" in tools.COMFYUI_CONSTRAINTS.read_text()))
+    return results
+
+
+# ---- model steps: a fake Hugging Face (downloader, access checker, sign-in, browser) ------------------------------
+
+SIZES = {(m.repo, f.path): f.size for m in manifest.MODELS.values() for f in m.files}
+TOKEN = "tok-NOT-A-REAL-TOKEN-5551234"  # deliberately not hf_-shaped, so only exact-token redaction catches it
+
+
+@contextlib.contextmanager
+def no_real_hub():
+    """Make sure no test reaches the real Hugging Face, the real login or the real browser."""
+    def refuse(*a, **k):
+        raise AssertionError("a test reached the real Hugging Face downloader, login or browser")
+
+    class Refuse:
+        __call__ = staticmethod(refuse)
+    saved = models.HubDownloader, models.hub_sign_in, models.webbrowser
+    models.HubDownloader, models.hub_sign_in = Refuse, refuse
+    models.webbrowser = type("NoBrowser", (), {"open": staticmethod(refuse)})
+    try:
+        yield
+    finally:
+        models.HubDownloader, models.hub_sign_in, models.webbrowser = saved
+
+
+class FakeHub:
+    """Stands in for hf_hub_download(local_dir=...): writes sparse files where the real one would, keeping a partial
+    file in Hugging Face's own .incomplete layout (computed with huggingface_hub's own helper) and resuming from it.
+    drop: a repo path whose first attempt stops halfway with a dropped connection. error: raised for every file."""
+    def __init__(self, drop=None, error=None, events=None):
+        self.calls, self.resumed, self.drop, self.error = [], {}, drop, error
+        self.events = events if events is not None else []
+
+    def __call__(self, repo, path, dest_dir, progress):
+        from huggingface_hub._local_folder import get_local_download_paths
+        self.calls.append((repo, path, Path(dest_dir)))
+        self.events.append(("download", path))
+        if self.error:
+            raise self.error
+        size = SIZES[(repo, path)]
+        paths = get_local_download_paths(Path(dest_dir), path)
+        part = paths.incomplete_path("etag0")
+        start = part.stat().st_size if part.exists() else 0
+        if start:
+            self.resumed[path] = start
+        progress(start)
+        if path == self.drop and not start:
+            with open(part, "ab") as f:
+                f.truncate(size // 2)
+            progress(size // 2)
+            raise ConnectionError("Connection reset by peer")
+        for quarter in (1, 2, 3, 4):
+            n = max(start, size * quarter // 4)
+            with open(part, "ab") as f:
+                f.truncate(n)
+            progress(n)
+        part.replace(paths.file_path)
+        return paths.file_path
+
+
+class FlipChecker:
+    """License access that changes over time: answers[repo] is the list of answers to give, the last one repeating."""
+    def __init__(self, answers, events=None, default="granted"):
+        self.answers, self.default, self.asked = {k: list(v) for k, v in answers.items()}, default, []
+        self.events = events if events is not None else []
+
+    def __call__(self, repo):
+        self.asked.append(repo)
+        seq = self.answers.get(repo)
+        state = (seq.pop(0) if len(seq) > 1 else seq[0]) if seq else self.default
+        self.events.append(("check", state))
+        return state
+
+
+class FakeClock:
+    def __init__(self, step=10.0):
+        self.t, self.step = 0.0, step
+
+    def __call__(self):
+        self.t += self.step
+        return self.t
+
+
+def model_checks(check):
+    results = []
+    images = [f for i in manifest.PROFILES["images"] for f in manifest.MODELS[i].files]
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp).resolve()
+        cache = tmp / "hf-cache"
+        cache.mkdir()
+        log = tmp / "logs" / "models.log"
+
+        def install(models_dir, checker=None, hub=None, profile="images", sleep=None, sign_in=None, tokens=None, hf_cache=None):
+            opened, slept, signed = [], [], []
+            checker = checker or FakeChecker()
+            p = build_plan(mac(48), models_dir, profile=profile, hf_cache=hf_cache or cache, check_access=checker)
+            buf = io.StringIO()
+            out = models.Output(stream=buf, log_path=log, tokens=tokens)
+            stop = None
+            try:
+                models.install_models(p, out=out, check_access=checker, download=hub or FakeHub(), open_page=opened.append,
+                                      sleep=sleep or slept.append, clock=FakeClock(),
+                                      sign_in=sign_in or (lambda: signed.append(1) or TOKEN))
+            except (models.Stop, KeyboardInterrupt) as e:
+                stop = e
+            return {"plan": p, "text": buf.getvalue(), "stop": stop, "opened": opened, "slept": slept, "signed": signed}
+
+        # gated access missing: the right page opens, setup explains the click and waits until access flips
+        events = []
+        hub = FakeHub(events=events)
+        chk = FlipChecker({FLUX_REPO: ["missing", "missing", "missing", "granted"]}, events)
+        r = install(tmp / "m1", chk, hub)
+        first_download = next(i for i, e in enumerate(events) if e[0] == "download")
+        granted_at = events.index(("check", "granted"))
+        results.append(check("setup models: missing license access opens the license page",
+                             r["opened"] == [manifest.FLUX_LICENSE] and manifest.FLUX_LICENSE in r["text"], r["opened"]))
+        results.append(check("setup models: the click is explained in plain words, with a way to cancel",
+                             'click "Agree and access repository"' in r["text"] and "Ctrl+C" in r["text"], r["text"][:800]))
+        results.append(check("setup models: setup waits until access works, then downloads", r["stop"] is None
+                             and len(r["slept"]) == 2 and granted_at < first_download and len(hub.calls) == len(images)
+                             and "Access granted" in r["text"], f"{events} {r['stop']}"))
+
+        # cancelling while waiting stops cleanly and downloads nothing
+        hub = FakeHub()
+
+        def cancel_on_second(seconds, n=[0]):
+            n[0] += 1
+            if n[0] == 2:
+                raise KeyboardInterrupt
+        r = install(tmp / "m2", FlipChecker({FLUX_REPO: ["missing"]}), hub, sleep=cancel_on_second)
+        results.append(check("setup models: Ctrl+C while waiting for the license cancels without downloading",
+                             isinstance(r["stop"], KeyboardInterrupt) and hub.calls == [], str(r["stop"])))
+
+        # not signed in: Hugging Face's own login runs once, explained; then access is checked again
+        r = install(tmp / "m3", FlipChecker({FLUX_REPO: ["not_signed_in", "not_signed_in", "granted"]}))
+        results.append(check("setup models: not signed in runs Hugging Face's own sign-in once, explained",
+                             r["signed"] == [1] and "Hugging Face's own sign-in" in r["text"] and r["stop"] is None
+                             and "never sees, prints or stores it" in r["text"], r["text"][:800]))
+        r = install(tmp / "m3b", FlipChecker({FLUX_REPO: ["not_signed_in"]}))
+        results.append(check("setup models: a sign-in that does not take stops with a fix instead of looping",
+                             isinstance(r["stop"], models.Stop) and r["signed"] == [1] and "auth login" in r["stop"].fix,
+                             str(r["stop"])))
+
+        # present and cached models are skipped: nothing at its destination or in the cache is downloaded again
+        m4 = tmp / "m4"
+        klein, enc, vae = (manifest.MODELS[i].files[0] for i in ("flux-klein", "flux-text-encoder", "flux-vae"))
+        sparse(m4 / klein.path, klein.size)
+        repo_dir = cache / "models--black-forest-labs--flux-3-image-klein-comfy"
+        blob = repo_dir / "blobs" / "0123abcd"
+        sparse(blob, vae.size)
+        link = repo_dir / "snapshots" / "abc123" / vae.path
+        link.parent.mkdir(parents=True)
+        link.symlink_to(os.path.relpath(blob, link.parent))
+        (repo_dir / "refs").mkdir()
+        (repo_dir / "refs" / "main").write_text("abc123")
+        hub = FakeHub()
+        before_klein = (m4 / klein.path).stat().st_mtime_ns
+        r = install(m4, hub=hub)
+        results.append(check("setup models: models already present are not downloaded again",
+                             [c[1] for c in hub.calls] == [enc.path] and (m4 / klein.path).stat().st_mtime_ns == before_klein
+                             and "already here" not in r["text"].split("FLUX 3 Klein")[0], str(hub.calls)))
+        results.append(check("setup models: a model in the Hugging Face cache is reused, not downloaded",
+                             (m4 / vae.path).stat().st_size == vae.size and (m4 / vae.path).stat().st_ino == blob.stat().st_ino
+                             and "from the Hugging Face cache" in r["text"] and r["stop"] is None, r["text"]))
+        hub = FakeHub()
+        r = install(m4, hub=hub)
+        results.append(check("setup models: a second run downloads nothing", hub.calls == [] and r["text"].count("already here") == 3,
+                             r["text"]))
+        # the same cache file onto another drive (where a hard link is impossible) is copied instead
+        real_link = models.os.link
+        models.os.link = lambda a, b: (_ for _ in ()).throw(OSError(18, "Cross-device link"))
+        try:
+            m5 = tmp / "Volumes" / "Backup Drive" / "Backlot models"
+            hub = FakeHub()
+            r = install(m5, hub=hub)
+        finally:
+            models.os.link = real_link
+        results.append(check("setup models: a cached model is copied when model storage is on another drive",
+                             (m5 / vae.path).stat().st_size == vae.size and (m5 / vae.path).stat().st_ino != blob.stat().st_ino
+                             and vae.path not in [c[1] for c in hub.calls] and r["stop"] is None, r["text"]))
+
+        # model storage on another drive: every file lands there, nothing anywhere else
+        ext = tmp / "Volumes" / "T7" / "models"
+        hub = FakeHub()
+        r = install(ext, hub=hub, hf_cache=tmp / "empty-cache")
+        results.append(check("setup models: model storage on an external folder works", r["stop"] is None
+                             and all((ext / f.path).stat().st_size == f.size for f in images)
+                             and all(c[2] == ext for c in hub.calls), str(hub.calls)))
+
+        # images profile: only the FLUX files, never the video, the planner, the base model or the prompt upsampler
+        results.append(check("setup models: the images profile never fetches full-profile files",
+                             sorted(c[1] for c in hub.calls) == sorted(f.path for f in images)
+                             and {c[0] for c in hub.calls} == {FLUX_REPO}
+                             and not any("base" in c[1] or "upsampler" in c[1] for c in hub.calls), str(hub.calls)))
+
+        # progress: each model shows its size, how far along it is and the time left
+        results.append(check("setup models: each model shows size, progress and time left",
+                             "FLUX 3 Klein (distilled)  11.1 GB" in r["text"] and "8.9 GB of 8.9 GB  100%  done" in r["text"]
+                             and re.search(r"GB of 11\.1 GB\s+\d+%\s+(about \d+ min left|less than a minute left)", r["text"]),
+                             r["text"]))
+
+        # an interrupted download resumes: the partial file is kept, the plan sees it and the next run continues it
+        m6 = tmp / "m6"
+        hub = FakeHub(drop=enc.path)
+        r = install(m6, hub=hub, hf_cache=tmp / "empty-cache")
+        p = build_plan(mac(48), m6, profile="images", hf_cache=tmp / "empty-cache", check_access=FakeChecker())
+        fc = p.model("flux-text-encoder").files[0]
+        results.append(check("setup models: a dropped download stops with a plain message and keeps the partial file",
+                             isinstance(r["stop"], models.Stop) and "run setup again" in r["stop"].fix
+                             and "resumes" in r["stop"].fix and fc.state == "partial" and fc.have_bytes == enc.size // 2,
+                             f"{r['stop']} {fc}"))
+        hub2 = FakeHub()
+        r = install(m6, hub=hub2, hf_cache=tmp / "empty-cache")
+        results.append(check("setup models: rerunning resumes the partial download", r["stop"] is None
+                             and hub2.resumed == {enc.path: enc.size // 2} and "resuming after" in r["text"]
+                             and (m6 / enc.path).stat().st_size == enc.size, f"{hub2.resumed} {r['text'][:400]}"))
+
+        # the token never appears in output or logs, even when the downloader or the login hands it back
+        old_env = os.environ.get("HF_TOKEN")
+        os.environ["HF_TOKEN"] = TOKEN
+        try:
+            log.unlink(missing_ok=True)
+            bad = RuntimeError(f"401 Client Error for url with Authorization: Bearer {TOKEN} (also hf_abcdefghijklmnop)")
+            r = install(tmp / "m7", FlipChecker({FLUX_REPO: ["not_signed_in", "not_signed_in", "granted"]}), FakeHub(error=bad))
+            shown = r["text"] + str(r["stop"].message) + r["stop"].fix
+            logged = log.read_text()
+        finally:
+            if old_env is None:
+                os.environ.pop("HF_TOKEN", None)
+            else:
+                os.environ["HF_TOKEN"] = old_env
+        results.append(check("setup models: the token never appears in output or logs",
+                             TOKEN not in r["text"] and TOKEN not in logged and "hf_abcdefghijklmnop" not in r["text"]
+                             and r["signed"] == [1] and "Sign in to Hugging Face" in logged and "signed in" in r["stop"].fix,
+                             r["text"][-500:] + logged[-300:]))
+        results.append(check("setup models: redact() removes the known token and token-shaped text",
+                             models.redact(f"a {TOKEN} b hf_ZZZZZZZZZZZZ c", [TOKEN]) == "a hf_*** b hf_*** c"))
+
+        # the stand-in bar matches what huggingface_hub hands its tqdm_class (resumed bytes arrive as initial)
+        from huggingface_hub.utils.tqdm import _create_progress_bar
+        seen = []
+        group = models._BarGroup(seen.append)
+
+        class Bar(models._Bar):
+            def __init__(self, *a, **kw):
+                super().__init__(group, *a, **kw)
+        with _create_progress_bar(cls=Bar, log_level=20, name="huggingface_hub.http_get", total=100, initial=40,
+                                  desc="x", unit="B", unit_scale=True) as bar:
+            bar.update(25)
+            bar.update(35)
+        results.append(check("setup models: the progress bridge reads huggingface_hub's progress bar, resumed bytes included",
+                             seen == [40, 65, 100], str(seen)))
     return results
 
 
