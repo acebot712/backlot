@@ -1,0 +1,524 @@
+"""The HTTP API and the page: request shapes and thin routes that check a request and call the domain modules."""
+import os
+import subprocess
+import threading
+from pathlib import Path
+
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from . import director, edits, elements, library, media, pipeline, recipes, scenes
+from .errors import Refused
+from .extend import extend_estimate, extend_params
+from .flux import comfy_up
+from .jobs import enqueue, jobs, lock, update
+from .llm import ENHANCE_SYSTEM
+from .presets import (ASPECTS, CAMERAS, COLORS, GENRES, IMAGE_SIZES, LANGUAGES, STYLES, TEMPOS, VIDEO_SIZES,
+                      check_video_settings, resolve)
+from .settings import IMAGE_DIR, NAME, PORT, STATIC, TEST_MODE, UPLOAD_DIR, VIDEO_DIR
+
+app = FastAPI(title=NAME)
+
+
+@app.exception_handler(Refused)
+async def refused(_request, e: Refused):
+    """A request a domain module refused: answered exactly like an HTTPException with that status and detail."""
+    return JSONResponse({"detail": e.detail}, status_code=e.status)
+
+
+# ---------------------------------------------------------------- request shapes
+
+class Presets(BaseModel):
+    style: str = "auto"
+    genre: str = "auto"
+    color: str = "auto"
+    tempo: str = "auto"
+    language: str = "auto"
+    camera: str = "auto"  # a CAMERAS key, video only
+
+
+class ImageReq(Presets):
+    prompt: str
+    size: str = "1:1"  # an aspect ratio, or "ref": match the first reference image
+    count: int = 1
+    quality: str = "fast"  # fast = distilled, max = base
+    seed: int = -1
+    refs: list[str] = []  # absolute paths of reference images, up to 10
+    edit_of: str | None = None  # job id of the image being edited (its current version is ref 0)
+
+
+class VideoReq(Presets):
+    prompt: str
+    size: str = "16:9"  # aspect ratio
+    res: str = "720p"
+    fps: int = 24
+    count: int = 1
+    quality: str = "draft"  # draft = distilled, final = two-stage
+    seconds: str = "4"  # 1 to 20, or "auto"
+    seed: int = -1
+    image: str | None = None  # absolute path of a start image (first frame)
+    end_image: str | None = None  # last frame the video should arrive at
+    look_image: str | None = None  # look/identity reference, guides without being shown
+
+
+class DirectorReq(Presets):
+    who: str
+    where: str
+    what: str
+    size: str = "16:9"
+    res: str = "720p"
+    fps: int = 24
+    quality: str = "draft"
+    seconds: str = "5"
+    seed: int = -1
+
+
+class RenderReq(DirectorReq):
+    plan_id: str | None = None
+    plan: dict
+
+
+class RecipeReq(BaseModel):
+    text: str
+
+
+class SceneReq(BaseModel):
+    from_job: str  # a finished director job: the Scene's first Shot
+    name: str = ""
+
+
+class SceneShotReq(BaseModel):
+    what: str  # what happens next; who, where, Elements and Presets come from the Scene
+    join: str = "cut"
+    seconds: str | None = None  # this Shot's length; the Scene's (the first Shot's) by default
+    camera: str = "auto"  # a CAMERAS key for this Shot only
+    seed: int = -1
+
+
+class SceneNameReq(BaseModel):
+    name: str
+
+
+class SceneOrderReq(BaseModel):
+    shots: list[str]  # the Scene's Shot ids (its entries' "shot"), every one exactly once, in the new order
+
+
+class SceneReplaceReq(BaseModel):
+    take: str  # a finished director job: the new take
+    confirm: bool = False  # proceed even though the Shot after this one is a Continue
+
+
+class EditReq(BaseModel):
+    instruction: str = ""  # empty with a mask is a Remove
+    quality: str = "fast"
+    mask: str | None = None  # data:image/png;base64 at the image's own size: white = change, black = keep
+
+
+class EnhanceReq(BaseModel):
+    prompt: str
+    kind: str = "image"  # image or video
+
+
+class ExtendReq(BaseModel):
+    seconds: float = 4  # seconds to add, 1 to 20
+    prompt: str = ""  # what happens in the added seconds; empty keeps the source's own prompt
+    seed: int = -1
+
+
+class CollectionsReq(BaseModel):
+    names: list[str]
+
+
+class ElementReq(BaseModel):
+    name: str
+    kind: str  # character, location, prop
+    image: str  # absolute path of an upload or a generated image
+
+
+def job_or_404(job_id):
+    job = jobs.get(job_id)
+    if not job:
+        raise HTTPException(404)
+    return job
+
+
+def check_count(count):
+    if not 1 <= count <= 4:
+        raise HTTPException(400, "Count must be 1 to 4.")
+
+
+def queue_copies(kind, params, seed, count):
+    """Queue count Generations of one request; a fixed seed counts up from the given one."""
+    run = resolve(kind, params)
+    return [enqueue(kind, params, seed + i if seed >= 0 else -1, run) for i in range(count)]
+
+
+# ---------------------------------------------------------------- making images, videos and Director Shots
+
+@app.post("/api/image")
+def new_image(r: ImageReq):
+    if not r.prompt.strip():
+        raise HTTPException(400, "Prompt is empty.")
+    if (r.size not in IMAGE_SIZES and r.size != "ref") or r.quality not in ("fast", "max"):
+        raise HTTPException(400, "Unknown size or quality.")
+    if r.size == "ref" and not r.refs:
+        raise HTTPException(400, "\"Match first reference\" needs at least one reference image.")
+    if len(r.refs) > 10:
+        raise HTTPException(400, "Use at most 10 reference images.")
+    for f in r.refs:
+        if not Path(f).is_file():
+            raise HTTPException(400, f"Reference image not found: {f}")
+    check_count(r.count)
+    return queue_copies("image", r.model_dump(exclude={"count"}), r.seed, r.count)
+
+
+@app.post("/api/video")
+def new_video(r: VideoReq):
+    if not r.prompt.strip():
+        raise HTTPException(400, "Prompt is empty.")
+    check_video_settings(r.model_dump())
+    check_count(r.count)
+    for f, label in ((r.image, "Start image"), (r.end_image, "End frame"), (r.look_image, "Look reference")):
+        if f and not Path(f).is_file():
+            raise HTTPException(400, f"{label} not found.")
+    return queue_copies("video", r.model_dump(exclude={"count"}), r.seed, r.count)
+
+
+@app.post("/api/director/plan")
+def director_plan(r: DirectorReq):
+    """Queue a shot plan. It goes to the front of the queue so the plan is ready for review quickly."""
+    if not (r.who.strip() and r.where.strip() and r.what.strip()):
+        raise HTTPException(400, "Fill in Who, Where and What.")
+    params = r.model_dump()
+    check_video_settings(params)
+    return director.queue_plan(params)
+
+
+@app.post("/api/director/estimate")
+def director_estimate(r: DirectorReq):
+    params = r.model_dump()
+    check_video_settings(params)
+    return director.estimate(params)
+
+
+@app.post("/api/director/render")
+def director_render(r: RenderReq):
+    """Render an approved (and possibly edited) plan: start frame, final frame, then the video."""
+    check_video_settings(r.model_dump())
+    plan = director.approved_plan(r.plan)
+    params = r.model_dump(exclude={"plan"})
+    scenes.render_settings(params, plan, jobs.get(r.plan_id) if r.plan_id else None)
+    return director.queue_render(params, plan, r.plan_id, r.seed)
+
+
+@app.post("/api/enhance")
+def enhance(r: EnhanceReq):
+    """Queue a prompt rewrite. It runs next (front of the queue); the UI reads result.text and then removes the job."""
+    if not r.prompt.strip():
+        raise HTTPException(400, "Write a prompt to enhance.")
+    if r.kind not in ENHANCE_SYSTEM:
+        raise HTTPException(400, "Kind must be image or video.")
+    if len(r.prompt) > 4000:
+        raise HTTPException(400, "That prompt is too long to enhance.")
+    return enqueue("enhance", {"prompt": r.prompt.strip(), "kind": r.kind}, -1, front=True)
+
+
+# ---------------------------------------------------------------- Recipes
+
+@app.get("/api/jobs/{job_id}/recipe")
+def get_recipe(job_id: str):
+    """The Recipe of a finished image, video or Director Shot, as plain text."""
+    job = jobs.get(job_id)
+    if not job:
+        raise HTTPException(404, "No such Generation.")
+    if job["type"] not in recipes.RECIPE_KINDS or job["status"] != "done":
+        raise HTTPException(400, "Only finished images, videos and Director Shots have a Recipe.")
+    return {"recipe": recipes.recipe_text(job), "kind": job["type"]}
+
+
+@app.post("/api/recipe/parse")
+def parse_recipe(r: RecipeReq):
+    """Read pasted Recipe text. Returns the filled request plus warnings; changes nothing and queues nothing."""
+    if len(r.text) > 100_000:
+        recipes.recipe_fail("the text is too long to be a Recipe.")
+    return recipes.recipe_parse(r.text)
+
+
+# ---------------------------------------------------------------- Scenes
+
+@app.post("/api/scenes")
+def create_scene(r: SceneReq):
+    """Start a Scene from a finished Director Shot."""
+    return scenes.scene_view(scenes.create(r.from_job, r.name))
+
+
+@app.get("/api/scenes")
+def list_scenes(q: str = "", collection: str = ""):
+    """Scenes, most recently updated first. Optional filters: q (words that must all appear in the Scene's name or its
+    Shots' prompts, titles and what-happens text) and collection (a Collection name). The page can also filter the
+    full list itself: each Scene carries its name, collections and, per entry, title, what and prompt."""
+    return {"scenes": scenes.list_views(q, collection)}
+
+
+@app.get("/api/scenes/{scene_id}")
+def get_scene(scene_id: str):
+    return scenes.scene_view(scenes.scene_or_404(scene_id))
+
+
+@app.post("/api/scenes/{scene_id}/shots")
+def add_scene_shot(scene_id: str, r: SceneShotReq):
+    """Queue the Plan for the Scene's next Shot. The Creator reviews it, then renders it with /api/director/render
+    (plan_id = this job), and the finished Shot joins the Scene."""
+    sc = scenes.scene_or_404(scene_id)
+    if not r.what.strip():
+        raise HTTPException(400, "Say what happens next.")
+    if r.join not in scenes.JOINS:
+        raise HTTPException(400, "Join must be one of: " + ", ".join(scenes.JOINS) + ".")
+    if r.camera != "auto" and r.camera not in CAMERAS:
+        raise HTTPException(400, "Unknown camera move.")
+    req = DirectorReq(**{k: v for k, v in sc["settings"].items() if k != "elements" and v is not None}, what=r.what,
+                      camera=r.camera, seed=r.seed)
+    if r.seconds:
+        req.seconds = r.seconds
+    params = req.model_dump()
+    check_video_settings(params)
+    return scenes.queue_next_shot(sc, params, r.join)
+
+
+@app.post("/api/scenes/{scene_id}/assemble")
+def assemble_scene(scene_id: str):
+    """Queue one video of the Scene's Shots in order, with their sound. It becomes a new Generation (job type "assemble");
+    the Shots are not changed."""
+    return scenes.queue_assembly(scenes.scene_or_404(scene_id))
+
+
+@app.patch("/api/scenes/{scene_id}")
+def rename_scene(scene_id: str, r: SceneNameReq):
+    sc = scenes.scene_or_404(scene_id)
+    scenes.rename(sc, r.name)
+    return scenes.scene_view(sc)
+
+
+@app.post("/api/scenes/{scene_id}/order")
+def reorder_scene(scene_id: str, r: SceneOrderReq):
+    """Put the Scene's Shots in a new order. Each Shot keeps its Join, except that the first has none and a Shot moved
+    off the front becomes a Cut. A Continue whose previous Shot changed is marked "broken" in the response."""
+    sc = scenes.scene_or_404(scene_id)
+    scenes.reorder(sc, r.shots)
+    return scenes.scene_view(sc)
+
+
+@app.delete("/api/scenes/{scene_id}/shots/{shot_id}")
+def remove_scene_shot(scene_id: str, shot_id: str):
+    """Take a Shot out of the Scene. The Shot stays a Generation in the Library."""
+    sc = scenes.scene_or_404(scene_id)
+    scenes.remove_shot(sc, shot_id)
+    return scenes.scene_view(sc)
+
+
+@app.post("/api/scenes/{scene_id}/shots/{shot_id}/replace")
+def replace_scene_shot(scene_id: str, shot_id: str, r: SceneReplaceReq):
+    """Put a new take (a finished Director Shot) in this Shot's place, with the same Join (see scenes.replace_shot;
+    409 with {"warning", "continue_shot"} when the next Shot is a Continue and confirm is not true)."""
+    sc = scenes.scene_or_404(scene_id)
+    scenes.replace_shot(sc, shot_id, r.take, r.confirm)
+    return scenes.scene_view(sc)
+
+
+@app.post("/api/scenes/{scene_id}/extend")
+def extend_scene(scene_id: str, r: ExtendReq):
+    """Extend the Scene's last Shot (the same Extend as /api/jobs/{id}/extend); the longer video takes its place."""
+    return scenes.queue_extend(scenes.scene_or_404(scene_id), r.seconds, r.prompt, r.seed)
+
+
+@app.post("/api/scenes/{scene_id}/collections")
+def set_scene_collections(scene_id: str, r: CollectionsReq):
+    """Set the Collections a Scene is in (the same names as for Generations; a Scene can be in several)."""
+    sc = scenes.scene_or_404(scene_id)
+    names = library.collection_names(r.names)
+    scenes.set_collections(sc, names)
+    return {"collections": names}
+
+
+@app.delete("/api/scenes/{scene_id}")
+def delete_scene(scene_id: str, trash_shots: bool = False, trash_assemblies: bool = False):
+    """Delete a Scene. Its Shots and assembled videos stay Generations unless asked separately: trash_shots=true also
+    deletes its Shots (and their files go to the Trash), trash_assemblies=true the same for its assembled videos. A Shot
+    that another Scene still uses, or a job still queued or running, is kept and listed in "kept"."""
+    trashed, kept = scenes.delete(scenes.scene_or_404(scene_id), trash_shots, trash_assemblies)
+    return {"ok": True, "trashed": trashed, "kept": kept}
+
+
+# ---------------------------------------------------------------- Edits and Extend of a Generation
+
+@app.post("/api/jobs/{job_id}/edit")
+def edit(job_id: str, r: EditReq):
+    """Queue an AI edit of an image result. The result becomes the next version of the same card."""
+    return edits.queue_edit(job_id, r.instruction, r.quality, r.mask)
+
+
+@app.post("/api/jobs/{job_id}/undo")
+def undo(job_id: str):
+    edits.undo(job_id)
+    return {"ok": True}
+
+
+@app.post("/api/jobs/{job_id}/redo")
+def redo(job_id: str):
+    edits.redo(job_id)
+    return {"ok": True}
+
+
+@app.post("/api/jobs/{job_id}/extend/estimate")
+def extend_estimate_api(job_id: str, r: ExtendReq):
+    """Rough time for an Extend, shown before it runs. Same shape as /api/director/estimate."""
+    return extend_estimate(extend_params(job_id, r.seconds, r.prompt))
+
+
+@app.post("/api/jobs/{job_id}/extend")
+def extend(job_id: str, r: ExtendReq):
+    """Queue an Extend of a finished video. The result is a new Generation; the source is not changed."""
+    return enqueue("extend", extend_params(job_id, r.seconds, r.prompt), r.seed)
+
+
+# ---------------------------------------------------------------- the Library: Uploads, Elements, likes, Collections
+
+@app.post("/api/upload")
+async def upload(file: UploadFile = File(...)):
+    return {"path": str(library.save_upload(file.filename, file.file))}
+
+
+@app.get("/api/uploads")
+def list_uploads():
+    return library.list_uploads()
+
+
+@app.get("/api/local-file")
+def local_file(path: str):
+    """Serve a thumbnail for a studio upload or generated image (only from those two folders)."""
+    f = media.file_in(path, UPLOAD_DIR, IMAGE_DIR)
+    if not f:
+        raise HTTPException(404)
+    return FileResponse(f)
+
+
+@app.get("/api/elements")
+def list_elements():
+    return [dict(e, url=library.local_url(e["image"])) for e in elements.elements]
+
+
+@app.post("/api/elements")
+def add_element(r: ElementReq):
+    return elements.add(r.name, r.kind, r.image)
+
+
+@app.delete("/api/elements/{eid}")
+def delete_element(eid: str):
+    if not elements.delete(eid):
+        raise HTTPException(404)
+    return {"ok": True}
+
+
+@app.post("/api/jobs/{job_id}/like")
+def like(job_id: str):
+    job = job_or_404(job_id)
+    update(job_id, liked=not job.get("liked"))
+    return {"liked": jobs[job_id]["liked"]}
+
+
+@app.post("/api/jobs/{job_id}/collections")
+def set_collections(job_id: str, r: CollectionsReq):
+    """Set the collections (folders) a result belongs to. Collections exist while any result is in them."""
+    job_or_404(job_id)
+    names = library.collection_names(r.names)
+    update(job_id, collections=names)
+    return {"collections": names}
+
+
+# ---------------------------------------------------------------- the job list, files, and the studio itself
+
+@app.get("/api/health")
+def health():
+    """Who is answering: the backlot command uses this to tell a running Backlot apart and to find its process."""
+    return {"name": NAME, "pid": os.getpid(), "port": PORT, "test": TEST_MODE}
+
+
+@app.get("/api/options")
+def options():
+    return {"name": NAME, "styles": list(STYLES), "genres": GENRES, "colors": list(COLORS), "tempos": list(TEMPOS), "cameras": list(CAMERAS),
+            "languages": LANGUAGES, "aspects": ASPECTS, "video_sizes": VIDEO_SIZES,
+            "image_sizes": {a: IMAGE_SIZES[a] for a in ASPECTS}}
+
+
+@app.get("/api/jobs")
+def list_jobs():
+    with lock:
+        data = sorted(jobs.values(), key=lambda j: j["created"], reverse=True)
+    return {"jobs": data, "comfy": comfy_up()}
+
+
+@app.post("/api/jobs/{job_id}/cancel")
+def cancel(job_id: str):
+    pipeline.cancel(job_or_404(job_id))
+    return {"ok": True}
+
+
+@app.delete("/api/jobs/{job_id}")
+def remove(job_id: str, trash: bool = False):
+    """Remove a finished job from the list; with trash=true also move its file(s) to the Trash."""
+    job = jobs.get(job_id)
+    if not job or job["status"] in ("queued", "running"):
+        raise HTTPException(400, "Only finished jobs can be deleted.")
+    library.delete_job(job_id, trash)
+    return {"ok": True}
+
+
+def serve(folder, name, download):
+    f = media.file_in(folder / name, folder)
+    if not f:
+        raise HTTPException(404)
+    return FileResponse(f, filename=name if download else None)
+
+
+@app.get("/files/images/{name}")
+def image_file(name: str, download: bool = False):
+    return serve(IMAGE_DIR, name, download)
+
+
+@app.get("/files/videos/{name}")
+def video_file(name: str, download: bool = False):
+    return serve(VIDEO_DIR, name, download)
+
+
+@app.post("/api/reveal/{job_id}")
+def reveal(job_id: str):
+    job = jobs.get(job_id)
+    if not job or not job.get("result") or job["type"] == "plan":
+        raise HTTPException(404)
+    folder = IMAGE_DIR if job["type"] == "image" else VIDEO_DIR
+    subprocess.Popen(["open", "-R", str(folder / job["result"]["file"])])
+    return {"ok": True}
+
+
+@app.get("/api/image-path/{job_id}")
+def image_path(job_id: str):
+    job = jobs.get(job_id)
+    if not job or job["type"] != "image" or not job.get("result"):
+        raise HTTPException(404)
+    return {"path": str(IMAGE_DIR / job["result"]["file"])}
+
+
+@app.post("/api/quit")
+def quit_studio():
+    threading.Thread(target=pipeline.shutdown, daemon=True).start()
+    return {"ok": True}
+
+
+@app.get("/")
+def index():
+    return FileResponse(STATIC / "index.html")
+
+
+app.mount("/static", StaticFiles(directory=STATIC), name="static")

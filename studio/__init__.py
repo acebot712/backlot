@@ -1,1 +1,12 @@
-"""Backlot's server, split by concern. server.py is the entry point."""
+"""Backlot's server, split by concern. server.py is the entry point; the layers, lowest first:
+
+settings, errors, storage, media      where things live and small file helpers
+elements, presets                      Elements, Presets, sizes and the prompt that actually runs
+jobs                                   the Job store, queue and worker loop
+flux, ltx, llm, assembly, standins     runners (real ones, and the test-mode stand-ins)
+runners                                which runner each Job type uses, chosen once
+director, extend, edits, library,      domain: Director, Extend, Edits, the Library, Scenes, Recipes
+scenes, recipes
+pipeline                               the worker's runner table, what happens after a Job, Cancel and Quit
+api                                    the FastAPI app and its routes
+"""
