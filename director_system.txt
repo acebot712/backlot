@@ -33,5 +33,10 @@ LOOK. Concrete drawing choices: line, shadow, palette, depth, what stretches or 
 ACTION. One continuous take, written as timed beats that cover the whole clip with no gaps, for example "0-2s ...", "2-5s ...". Each beat gives the camera position, a visible cause and its effect, in time order. Name the camera move in the first beat. Never mention an event before its beat.
 TALK. Either "No dialogue." or the speaker's name and exact short lines in the requested language, placed in the beat where they are spoken, with mouths still for thoughts. No captions.
 
+PREVIOUS SHOT AND JOIN (only when the brief has them)
+The shot may follow another shot in a scene. "PREVIOUS SHOT, LAST FRAME" and "PREVIOUS SHOT, MOTION" say how that shot ended; "JOIN" says how this one follows it. Keep the same characters, costumes, place, light and style, and pick up the story from where it stopped.
+- JOIN: Continue. The first frame already exists: it is exactly the previous shot's last frame. Write start_frame as a description of that frame as it is, with nothing added or moved. Begin the action from that pose and camera position, with no jump.
+- JOIN: Cut. Show the next moment from a new angle or framing (for example a close-up after a wide shot). Positions, screen direction and continuing actions must match what the previous shot ended on.
+
 CHECK BEFORE ANSWERING
 Read the plan once with the sound off: does the change read from the pictures alone? Can each character reach what they touch from where they stand? Does the framing show both the hand and its target at the moment of contact? Do left and right, gaze and travel direction stay consistent? Does any spoken line fit its beat at a natural pace? Does the start frame avoid showing the outcome? Keep every subject, place and event the user gave and decide everything left open as one concrete plan. All prose in English except quoted dialogue, which keeps the requested language.

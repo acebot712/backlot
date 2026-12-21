@@ -626,6 +626,11 @@ def plain_names(text):
     return MENTION_RE.sub(lambda m: m.group(1), text)
 
 
+def is_continue(p):
+    """A Scene Shot joined to the previous Shot by a Continue: it starts on that Shot's final frame."""
+    return (p.get("scene") or {}).get("join") == "continue"
+
+
 def director_brief(p):
     parts = [f"WHO: {plain_names(p['who'])}", f"WHERE: {plain_names(p['where'])}", f"WHAT: {plain_names(p['what'])}"]
     named = " ".join([p.get("who", ""), p.get("where", ""), p.get("what", "")]).lower()
@@ -646,6 +651,15 @@ def director_brief(p):
         parts.append(f"CAMERA MOVE (requested, use it): {CAMERAS[p['camera']]}")
     parts.append(f"ASPECT RATIO: {p['size']}")
     parts.append("LENGTH: " + ("about 5 seconds" if p["seconds"] == "auto" else f"{p['seconds']} seconds"))
+    prev = p.get("previous")
+    if prev:  # a Scene Shot: what the previous Shot ended on, so continuity is planned
+        parts.append(f"PREVIOUS SHOT, LAST FRAME: {plain_names(prev['final_frame'])}")
+        parts.append(f"PREVIOUS SHOT, MOTION: {plain_names(prev['motion'])}")
+        if is_continue(p):
+            parts.append("JOIN: Continue. This shot starts exactly on the previous shot's last frame, which already exists: "
+                         "start_frame must describe that frame as it is.")
+        else:
+            parts.append("JOIN: Cut. A new angle on the same characters, place and look, with no shared frame.")
     return "\n".join(parts)
 
 
@@ -678,8 +692,14 @@ def estimate(p):
     video = 30 + (1260 if p["quality"] == "final" else 192) * scale
     if p.get("res") == "1080p" or (p["seconds"] != "auto" and float(p["seconds"]) > 8):
         video *= 1.15  # spatial tiling overhead
-    frames_s = 2 * 75
+    frames_s = (1 if is_continue(p) else 2) * 75  # a Continue reuses the previous final frame as its start
     return {"frames": round(frames_s), "video": round(video), "total": round(frames_s + video)}
+
+
+def anchor_start(plan, p):
+    """A Continue Shot's start frame is the previous Shot's final frame, which already exists: its caption is that frame's."""
+    if is_continue(p) and p.get("previous"):
+        plan["start_frame"] = p["previous"]["final_frame"]
 
 
 def run_plan(job):
@@ -689,9 +709,10 @@ def run_plan(job):
         who = plain_names(p["who"]).split(",")[0]
         plan = {"title": "Test plan", "camera_move": "slow push-in",
                 "start_frame": f"Medium shot of {who} before the action. " + plain_names(p["where"]),
-                "final_frame": f"Close-up of {who} after the action. " + plain_names(p["where"]),
+                "final_frame": f"Close-up of {who} after: {plain_names(p['what'])}. " + plain_names(p["where"]),
                 "motion": "SOUND. Room tone. ACTION. 0-1s " + plain_names(p["what"]) + " TALK. No dialogue.",
                 "why": f"Canned test plan ({len(ents)} element(s) mentioned)."}
+        anchor_start(plan, p)
         record_inputs(job, "", {"prompt": director_brief(p), "start_image": None, "end_image": None, "refs": []})
         update(job["id"], progress=1.0, stage="Test plan")
         return {"kind": "plan", "plan": plan, "brief": director_brief(p), "seconds": 0, "estimate": estimate(p)}
@@ -714,6 +735,7 @@ def run_plan(job):
         plan = {k: "" for k in PLAN_KEYS}
         plan.update(title="Unparsed plan", motion=res["raw"].strip()[:2000],
                     why="The planner did not return valid JSON. Edit the fields by hand.")
+    anchor_start(plan, p)
     return {"kind": "plan", "plan": plan, "brief": req["brief"], "seconds": res["seconds"],
             "estimate": estimate(p)}
 
@@ -725,10 +747,16 @@ def run_director(job):
     imgs = [e["image"] for e in ents]
     img_p = {"size": LEGACY_VIDEO.get(p["size"], p["size"]), "quality": "fast"}
     style = preset_text(p, "image")
-    start = run_image(job, img_p, {"prompt": frame_prompt(plan["start_frame"], ents, 0) + style, "refs": imgs},
-                      "Start frame: ", (0.0, 0.08))
+    if is_continue(p):  # starts exactly on the previous Shot's final frame: reuse that file, render no start frame
+        start = dict(p["previous"]["final"])
+        start_path = str(IMAGE_DIR / start["file"])
+        if not Path(start_path).is_file():
+            raise RuntimeError(f"The previous Shot's final frame is missing: {start['file']}")
+    else:
+        start = run_image(job, img_p, {"prompt": frame_prompt(plan["start_frame"], ents, 0) + style, "refs": imgs},
+                          "Start frame: ", (0.0, 0.08))
+        start_path = str(IMAGE_DIR / start["file"])
     update(job["id"], partial={"start": start})
-    start_path = str(IMAGE_DIR / start["file"])
     # The final frame gets identity from the Element images only. Passing the start frame as a reference made
     # FLUX Klein copy its pose and composition (verified with a real render), so the payoff never appeared.
     final_prompt = frame_prompt(plan["final_frame"], ents, 0) + style
@@ -792,7 +820,7 @@ def run_enhance(job):
     return {"kind": "text", "text": text}
 
 
-# ---------------------------------------------------------------- Scenes (ordered Director Shots joined by Cuts, assembled)
+# ---------------------------------------------------------------- Scenes (ordered Director Shots joined by Cuts or Continues, assembled)
 #
 # A Scene record: {"id", "name", "created", "updated",
 #   "settings": {"who", "where", "elements": [Element names], "style", "genre", "color", "tempo", "language",
@@ -800,9 +828,11 @@ def run_enhance(job):
 #   "entries": [{"shot": director job id, "join": None for the first entry, else a JOINS value}],
 #   "assemblies": [assemble job ids, oldest first]}
 # A Shot is added in two steps like any Director Shot: a plan job (params["scene"] = {"id", "join", "after"}) that the
-# Creator reviews, then the director job rendered from it, which joins the Scene's entries when it finishes.
+# Creator reviews, then the director job rendered from it, which joins the Scene's entries when it finishes. Both jobs
+# also carry params["previous"] = {"shot", "final_frame", "motion", "final"}: the previous Shot's Plan final frame caption
+# and motion (for the brief) and its final frame result (a Continue reuses that file as its start frame).
 
-JOINS = ("cut",)  # "continue" arrives with the Continue Join
+JOINS = ("cut", "continue")
 SCENE_KEYS = ("who", "where", "style", "genre", "color", "tempo", "language", "size", "res", "fps", "quality", "seconds")
 
 
@@ -1089,6 +1119,11 @@ def director_render(r: RenderReq):
             raise HTTPException(404, "This plan's Scene no longer exists.")
         params.update({k: v for k, v in sc["settings"].items() if k != "seconds"})
         params["scene"] = sc_ref
+        params["previous"] = plan_job["params"].get("previous")
+        if sc_ref.get("join") == "continue":
+            if not params["previous"]:
+                raise HTTPException(400, "A Continue Shot needs the previous Shot's final frame.")
+            anchor_start(plan, params)  # the start frame is the existing one, whatever the page sent back
     params["plan"] = plan
     params["prompt"] = plan["title"] or plan["motion"][:80]
     job = enqueue("director", params, r.seed)
@@ -1417,7 +1452,15 @@ def add_scene_shot(scene_id: str, r: SceneShotReq):
     check_video_settings(req)
     params = req.model_dump()
     params["elements"] = list(st["elements"])
-    params["scene"] = {"id": sc["id"], "join": r.join, "after": sc["entries"][-1]["shot"]}
+    after = sc["entries"][-1]["shot"]
+    params["scene"] = {"id": sc["id"], "join": r.join, "after": after}
+    prev = jobs.get(after)
+    if prev and prev["status"] == "done" and (prev.get("result") or {}).get("final") and prev["params"].get("plan"):
+        # what the previous Shot ended on: its Plan's final frame and motion for the brief, its final frame file for a Continue
+        params["previous"] = {"shot": after, "final_frame": prev["params"]["plan"]["final_frame"],
+                              "motion": prev["params"]["plan"]["motion"], "final": prev["result"]["final"]}
+    elif r.join == "continue":
+        raise HTTPException(400, "A Continue needs the previous Shot's final frame, and it is not available.")
     params["prompt"] = f"{req.who.strip()} / {req.where.strip()} / {req.what.strip()}"
     return enqueue("plan", params, r.seed, front=True)
 
