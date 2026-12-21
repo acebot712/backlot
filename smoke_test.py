@@ -116,8 +116,8 @@ def main():
         est = call(f"/api/jobs/{vid['id']}/extend/estimate", {"seconds": 2})
         results.append(check("extend estimate", est.get("total", 0) > 0, str(est)))
         ext = wait(call(f"/api/jobs/{vid['id']}/extend", {"seconds": 2, "prompt": "the clip goes on"})["id"])
-        src = APP / ".test" / "videos" / vid["result"]["file"]
-        out = APP / ".test" / "videos" / ((ext.get("result") or {}).get("file") or "x")
+        src = APP / ".test" / "library" / "videos" / vid["result"]["file"]
+        out = APP / ".test" / "library" / "videos" / ((ext.get("result") or {}).get("file") or "x")
         dur = duration(out) if out.is_file() else 0
         results.append(check("extend makes a new, longer Generation and keeps the original",
                              ext["status"] == "done" and ext["id"] != vid["id"] and 3.5 <= dur <= 4.6 and src.is_file()
