@@ -594,10 +594,10 @@ def run_director(job):
                       "Start frame: ", (0.0, 0.08))
     update(job["id"], partial={"start": start})
     start_path = str(IMAGE_DIR / start["file"])
-    final_prompt = ("Keep the characters' identity, outfits, colors and the art style from <ref_image_0>, "
-                    "but show the new moment described here, with its new pose, action, framing and light. "
-                    + frame_prompt(plan["final_frame"], ents, 1) + style)
-    final = run_image(job, img_p, {"prompt": final_prompt, "refs": [start_path] + imgs}, "Final frame: ", (0.08, 0.16))
+    # The final frame gets identity from the Element images only. Passing the start frame as a reference made
+    # FLUX Klein copy its pose and composition (verified with a real render), so the payoff never appeared.
+    final_prompt = frame_prompt(plan["final_frame"], ents, 0) + style
+    final = run_image(job, img_p, {"prompt": final_prompt, "refs": imgs}, "Final frame: ", (0.08, 0.16))
     update(job["id"], partial={"start": start, "final": final})
     vp = dict(p, image=start_path, end_image=str(IMAGE_DIR / final["file"]), look_image=None)
     motion = plan["motion"].strip()
