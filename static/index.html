@@ -224,6 +224,7 @@ select.field { padding-right: 26px; appearance: none; background-image: linear-g
 .dock:not(:focus-within) .ptext textarea:not(:placeholder-shown) ~ .sparks { display: none; }   /* the dock border carries focus */
 .plan .sum { font-size: 12.5px; color: var(--text-2); margin: 2px 0 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .plan .sum b { color: var(--text); font-weight: 600; }
+.plan .contimg { width: 100%; border-radius: 4px; display: block; }
 .plan .cm { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); margin: 2px 0 8px; }
 .dfields { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding-top: 4px; }
 .dfields label { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--text-2); }
@@ -345,16 +346,18 @@ body.viewing .toasts { right: 398px; bottom: 24px; }
 .editbox .row input[type=range] { width: 90px; accent-color: var(--grease); }
 .editbox .tip { font-size: 12px; color: var(--text-2); margin-top: 8px; }
 .nexts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.next { display: flex; align-items: flex-start; gap: 9px; text-align: left; padding: 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--raised); color: var(--text);
+.nextstep { display: flex; align-items: flex-start; gap: 9px; text-align: left; padding: 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--raised); color: var(--text);
         transition: border-color .15s, background .15s, transform .12s; }
-.next:hover { border-color: var(--cream-line); background: var(--hover); }
-.next:active { transform: translateY(1px); }
-.next .i { color: var(--cream); margin-top: 1px; }
-.next b { display: block; font-size: 13px; font-weight: 600; }
-.next small { display: block; font-size: 11.5px; color: var(--text-2); margin-top: 2px; line-height: 1.3; }
-.next.on { border-color: var(--cream-line); background: var(--cream-soft); }
-.next.on.mark { border-color: var(--grease); background: var(--grease-soft); }
-.next.on.mark .i { color: var(--grease); }
+.nextstep:hover { border-color: var(--cream-line); background: var(--hover); }
+.nextstep:active { transform: translateY(1px); }
+.nextstep .i { color: var(--cream); margin-top: 1px; }
+.nextstep b { display: block; font-size: 13px; font-weight: 600; }
+.nextstep small { display: block; font-size: 11.5px; color: var(--text-2); margin-top: 2px; line-height: 1.3; }
+.nextstep.off { opacity: .5; cursor: default; }
+.nextstep.off:hover { border-color: var(--line); background: var(--raised); }
+.nextstep.on { border-color: var(--cream-line); background: var(--cream-soft); }
+.nextstep.on.mark { border-color: var(--grease); background: var(--grease-soft); }
+.nextstep.on.mark .i { color: var(--grease); }
 .tools { display: flex; gap: 6px; flex-wrap: wrap; }
 details.psec summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--text-2); list-style: none; display: flex; align-items: center; gap: 6px; }
 details.psec summary::-webkit-details-marker { display: none; }
@@ -386,6 +389,29 @@ details.psec[open] summary::before { transform: rotate(45deg); }
 .qi .t small { display: block; font-size: 11.5px; color: var(--text-3); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .qi .t .bar { margin-top: 6px; }
 .qi.run .t small { color: var(--text-2); }
+.drawer.wide { width: min(460px, 100vw); }
+.scard { display: block; width: calc(100% - 24px); margin: 6px 12px; padding: 10px; text-align: left; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); color: var(--text); }
+.scard:hover { border-color: var(--cream-line); }
+.scard .sstrip { display: flex; gap: 3px; background: #0b0908; padding: 4px; border-radius: 4px; margin-bottom: 8px; overflow: hidden; }
+.scard .sstrip img { height: 44px; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 2px; }
+.scard b { display: block; font-size: 13.5px; }
+.scard small { color: var(--text-2); font-size: 12px; }
+.shots { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 4px 16px; }
+.shot { position: relative; width: 96px; aspect-ratio: 16 / 10; padding: 0; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; background: #0b0908; color: var(--text-3);
+        display: flex; align-items: center; justify-content: center; }
+.shot img { width: 100%; height: 100%; object-fit: cover; }
+.shot .num { position: absolute; left: 4px; bottom: 3px; font: 600 11px var(--mono); color: var(--accent); text-shadow: 0 1px 2px #000; }
+.join { font-size: 11px; color: var(--text-3); padding: 0 2px; }
+.join.continue { color: var(--cream); }
+.nextshot { padding: 0 16px; display: flex; flex-direction: column; gap: 8px; }
+.nextshot .row { display: flex; gap: 8px; align-items: center; }
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.seg label { display: flex; gap: 8px; align-items: flex-start; padding: 9px; border: 1px solid var(--line); border-radius: 9px; background: var(--raised); cursor: pointer; }
+.seg label:has(input:checked) { border-color: var(--cream-line); background: var(--cream-soft); }
+.seg label:has(input:disabled) { opacity: .5; cursor: default; }
+.seg input { accent-color: var(--cream); margin-top: 2px; }
+.seg b { display: block; font-size: 13px; }
+.seg small { display: block; font-size: 11.5px; color: var(--text-2); }
 .qempty { padding: 26px 16px; color: var(--text-2); font-size: 13px; }
 .sheet-wrap { position: fixed; inset: 0; z-index: 35; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .55); animation: fade .2s; }
 .sheet { width: min(1040px, 94vw); height: min(680px, 88vh); background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r-lg); display: flex; flex-direction: column; overflow: hidden; box-shadow: var(--shadow); }
@@ -522,6 +548,7 @@ details.psec[open] summary::before { transform: rotate(45deg); }
   <symbol id="i-end" viewBox="0 0 24 24"><path d="M19 4.5v15"/><path d="m6.5 7 8.5 5-8.5 5z"/></symbol>
   <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.8 12S6 5.8 12 5.8 21.2 12 21.2 12 18 18.2 12 18.2 2.8 12 2.8 12z"/><circle cx="12" cy="12" r="2.8"/></symbol>
   <symbol id="i-dice" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3.5"/><circle cx="9" cy="9" r=".9"/><circle cx="15" cy="15" r=".9"/><circle cx="15" cy="9" r=".9"/><circle cx="9" cy="15" r=".9"/></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M7.5 4.5v15M16.5 4.5v15M3.5 9h4M3.5 15h4M16.5 9h4M16.5 15h4"/></symbol>
   <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 4 8.5 4.5L12 13 3.5 8.5z"/><path d="m3.5 12.5 8.5 4.5 8.5-4.5M3.5 16.2l8.5 4.3 8.5-4.3"/></symbol>
 </svg>
 
@@ -538,6 +565,7 @@ details.psec[open] summary::before { transform: rotate(45deg); }
   <div class="spacer"></div>
   <span class="engine" id="engine" title="Everything runs on this Mac"><span class="dot" id="comfyDot"></span><span id="comfyText">Checking</span></span>
   <button class="btn qbtn" id="qbtn" onclick="openQueue()" title="Queue"><svg class="i"><use href="#i-list"/></svg><span class="lbl" id="qlabel">Queue</span><span class="badge hidden" id="qcount"></span><span class="qfill" id="qfill" style="width:0"></span></button>
+  <button class="btn" onclick="openScenes()" title="Scenes: short films made of several Director shots"><svg class="i"><use href="#i-film"/></svg><span class="lbl">Scenes</span></button>
   <button class="btn" onclick="openLib('elements')" title="Your Library: Elements, uploads, Generations and templates"><svg class="i"><use href="#i-grid"/></svg><span class="lbl">Library</span></button>
   <button class="btn icon ghost" onclick="quitStudio()" title="Quit Backlot"><svg class="i"><use href="#i-power"/></svg></button>
 </header>
@@ -618,15 +646,15 @@ function ask(title, text, okLabel = 'OK', danger = false) {
     document.body.appendChild(d); d.querySelector('[data-a="1"]').focus();
   });
 }
-function askText(title, placeholder, okLabel = 'Save') {
+function askText(title, placeholder, okLabel = 'Save', multi = false) {
   return new Promise(res => {
     const d = document.createElement('div'); d.className = 'dialog';
-    d.innerHTML = `<div class="box" role="dialog" aria-modal="true"><h3>${esc(title)}</h3><input class="field" placeholder="${esc(placeholder)}">
+    d.innerHTML = `<div class="box" role="dialog" aria-modal="true"><h3>${esc(title)}</h3>${multi ? `<textarea class="field" rows="9" placeholder="${esc(placeholder)}" style="font:12.5px/1.45 var(--mono)"></textarea>` : `<input class="field" placeholder="${esc(placeholder)}">`}
       <div class="row"><button class="btn" data-a="0">Cancel</button><button class="btn primary" data-a="1">${esc(okLabel)}</button></div></div>`;
-    const inp = d.querySelector('input');
+    const inp = d.querySelector('input, textarea');
     const done = v => { d.remove(); res(v); };
     d.onclick = e => { if (e.target === d) done(null); const b = e.target.closest('[data-a]'); if (b) done(b.dataset.a === '1' ? inp.value.trim() || null : null); };
-    inp.onkeydown = e => { if (e.key === 'Enter') done(inp.value.trim() || null); if (e.key === 'Escape') { e.stopPropagation(); done(null); } };
+    inp.onkeydown = e => { if (e.key === 'Enter' && (!multi || e.metaKey || e.ctrlKey)) done(inp.value.trim() || null); if (e.key === 'Escape') { e.stopPropagation(); done(null); } };
     document.body.appendChild(d); inp.focus();
   });
 }
@@ -717,6 +745,8 @@ function estimateFor(type, p) {
     return unit ? unit * vidWork(p) : 30 + (p.quality === 'final' ? 1260 : 192) * vidWork(p) / (1280 * 704 * 97);
   }
   if (type === 'enhance' || type === 'plan') return 25;
+  if (type === 'assemble') return 30;
+  if (type === 'extend') { const m = median(runs.map(j => j.finished - j.started)); return m || 60 + 50 * (Number(p.extend_seconds) || 4); }
   if (type === 'director') { const m = median(runs.map(j => j.finished - j.started)); return m || 400; }
   return 60;
 }
@@ -932,7 +962,8 @@ function advPop(el) {
       <button class="btn icon" title="Random every time" onclick="S.seed=-1;$('seedIn').value=-1;drawBar()">${ic('dice')}</button></div>
     <div class="note">-1 picks a new seed each time. Reuse a seed with the same prompt to repeat a result.</div>` +
     (kind() === 'video' ? '<h4>Frame rate</h4>' + optList([24, 25, 30].map(f => ({ label: f + ' fps', sub: f === 24 ? 'film' : f === 30 ? 'smooth' : 'PAL',
-      on: `S.video.fps=${f};drawComposer();closePop()`, active: S.video.fps === f }))) : ''));
+      on: `S.video.fps=${f};drawComposer();closePop()`, active: S.video.fps === f }))) : '') +
+    '<h4>Recipes</h4>' + optList([{ label: 'Paste a recipe', icon: 'copy', sub: 'or paste it into the prompt', on: 'pasteRecipeDialog()' }]));
   if (!p) return;
   p.querySelector('#seedIn').addEventListener('input', e => { const n = parseInt(e.target.value, 10); S.seed = isNaN(n) ? -1 : n; drawBar(); });
 }
@@ -981,6 +1012,8 @@ addEventListener('drop', async e => {
   for (const f of e.dataTransfer.files) await uploadFile(f, dropTarget());
 });
 addEventListener('paste', async e => {
+  const text = e.clipboardData?.getData('text/plain');
+  if (isRecipe(text) && !e.target.closest?.('.dialog')) { e.preventDefault(); pasteRecipe(text); return; }
   const files = [...(e.clipboardData?.files || [])].filter(f => f.type.startsWith('image/'));
   if (!files.length || director()) return;
   e.preventDefault();
@@ -1116,8 +1149,10 @@ function describe(job) {
   return [cap(p.quality), p.res || '720p', LEGACY[p.size] || p.size, p.seconds === 'auto' ? 'Auto length' : p.seconds + ' s',
           p.fps && p.fps !== 24 ? p.fps + ' fps' : '', imgs && `${imgs} frame${imgs > 1 ? 's' : ''}`, ...look, ...vlook].filter(Boolean);
 }
-const promptOf = j => j.params.instruction ? 'Edit: ' + j.params.instruction : j.params.prompt || '';
-const isMedia = j => j.status === 'done' && ['image', 'video', 'director'].includes(j.type);
+const promptOf = j => j.type === 'extend' ? 'Longer by ' + j.params.extend_seconds + ' s' + (j.params.description ? ': ' + j.params.description : '')
+  : j.params.instruction ? 'Edit: ' + j.params.instruction : j.params.prompt || '';
+const VIDEO_KINDS = ['video', 'director', 'extend', 'assemble'];
+const isMedia = j => j.status === 'done' && ['image', ...VIDEO_KINDS].includes(j.type);
 const searchText = j => [j.params.prompt, j.params.instruction, j.params.who, j.params.where, j.params.what,
   j.params.plan && j.params.plan.title, (j.collections || []).join(' ')].filter(Boolean).join(' ').toLowerCase();
 const took = j => j.finished && j.started ? j.finished - j.started : 0;
@@ -1136,7 +1171,7 @@ function tile(job, ej) {
     let edit = '';
     if (ej) edit = `<div class="editing">${ej.status === 'queued' ? 'Edit waiting in line' : esc(ej.stage || 'Editing')}<div class="bar" style="width:70%"><div style="width:${Math.round((ej.progress || 0) * 100)}%"></div></div></div>`;
     const fresh = !seen.has(id);
-    const kindTag = job.type === 'image' ? (job.params.quality === 'max' ? 'BEST' : 'IMAGE') : job.type === 'director' ? 'SHOT' : 'VIDEO';
+    const kindTag = job.type === 'image' ? (job.params.quality === 'max' ? 'BEST' : 'IMAGE') : job.type === 'director' ? 'SHOT' : job.type === 'assemble' ? 'SCENE' : job.type === 'extend' ? 'LONGER' : 'VIDEO';
     return `<article class="tile done media-tile ${job.liked ? 'picked' : ''}" id="c_${id}" ${weight} data-open="${id}" tabindex="0" aria-label="Frame ${frameNo(job)}: ${esc(promptOf(job).slice(0, 80))}">
       <div class="tmedia" ${style}>${media}${tags.join('')}
         <button class="like ${job.liked ? 'on' : ''}" data-like="${id}" aria-label="${job.liked ? 'Unlike' : 'Like this one'}" title="${job.liked ? 'Liked. Click to unlike' : 'Like this one (L)'}">${ic(job.liked ? 'heartf' : 'heart')}</button>
@@ -1331,10 +1366,16 @@ function morePop(el, id) {
 const PLAN_FIELDS = [['camera_move', 'Camera move', 'input'], ['start_frame', 'Start frame', 'ta'], ['final_frame', 'Final frame, the payoff', 'ta'], ['motion', 'Motion and sound', 'ta']];
 const openPlans = new Set();
 function togglePlan(id) { openPlans.has(id) ? openPlans.delete(id) : openPlans.add(id); delete rendered[id]; refresh(); }
+function sceneTag(p) {
+  if (!p.scene) return '';
+  const sc = scenesById[p.scene.id];
+  return ` · ${esc(sc ? sc.name : 'Scene')}, ${p.scene.join === 'continue' ? 'carries on' : 'new angle'}`;
+}
 function planBox(job) {
   const pl = job.result.plan, p = job.params, e = job.result.estimate || {};
+  const cont = p.scene && p.scene.join === 'continue' && p.previous && p.previous.final;
   if (!openPlans.has(job.id)) return `<div class="plan" data-plan-sum="${job.id}">
-    <div class="ph">${ic('clap', 'sm')}${job.rendered ? 'Shot plan · rendered' : 'Shot plan · ready for review'}</div>
+    <div class="ph">${ic(p.scene ? 'film' : 'clap', 'sm')}${job.rendered ? 'Shot plan · rendered' : 'Shot plan · ready for review'}${sceneTag(p)}</div>
     <div style="font-size:15px;font-weight:650">${esc(pl.title || 'Untitled shot')}</div>
     ${pl.camera_move ? `<div class="cm">${ic('camera', 'sm')}${esc(pl.camera_move)}</div>` : ''}
     <p class="sum"><b>From</b> ${esc(pl.start_frame)}</p><p class="sum" style="margin-top:6px"><b>To</b> ${esc(pl.final_frame)}</p>
@@ -1343,11 +1384,13 @@ function planBox(job) {
       <button class="btn ghost" style="margin-left:auto" onclick="removeJob('${job.id}')">Remove</button></div></div>`;
   const sel = (k, vals, cur) => `<select class="field" data-k="${k}" onchange="planEstimate('${job.id}')">${vals.map(([v, l]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   return `<div class="plan" data-plan="${job.id}">
-    <div class="ph">${ic('clap', 'sm')}Shot plan · review, edit, then render</div>
+    <div class="ph">${ic(p.scene ? 'film' : 'clap', 'sm')}Shot plan · review, edit, then render${sceneTag(p)}</div>
     <input type="text" class="field ptitle" data-f="title" value="${esc(pl.title)}" aria-label="Title">
-    ${PLAN_FIELDS.map(([k, l, t]) => `<label>${l}</label>` + (t === 'input' ? `<input type="text" class="field" data-f="${k}" value="${esc(pl[k])}">` : `<textarea class="field" data-f="${k}">${esc(pl[k])}</textarea>`)).join('')}
+    ${PLAN_FIELDS.map(([k, l, t]) => k === 'start_frame' && cont
+      ? `<label>Start frame: where the last shot ended</label><img class="contimg" src="${p.previous.final.url}" alt="The last frame of the previous shot"><input type="hidden" data-f="start_frame" value="${esc(pl[k])}">`
+      : `<label>${l}</label>` + (t === 'input' ? `<input type="text" class="field" data-f="${k}" value="${esc(pl[k])}">` : `<textarea class="field" data-f="${k}">${esc(pl[k])}</textarea>`)).join('')}
     ${pl.why ? `<div class="why">${esc(pl.why)}</div>` : ''}
-    <div class="prow">${sel('res', [['480p', '480p'], ['720p', '720p'], ['1080p', '1080p']], p.res)}${sel('quality', [['draft', 'Draft'], ['final', 'Final']], p.quality)}
+    <div class="prow">${p.scene ? '<span class="est">Size and quality follow the scene.</span>' : sel('res', [['480p', 'Small'], ['720p', 'Medium'], ['1080p', 'Large']], p.res) + sel('quality', [['draft', 'Preview'], ['final', 'Final']], p.quality)}
       <span class="est num" data-est>Render ${approx(e.total || 0)}</span></div>
     ${job.rendered ? '<div class="why">Sent to render. Edit and render again for another take.</div>' : ''}
     <div class="pacts"><button class="btn primary" onclick="renderPlan('${job.id}')">${ic('play', 'sm')}Approve and render</button>
@@ -1369,7 +1412,7 @@ async function planEstimate(id) {
 async function renderPlan(id) {
   const job = byId[id], { plan, set } = planValues(id), p = job.params;
   plan.why = job.result.plan.why || '';
-  const body = { who: p.who, where: p.where, what: p.what, size: p.size, res: set.res, quality: set.quality, seconds: p.seconds, fps: p.fps,
+  const body = { who: p.who, where: p.where, what: p.what, size: p.size, res: set.res || p.res, quality: set.quality || p.quality, seconds: p.seconds, fps: p.fps,
                  seed: job.seed, style: p.style, genre: p.genre, color: p.color, tempo: p.tempo, language: p.language, camera: p.camera || 'auto', plan_id: id, plan };
   try { await post('/api/director/render', body); toast('Rendering the shot: start frame, final frame, then video.', 'ok'); refresh(); } catch (e) { fail(e); }
 }
@@ -1400,12 +1443,12 @@ function drawViewer(force = false) {
   const media = isImg ? `<img id="vimg" src="${r.url}" alt="">` : `<video src="${r.url}" controls autoplay loop playsinline></video>`;
   const editing = ej ? `<div class="editing">${ej.status === 'queued' ? 'Edit waiting in queue' : esc(ej.stage || 'Editing')}<div class="bar"><div style="width:${Math.round((ej.progress || 0) * 100)}%"></div></div></div>` : '';
   const when = new Date(job.created * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-  const kindLabel = ({ image: 'Image', video: 'Video', director: 'Director shot' })[job.type];
+  const kindLabel = ({ image: 'Image', video: 'Video', director: 'Director shot', extend: 'Longer video', assemble: 'Scene film' })[job.type];
   let ph = `<div class="phead"><span class="fno num">${frameNo(job)}</span><b>${kindLabel}</b><span class="muted">${esc(when)}</span>
     <button class="btn icon ghost pickbtn ${job.liked ? 'on' : ''}" onclick="likeJob('${vid}')" title="${job.liked ? 'Liked. Click to unlike (L)' : 'Like this one (L)'}" aria-label="${job.liked ? 'Unlike' : 'Like'}">${ic(job.liked ? 'heartf' : 'heart')}</button>
     <button class="btn icon ghost" onclick="closeViewer()" aria-label="Close" style="margin-left:0">${ic('x')}</button></div>`;
   // what next: every frame is a doorway to the next creative step
-  const nx = (icon, t, d, on, cls = '') => `<button class="next ${cls}" onclick="${on}">${ic(icon)}<span><b>${t}</b><small>${d}</small></span></button>`;
+  const nx = (icon, t, d, on, cls = '') => `<button class="nextstep ${cls}" onclick="${on}">${ic(icon)}<span><b>${t}</b><small>${d}</small></span></button>`;
   ph += `<div class="psec"><h3>What next?</h3><div class="nexts">` + (isImg
     ? nx('play', 'Bring it to life', 'Turn this picture into a video', `closeViewer();animateJob('${vid}')`) +
       nx('brush', 'Change one part', 'Paint over it, say what to change', `openEdit(true)`, editMode === 'area' ? 'on mark' : '') +
@@ -1413,15 +1456,21 @@ function drawViewer(force = false) {
       nx('palette', 'Try another look', 'Same idea in a new style', `restylePop(this,'${vid}')`) +
       nx('shuffle', 'More like this', 'Same idea, a new take', `variationPop(this,'${vid}')`) +
       nx('user', 'Make it a character', 'Reuse it anywhere with @', `makeElement('${vid}')`)
-    : nx('shuffle', 'More like this', 'Same idea, a new take', `variationPop(this,'${vid}')`) +
-      nx('palette', 'Try another look', 'Same idea in a new style', `restylePop(this,'${vid}')`) +
-      nx('reuse', job.type === 'director' ? 'Plan a new take' : 'Start from this idea', 'Load it into the composer', `closeViewer();reuse('${vid}')`)) + `</div></div>`;
+    : (['video', 'director'].includes(job.type) ? nx('shuffle', 'More like this', 'Same idea, a new take', `variationPop(this,'${vid}')`) +
+       nx('palette', 'Try another look', 'Same idea in a new style', `restylePop(this,'${vid}')`) : '') +
+      (canExtend(job) ? nx('clock', 'Make it longer', 'Keep it, add more seconds', `extendPop(this,'${vid}')`)
+                      : nx('clock', 'Make it longer', 'Not at this size; Medium 16:9 works', '', 'off')) +
+      (job.type === 'director' ? (sceneOf(vid) ? nx('film', 'Open its scene', 'Add the next shot', `closeViewer();openScenes('${sceneOf(vid).id}')`)
+                                               : nx('film', 'Make it a scene', 'Grow this shot into a story', `startScene('${vid}')`)) : '') +
+      (job.type === 'assemble' && job.params.scene_id ? nx('film', 'Open the scene', 'Change shots, make it again', `closeViewer();openScenes('${job.params.scene_id}')`) : '') +
+      (['video', 'director'].includes(job.type) ? nx('reuse', job.type === 'director' ? 'Plan a new take' : 'Start from this idea', 'Load it into the composer', `closeViewer();reuse('${vid}')`) : '')) + `</div></div>`;
   if (isImg && (editMode || ej)) {
     ph += `<div class="psec editbox"><h3>${ic(brush ? 'brush' : 'wand', 'sm')}${brush ? 'Change one part' : 'Change the picture'}</h3>
       <textarea class="field" id="editIn" placeholder="${brush ? 'What goes in the painted area? e.g. a red umbrella' : 'What should change? e.g. make the sky stormy'}" ${ej ? 'disabled' : ''}>${esc(instr)}</textarea>
       ${brush ? `<div class="row"><span class="muted" style="font-size:12px">Brush size</span><input type="range" min="10" max="160" value="${brushSize}" oninput="brushSize=+this.value" aria-label="Brush size"><button class="btn ghost" onclick="clearMask()">Clear</button></div>` : ''}
-      <div class="row"><button class="btn ghost" style="margin-left:auto" onclick="closeEdit()">Cancel</button><button class="btn primary" onclick="applyEdit()" ${ej ? 'disabled' : ''}>Change it</button></div>
-      <div class="tip">${ej ? 'A change is developing on this picture.' : brush ? 'Paint over the part to change. Everything outside it stays exactly as it is.' : 'Your change becomes a new version. You can always step back.'}</div></div>`;
+      <div class="row">${brush ? `<button class="btn" id="removeBtn" onclick="applyEdit(true)" ${ej || !painted ? 'disabled' : ''} title="Erase what you painted and fill in what belongs behind it">${ic('trash', 'sm')}Remove it</button>` : ''}
+        <button class="btn ghost" style="margin-left:auto" onclick="closeEdit()">Cancel</button><button class="btn primary" onclick="applyEdit()" ${ej ? 'disabled' : ''}>Change it</button></div>
+      <div class="tip">${ej ? 'A change is developing on this picture.' : brush ? 'Paint over something, then say what goes there, or press Remove it to erase it. Everything outside stays exactly as it is.' : 'Your change becomes a new version. You can always step back.'}</div></div>`;
   }
   if (job.versions && job.versions.length > 1) {
     const vi = job.vidx, n = job.versions.length, ins = job.versions[vi].instruction;
@@ -1441,6 +1490,7 @@ function drawViewer(force = false) {
   ph += `<div class="psec"><div class="tools">
     <button class="btn" onclick="collectPop(this,'${vid}')">${ic('book', 'sm')}${(job.collections || []).length ? esc(job.collections.join(', ')) : 'Add to collection'}</button>
     ${isImg ? `<button class="btn" onclick="useResult('${vid}',this)">${ic('image', 'sm')}Use in a new one</button>` : ''}
+    ${['image', 'video', 'director'].includes(job.type) ? `<button class="btn" onclick="copyRecipe('${vid}')" title="How this was made, as text you can keep or share, then paste back to make it again">${ic('copy', 'sm')}Copy recipe</button>` : ''}
     <button class="btn icon" onclick="downloadJob('${vid}')" title="Download">${ic('down', 'sm')}</button>
     <button class="btn icon" onclick="reveal('${vid}')" title="Show in Finder">${ic('folder', 'sm')}</button>
     <button class="btn icon danger" onclick="deleteJob('${vid}')" title="Move to Trash">${ic('trash', 'sm')}</button></div></div>`;
@@ -1501,7 +1551,7 @@ function setupBrush() {
       ctx.strokeStyle = col; ctx.lineWidth = brushSize * s; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
     }
-    painted = true;
+    if (!painted) { painted = true; const rb = $('removeBtn'); if (rb) rb.disabled = false; }
   };
   const cur = $('bcur');
   cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); const p = pt(e); last = p; stroke(p, p, p[2]); };
@@ -1522,13 +1572,148 @@ function maskDataUrl() {
   c.drawImage(maskCv, 0, 0);
   return out.toDataURL('image/png');
 }
-async function applyEdit() {
-  const ta = $('editIn'), instruction = ta && ta.value.trim();
-  if (!instruction) { ta && ta.focus(); toast('Describe the change first.'); return; }
-  if (brush && !painted) { toast('Paint the area to change, or turn off Select area to edit the whole image.'); return; }
+async function applyEdit(remove = false) {
+  const ta = $('editIn'), instruction = remove ? '' : ta && ta.value.trim();
+  if (!remove && !instruction) { ta && ta.focus(); toast(brush ? 'Say what goes in the painted area, or press Remove it.' : 'Describe the change first.'); return; }
+  if (brush && !painted) { toast('Paint over the part first.'); return; }
   const body = { instruction, quality: byId[vid].params.quality || 'fast' };
   if (brush) body.mask = maskDataUrl();
-  try { await post(`/api/jobs/${vid}/edit`, body); ta.value = ''; brush = null; editMode = null; toast('Developing your change. It becomes the next version.', 'ok'); drawViewer(true); refresh(); } catch (e) { fail(e); }
+  try { await post(`/api/jobs/${vid}/edit`, body); if (ta) ta.value = ''; brush = null; editMode = null; toast(remove ? 'Removing it. The result becomes the next version.' : 'Developing your change. It becomes the next version.', 'ok'); drawViewer(true); refresh(); } catch (e) { fail(e); }
+}
+
+// ---------- Scenes: several Director shots joined into one short film
+let scenesList = [], scenesById = {}, sceneTick = 0;
+async function loadScenes() {
+  try { scenesList = (await api('/api/scenes')).scenes; } catch { return; }
+  scenesById = {}; scenesList.forEach(sc => scenesById[sc.id] = sc);
+}
+const sceneOf = shotId => scenesList.find(sc => sc.entries.some(e => e.shot === shotId));
+async function startScene(id) {
+  try { const sc = await post('/api/scenes', { from_job: id }); await loadScenes(); closeViewer(); openScenes(sc.id); toast('Scene started with this shot. Add what happens next.', 'ok'); }
+  catch (e) { fail(e); }
+}
+let openSceneId = null;
+async function openScenes(id = null) {
+  closeQueue(); closeLib(); openSceneId = id;
+  await loadScenes();
+  const s = document.createElement('div'); s.className = 'scrim'; s.id = 'sscrim'; s.onclick = closeScenes;
+  const d = document.createElement('aside'); d.className = 'drawer wide'; d.id = 'sdrawer'; d.setAttribute('aria-label', 'Scenes');
+  document.body.append(s, d); drawScenes(true);
+}
+function closeScenes() { $('sscrim')?.remove(); $('sdrawer')?.remove(); openSceneId = null; }
+const shotThumb = j => j && j.result ? (j.result.final || j.result.start || {}).url : '';
+let sceneKey = '';
+function drawScenes(force = false) {
+  const d = $('sdrawer'); if (!d) return;
+  const sc = openSceneId && scenesById[openSceneId];
+  const key = JSON.stringify(sc || scenesList.map(x => [x.id, x.entries.length, x.pending.length])) + jobsCache.filter(isActive).length;
+  if (!force && key === sceneKey) return;
+  if (!force && d.contains(document.activeElement) && document.activeElement.matches('textarea, input, select')) return;   // never clobber typing
+  sceneKey = key;
+  if (!sc) {
+    d.innerHTML = `<div class="dh"><b>Scenes</b><span class="muted">short films from Director shots</span><button class="btn icon ghost" onclick="closeScenes()" aria-label="Close">${ic('x')}</button></div><div class="db">` +
+      (scenesList.length ? scenesList.map(x => {
+        const shots = x.entries.map(e => byId[e.shot]).filter(Boolean);
+        return `<button class="scard" onclick="openSceneId='${x.id}';drawScenes(true)"><div class="sstrip">${shots.slice(0, 5).map(j => `<img src="${shotThumb(j)}" alt="">`).join('')}</div>
+          <b>${esc(x.name)}</b><small>${x.entries.length} ${x.entries.length === 1 ? 'shot' : 'shots'}${x.pending.length ? ` · ${x.pending.length} in progress` : ''}${x.assemblies.length ? ' · film made' : ''}</small></button>`;
+      }).join('') : `<div class="qempty">A Scene is a short film: several Director shots, one after another. Open any Director shot and choose <b>Make it a scene</b> to start one.</div>`) + '</div>';
+    return;
+  }
+  const shots = sc.entries.map((e, i) => ({ e, j: byId[e.shot], i }));
+  const pend = sc.pending.map(p => ({ p, j: byId[p.job] }));
+  const films = sc.assemblies.map(id => byId[id]).filter(Boolean);
+  const allDone = shots.every(x => x.j && x.j.status === 'done');
+  const lastDone = shots.length && shots[shots.length - 1].j && shots[shots.length - 1].j.result && shots[shots.length - 1].j.result.final;
+  d.innerHTML = `<div class="dh"><button class="btn icon ghost" onclick="openSceneId=null;drawScenes(true)" aria-label="All scenes">${ic('left')}</button><b>${esc(sc.name)}</b>
+      <button class="btn icon ghost" onclick="closeScenes()" aria-label="Close">${ic('x')}</button></div><div class="db">
+    <h4>Shots, in order</h4><div class="shots">${shots.map(({ e, j, i }) => `${i ? `<span class="join ${e.join}" title="${e.join === 'continue' ? 'Carries on from the frame before' : 'Cuts to a new angle'}">${e.join === 'continue' ? 'carries on' : 'cut'}</span>` : ''}
+      <button class="shot" onclick="closeScenes();openViewer('${e.shot}')">${j && shotThumb(j) ? `<img src="${shotThumb(j)}" alt="">` : ic('clap')}<span class="num">${i + 1}</span></button>`).join('')}</div>
+    ${pend.length ? `<h4>In progress</h4>` + pend.map(({ p, j }) => `<div class="qi"><div class="thumb">${ic(p.type === 'plan' ? 'clap' : 'film')}</div><div class="t">
+        <p>${p.type === 'plan' && p.status === 'done' ? 'A plan is ready for your review' : p.type === 'plan' ? 'Planning the next shot' : 'Rendering the next shot'}</p>
+        <small>${p.join === 'continue' ? 'Carries on from the last frame' : 'New angle'}${j && isActive(j) ? ' · ' + approx(remaining(j)) + ' left' : ''}</small></div>
+        ${p.type === 'plan' && p.status === 'done' ? `<button class="btn primary" onclick="reviewScenePlan('${p.job}')">Review</button>` : '<span></span>'}</div>`).join('') : ''}
+    <h4>What happens next?</h4>
+    <div class="nextshot">
+      <textarea class="field" id="sWhat" rows="3" placeholder="e.g. Foxy hears a bell and runs toward the village lights"></textarea>
+      <div class="seg" role="radiogroup" aria-label="How the next shot joins">
+        <label><input type="radio" name="sjoin" value="continue" ${lastDone ? 'checked' : 'disabled'}><span><b>Carry on</b><small>starts exactly where the last shot ended</small></span></label>
+        <label><input type="radio" name="sjoin" value="cut" ${lastDone ? '' : 'checked'}><span><b>New angle</b><small>same characters and look, a fresh view</small></span></label>
+      </div>
+      <div class="row"><select class="field" id="sCam" style="width:auto"><option value="auto">Camera: let Backlot choose</option>${CAMS.slice(1).map(([k, l]) => `<option value="${k}">Camera: ${l}</option>`).join('')}</select>
+        <button class="btn primary" style="margin-left:auto" onclick="addSceneShot('${sc.id}')">${ic('clap', 'sm')}Plan the next shot</button></div>
+    </div>
+    <h4>The film</h4>
+    <div class="row" style="padding:0 16px">${allDone ? `<button class="btn primary" onclick="assembleScene('${sc.id}')">${ic('film', 'sm')}${films.length ? 'Make the film again' : 'Make the film'}</button>` : '<span class="muted" style="font-size:12.5px">Finish every shot, then make the film.</span>'}</div>
+    ${films.map(f => `<div class="qi" ${isMedia(f) ? `style="cursor:pointer" onclick="closeScenes();openViewer('${f.id}')"` : ''}><div class="thumb">${ic('film')}</div><div class="t"><p>${isMedia(f) ? 'The film' : isActive(f) ? 'Making the film' : cap(f.status)}</p>
+      <small class="num">${f.result && f.result.seconds ? Math.round(f.result.seconds) + ' s' : isActive(f) ? approx(remaining(f)) + ' left' : ''}</small></div><span></span></div>`).join('')}
+  </div>`;
+}
+async function addSceneShot(id) {
+  const what = $('sWhat').value.trim();
+  if (!what) { $('sWhat').focus(); toast('Say what happens next.'); return; }
+  const join = document.querySelector('input[name="sjoin"]:checked')?.value || 'cut';
+  try { await post(`/api/scenes/${id}/shots`, { what, join, camera: $('sCam').value }); toast('Planning the next shot. Review it when it is ready.', 'ok'); await loadScenes(); drawScenes(true); refresh(); }
+  catch (e) { fail(e); }
+}
+function reviewScenePlan(jobId) { closeScenes(); openPlans.add(jobId); delete rendered[jobId]; refresh().then(() => $('c_' + jobId)?.scrollIntoView({ block: 'center', behavior: 'smooth' })); }
+async function assembleScene(id) {
+  try { await post(`/api/scenes/${id}/assemble`, {}); toast('Making the film from your shots. It appears as a new frame.', 'ok'); await loadScenes(); drawScenes(true); refresh(); }
+  catch (e) { fail(e); }
+}
+
+// ---------- Make it longer (Extend): LTX extends only at sizes on its 64 px grid
+function canExtend(job) {
+  if (!VIDEO_KINDS.includes(job.type)) return false;
+  const a = LEGACY[job.params.size] || job.params.size, dims = OPT.video_sizes[job.params.res || '720p'];
+  const wh = dims && dims[a]; return !!wh && wh[0] % 64 === 0 && wh[1] % 64 === 0;
+}
+function extendPop(el, id) {
+  const p = openPop(el, `<h4>Make it longer</h4><div class="note">The video you have stays as it is. Backlot adds seconds after its last moment and saves a new, longer video.</div>
+    <div class="row"><select class="field" id="xSec" style="width:auto">${[2, 3, 4, 5, 6, 8, 10].map(n => `<option value="${n}" ${n === 4 ? 'selected' : ''}>${n} more seconds</option>`).join('')}</select></div>
+    <div class="row"><textarea class="field" id="xWhat" rows="2" placeholder="What happens next? Optional. Leave empty to carry on as it is."></textarea></div>
+    <div class="row"><span class="muted num" id="xEst" style="font-size:12px"></span><button class="btn primary" id="xGo" style="margin-left:auto">Make it longer</button></div>`);
+  if (!p) return;
+  const body = () => ({ seconds: Number(p.querySelector('#xSec').value), prompt: p.querySelector('#xWhat').value.trim(), seed: -1 });
+  const est = async () => { try { const e = await post(`/api/jobs/${id}/extend/estimate`, body()); p.querySelector('#xEst').textContent = 'Takes ' + approx(e.total); } catch (e) { p.querySelector('#xEst').textContent = e.message; } };
+  p.querySelector('#xSec').onchange = est; est();
+  p.querySelector('#xGo').onclick = async () => {
+    try { await post(`/api/jobs/${id}/extend`, body()); closePop(); toast('Making it longer. The longer video appears as a new frame.', 'ok'); refresh(); } catch (e) { fail(e); }
+  };
+}
+// ---------- Recipes: how a Generation was made, as text to keep, share and paste back
+async function copyRecipe(id) {
+  try { const r = await api(`/api/jobs/${id}/recipe`); await navigator.clipboard.writeText(r.recipe); toast('Recipe copied. Paste it into Backlot any time to make it again.', 'ok'); }
+  catch (e) { fail(e); }
+}
+const isRecipe = t => /^\s*Backlot Recipe v/i.test(t || '');
+async function pasteRecipe(text) {
+  let r;
+  try { r = await post('/api/recipe/parse', { text }); } catch (e) { fail(e); return; }
+  const q = r.request, presets = ['style', 'genre', 'color', 'tempo', 'language', 'camera'];
+  for (const k of presets) if (q[k] !== undefined) S.preset[k] = q[k] || 'auto';
+  if (q.seed !== undefined) S.seed = q.seed;
+  if (r.kind === 'image') {
+    Object.assign(S.image, { aspect: q.size || '1:1', quality: q.quality || 'fast', count: 1 }); refs = [];
+    $('prompt').value = q.prompt; setMode('image');
+  } else if (r.kind === 'video') {
+    Object.assign(S.video, { aspect: q.size, res: q.res, quality: q.quality, seconds: String(q.seconds), fps: q.fps, count: 1 });
+    slots.start = slots.end = slots.look = null; $('prompt').value = q.prompt; setMode('video');
+  } else {
+    Object.assign(S.video, { aspect: q.size, res: q.res, quality: q.quality, seconds: String(q.seconds), fps: q.fps });
+    $('dWho').value = q.who; $('dWhere').value = q.where; $('dWhat').value = q.what; setMode('director');
+  }
+  const notes = [...(r.reattach || []).map(x => `This recipe used ${x.count > 1 ? x.count + ' of your images' : 'your image'} as ${x.label}. Add ${x.count > 1 ? 'them' : 'it'} again.`),
+                 ...(r.warnings || [])];
+  if (r.kind === 'director' && q.plan && r.endpoint) {
+    window._recipe = r;
+    toast('Recipe loaded. It includes a planned shot.', 'ok', { label: 'Render that plan', run: async () => { try { await post(_recipe.endpoint, _recipe.request); toast('Rendering the planned shot.', 'ok'); refresh(); } catch (e) { fail(e); } } });
+  } else toast('Recipe loaded into the composer. Press Create when you are ready.', 'ok');
+  notes.forEach(n => toast(n, '', null, 9000));
+}
+async function pasteRecipeDialog() {
+  closePop();
+  const t = await askText('Paste a recipe', 'Backlot Recipe v1 ...', 'Load it', true);
+  if (t) pasteRecipe(t);
 }
 
 // ============================================================ result actions
@@ -1806,6 +1991,7 @@ addEventListener('keydown', e => {
     if (popEl) { closePop(); return; }
     if ($('libWrap')) { closeLib(); return; }
     if ($('qdrawer')) { closeQueue(); return; }
+    if ($('sdrawer')) { closeScenes(); return; }
     if (editMode) { closeEdit(); return; }
     if (vid) { closeViewer(); return; }
     return;
@@ -1837,7 +2023,8 @@ async function refresh() {
   for (const k in byId) delete byId[k];
   const edits = {};
   data.jobs.forEach(j => { byId[j.id] = j; if (j.params.edit_of && isActive(j)) edits[j.params.edit_of] = j; });
-  drawCollFilter(); drawFeed(edits); drawQueueButton(); drawQueue(); drawHint(); checkEnhance(); drawViewer();
+  if (sceneTick++ % 4 === 0 || $('sdrawer')) await loadScenes();
+  drawCollFilter(); drawFeed(edits); drawQueueButton(); drawQueue(); drawHint(); checkEnhance(); drawViewer(); drawScenes();
   const g = $('go'); if (g && !g.disabled) g.innerHTML = goLabel();
 }
 async function quitStudio() {
