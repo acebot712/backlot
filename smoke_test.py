@@ -168,6 +168,37 @@ def main():
         except urllib.error.HTTPError as err:
             results.append(check("bad mask rejected", err.code == 400, str(err.code)))
 
+        # Remove: a Region edit with a painted area and no description
+        before = root["result"]["file"]
+        rm = call(f"/api/jobs/{img['id']}/edit", {"mask": "data:image/png;base64," + base64.b64encode(png).decode()})
+        rm_mask = rm["params"].get("mask", "")
+        end = time.time() + 60
+        while time.time() < end:
+            js = call("/api/jobs")["jobs"]
+            root = next(x for x in js if x["id"] == img["id"])
+            rm_job = next((x for x in js if x["id"] == rm["id"]), None)
+            if len(root.get("versions", [])) == 3 or (rm_job and rm_job["status"] in ("failed", "cancelled")):
+                break
+            time.sleep(0.3)
+        latest = root.get("versions", [{}])[-1]
+        rin = (latest.get("runner_inputs") or {}).get("image") or {}
+        results.append(check("remove becomes a version", len(root.get("versions", [])) == 3 and latest.get("instruction") == "Remove",
+                             f"versions={len(root.get('versions', []))} instruction={latest.get('instruction')}"))
+        results.append(check("remove sends the removal prompt and the painted area to the image runner",
+                             "plausibly belongs behind it" in rin.get("prompt", "") and rin.get("mask") == rm_mask
+                             and rin.get("refs") == [str(APP / ".test" / "library" / "images" / before)], json.dumps(rin)[:400]))
+        call(f"/api/jobs/{img['id']}/undo", {})
+        root = next(x for x in call("/api/jobs")["jobs"] if x["id"] == img["id"])
+        results.append(check("undo after remove returns the previous version", root["result"]["file"] == before and root["vidx"] == 1,
+                             f"file={root['result']['file']} vidx={root.get('vidx')}"))
+        Path(rm_mask).unlink(missing_ok=True)
+        try:
+            call(f"/api/jobs/{img['id']}/edit", {"instruction": "  "})
+            results.append(check("no description and no painted area refused", False, "accepted"))
+        except urllib.error.HTTPError as err:
+            msg = json.loads(err.read()).get("detail", "")
+            results.append(check("no description and no painted area refused", err.code == 400 and "paint" in msg, f"{err.code} {msg}"))
+
         # a relocated output folder, set by editing the config, is where new images land and are served from
         stop_server(srv)
         moved = Path(tempfile.mkdtemp(prefix="backlot-images-"))

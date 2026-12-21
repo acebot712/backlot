@@ -717,7 +717,10 @@ def worker():
                         root["vidx"] = 0
                     # a new edit after an undo replaces the redo branch (its files stay on disk)
                     del root["versions"][root["vidx"] + 1:]
-                    root["versions"].append(dict(result, instruction=job["params"]["instruction"]))
+                    version = dict(result, instruction=job["params"]["instruction"])
+                    if "runner_inputs" in job:  # test mode: keep what the runner received once the edit job is gone
+                        version["runner_inputs"] = job["runner_inputs"]
+                    root["versions"].append(version)
                     set_version(root, len(root["versions"]) - 1)
                     jobs.pop(job_id)  # the edit lives on as a version of its root card
                 save_state()
@@ -895,7 +898,7 @@ async def upload(file: UploadFile = File(...)):
 
 
 class EditReq(BaseModel):
-    instruction: str
+    instruction: str = ""  # empty with a mask is a Remove
     quality: str = "fast"
     mask: str | None = None  # data:image/png;base64 at the image's own size: white = change, black = keep
 
@@ -933,6 +936,11 @@ def enhance(r: EnhanceReq):
     return enqueue("enhance", {"prompt": r.prompt.strip(), "kind": r.kind}, -1, front=True)
 
 
+# Remove is a Region edit with no description: this fixed change fills the painted area
+REMOVE_INSTRUCTION = ("remove what is in the painted area and fill it with what plausibly belongs behind it, "
+                      "matching the surroundings")
+
+
 def current_path(job):
     return str(IMAGE_DIR / job["result"]["file"])
 
@@ -943,14 +951,16 @@ def edit(job_id: str, r: EditReq):
     root = jobs.get(job_id)
     if not root or root["type"] != "image" or root["status"] != "done":
         raise HTTPException(400, "Only finished images can be edited.")
-    if not r.instruction.strip():
-        raise HTTPException(400, "Describe the edit.")
+    instruction = r.instruction.strip()
+    if not instruction and not r.mask:
+        raise HTTPException(400, "Describe the edit, or paint over something to remove it.")
     if any(j.get("params", {}).get("edit_of") == job_id and j["status"] in ("queued", "running") for j in jobs.values()):
         raise HTTPException(400, "This image already has an edit in progress.")
-    prompt = (f"In <ref_image_0>, {r.instruction.strip().rstrip('.')}. "
+    change = instruction.rstrip(".") if instruction else REMOVE_INSTRUCTION
+    prompt = (f"In <ref_image_0>, {change}. "
               "Keep everything else in the image unchanged: composition, lighting, colors and all other details.")
     params = {"prompt": prompt, "size": "ref", "quality": r.quality, "seed": -1,
-              "refs": [current_path(root)], "edit_of": job_id, "instruction": r.instruction.strip()}
+              "refs": [current_path(root)], "edit_of": job_id, "instruction": instruction or "Remove"}
     if r.mask:
         params["mask"] = save_mask(r.mask)
     return enqueue("image", params, -1, resolve("image", params))
