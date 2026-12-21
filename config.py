@@ -55,18 +55,19 @@ def is_existing_install(folder):
     return any((Path(folder) / m).exists() for m in LIBRARY_MARKERS)
 
 
-def load(path, migrate=True):
+def load(path, migrate=True, write=True):
     """Read the config at path, writing it first if missing. Returns every location as an absolute Path
     and comfyui_port as a number.
 
-    migrate=False always writes the plain defaults (test mode uses this so it never points at real data)."""
+    migrate=False always writes the plain defaults (test mode uses this so it never points at real data).
+    write=False works out the same locations without writing anything (setup's dry run uses this)."""
     path = Path(path)
     base = path.parent
     fill = LEGACY if migrate and is_existing_install(base) else DEFAULTS
     raw = json.loads(path.read_text()) if path.exists() else {}
     missing = {k: v for k, v in fill.items() if k not in raw}
-    if missing:  # a new file, or one from before a key existed: write the missing keys in so the Creator sees them
-        raw.update(missing)
+    raw.update(missing)
+    if missing and write:  # a new file, or one from before a key existed: write the missing keys in so the Creator sees them
         base.mkdir(parents=True, exist_ok=True)
         tmp = path.with_name(path.name + ".tmp")
         tmp.write_text(json.dumps(raw, indent=2) + "\n")
