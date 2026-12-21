@@ -8,7 +8,7 @@ Scope and vocabulary come from `CONTEXT.md` and ADRs 0001 (local only, solo Crea
 
 A Creator who wants to make images and short films with open models on their own Mac has no single, polished place to do it. The cloud studios (Higgsfield, ChatGPT Images) are good, but they cost credits, need an account and send everything to a server. The local tools are node graphs or single-model scripts that make one clip at a time with no story flow, no way to carry a character across shots and no way to fix part of an image.
 
-The current app already makes images, videos and single Director **Shots** locally. It cannot yet tell a short story across several Shots, remove an unwanted object, make a clip longer, or let the Creator keep and reproduce exactly how something was made. It also still carries a working name that collides with an existing project, so it is not ready to be published.
+The current app already makes images, videos and single Director **Shots** locally. It cannot yet tell a short story across several Shots, remove an unwanted object, make a clip longer, or let the Creator keep and reproduce exactly how something was made. It also still carries a working name that collides with an existing project, and it only runs on the machine it was hand-built on: its paths point at one person's folders, it needs a separately installed desktop app with models placed by hand, and about 105 GB of models must be found, licensed and downloaded without guidance. A stranger who finds it on GitHub could not get it running.
 
 ## Solution
 
@@ -18,7 +18,8 @@ Backlot v1: the existing studio, renamed and extended with four things a solo Cr
 2. **Region edit and Remove**: the Creator paints an area of an image and describes a change, or paints an object and removes it. Each result is a new version of the same **Generation** with undo and redo.
 3. **Extend**: the Creator makes an existing video longer from its last moment, keeping what is already there.
 4. **Recipes**: the Creator copies how any Generation was made as plain text and pastes it back later to reproduce or remix it.
-5. **Launch readiness**: the name Backlot everywhere the Creator sees it, a README with measured hardware tiers, honest limits and a demo, and the smoke test passing.
+5. **One-command install**: a new Creator runs one command in Terminal. A setup step checks their Mac, installs everything Backlot needs into its own folder, walks them through the two model licenses, downloads only the models their Mac can use, and finishes by opening Backlot in the browser. After that, `backlot` starts it and `backlot stop` quits it. No separate desktop app, no Homebrew, no hand-placed models.
+6. **Launch readiness**: the name Backlot everywhere the Creator sees it, a README with measured hardware tiers, honest limits and a demo, and the smoke test passing.
 
 Everything stays **Local**: no network after models are downloaded, no accounts, no credits.
 
@@ -82,14 +83,37 @@ Everything stays **Local**: no network after models are downloaded, no accounts,
 
 ### Launch readiness
 
-45. As a Creator, I want the app to be called Backlot in the Dock, the window title and the page, so that the name is consistent.
+45. As a Creator, I want Backlot to be called Backlot in the terminal command, the browser tab and the page, so that the name is consistent.
 46. As a Creator, I want my existing Generations, Elements, Collections and jobs to keep working after the rename, so that I lose nothing.
 47. As a visitor on GitHub, I want a README that says in one line what Backlot is and that nothing leaves my Mac, so that I know at once whether it is for me.
 48. As a visitor, I want the README to state which Macs are supported for images and for video, with numbers that were actually measured, so that I do not install something that will not run.
 49. As a visitor, I want a short demo video of a Director Scene in the README, so that I can see the quality before installing.
 50. As a visitor, I want honest limits listed (render times, model sizes, what is not supported), so that my expectations are right.
-51. As a visitor, I want clear install steps including model downloads and disk space, so that I can get running without guessing.
+51. As a visitor, I want the README to show the install as one command I can copy, so that getting started is obvious.
 52. As a contributor, I want a fast smoke test that needs no models, so that I can check my change in seconds.
+
+### One-command install
+
+53. As a new Creator, I want to install Backlot by pasting one command into Terminal, so that I do not have to follow a long list of steps.
+54. As a new Creator, I want the installer to check my Mac first (Apple Silicon, memory, free disk, macOS version) and tell me plainly what I can run, so that I do not download 100 GB for something my Mac cannot use.
+55. As a new Creator on a 16 GB Mac, I want an "images only" install that skips the video and planner models, so that I can still use Backlot.
+56. As a new Creator, I want to see the total download size and disk space needed before anything downloads, so that I can decide whether to go ahead.
+57. As a new Creator, I want the installer to set up every tool Backlot needs inside Backlot's own folder, without asking me to install Homebrew, Python or a separate desktop app, so that nothing else on my Mac changes.
+58. As a new Creator, I want the installer to open the license pages for the gated models and tell me exactly what to click, so that I can accept them without hunting.
+59. As a new Creator, I want to sign in to Hugging Face once during setup, with the installer explaining why, so that the gated models can download.
+60. As a new Creator, I want my Hugging Face token stored only where Hugging Face's own tools keep it and never printed or sent anywhere else, so that my account stays safe.
+61. As a new Creator, I want to see download progress per model with sizes and time left, so that I know the installer has not stalled.
+62. As a new Creator, I want an interrupted download to resume where it stopped when I run the installer again, so that a dropped connection does not cost me hours.
+63. As a new Creator, I want the installer to reuse models I already have (for example from Hugging Face's cache), so that I do not download them twice.
+64. As a new Creator, I want the installer to finish by running a quick self-check and opening Backlot in my browser, so that I know it works.
+65. As a new Creator, I want a clear message and a suggested fix when any install step fails, so that I can recover without reading code.
+66. As a Creator, I want to start Backlot with one command, `backlot`, which opens the page in my browser, so that daily use is quick.
+67. As a Creator, I want `backlot stop` to quit Backlot and free its memory, so that my Mac is mine again.
+68. As a Creator, I want `backlot` to tell me when it is already running and just open the page, so that I never start two copies.
+69. As a Creator, I want to run the installer again later to add the video models after starting with images only, so that I can grow into the full setup.
+70. As a Creator, I want to update Backlot with one command, keeping my Library, Elements and settings, so that updates are safe.
+71. As a Creator, I want to uninstall Backlot with one command that removes its tools and, only if I confirm, its downloaded models and my Library, so that I can clean up fully or keep my work.
+72. As a Creator, I want to choose where the large models are stored (for example an external drive), so that I can install on a Mac with a small internal disk.
 
 ## Implementation Decisions
 
@@ -102,7 +126,17 @@ Everything stays **Local**: no network after models are downloaded, no accounts,
 - **Region edit** is the masked edit on the existing edit endpoint (painted PNG mask, white means change), which is landing with the UI overhaul work. **Remove** is a Region edit with an empty description and a fixed removal instruction ("remove what is in the area and fill it with what belongs behind it, matching the surroundings"). No new endpoint.
 - **Extend** is a new video operation on a finished video Generation: length to add in seconds and an optional description. It runs LTX's extend command in distilled mode, which computes only the new window, so cost follows the added seconds. It produces a new Generation; the original is kept. Its estimate follows the same measured-time model as Director.
 - **Recipe** is a versioned, human-readable text block (a short header line naming Backlot and the Recipe version, then the fields) generated from a Generation's stored params. Elements appear by name only; uploaded and generated images appear as "(your image)" placeholders, never paths. Pasting goes through one parse endpoint that returns either the filled request plus a list of warnings (missing Elements, ignored placeholders) or a plain rejection reason.
-- **Rename**: the visible name becomes Backlot (page title, header, Dock app, README, glossary already done). Runtime data stays where it is and keeps working; the repo folder rename and the old-path symlink are done once, when no other session is editing the checkout.
+- **Rename**: the visible name becomes Backlot (page title, header, terminal command, README, glossary already done). Runtime data stays where it is and keeps working; the repo folder rename and the old-path symlink are done once, when no other session is editing the checkout.
+- **Command line first, no app bundle**: Backlot is started and stopped with a `backlot` command that opens the browser page; the page is the whole interface. The hand-built Dock app is retired. A signed and notarized Mac app is deferred until after launch, because unsigned apps trigger Gatekeeper warnings and signing needs a paid developer account and notarization on every release.
+- **One install command**: the README shows a single copyable command that fetches Backlot and runs its setup. Setup is idempotent: running it again resumes downloads, adds missing pieces and never duplicates or deletes the Creator's work.
+- **Self-contained tools**: setup installs its own copy of uv and ffmpeg (static builds) and creates Backlot's Python environments inside Backlot's own folder. It does not require Homebrew, a system Python or administrator rights.
+- **No separate desktop app**: ComfyUI runs headless inside Backlot's own environment, started and stopped by Backlot on a local port, instead of depending on the Comfy Desktop app. Models go straight into the folders it reads, with no manual placement.
+- **One config, no hard-coded home paths**: every location (the Library, outputs, model storage, the LTX runner) comes from one config file written by setup, with defaults under Backlot's folder. Model storage can point anywhere, including an external drive. Existing installs keep working through a migration that writes today's locations into that config.
+- **Install profiles**: "images" (FLUX Klein distilled, its text encoder and VAE, about 20 GB, works on 16 GB Macs) and "full" (adds LTX-2.5 int8 and the Qwen planner, about 105 GB total). Models Backlot does not use (the FLUX base model and the prompt upsampler) are not downloaded. Setup recommends a profile from the memory it detects and states sizes before downloading.
+- **Gated models**: setup checks access to each gated Hugging Face repository; if access is missing it opens the license page, explains the click, and waits. Sign-in uses Hugging Face's own login flow, so the token is stored where Hugging Face's tools keep it; setup never prints, logs or copies the token.
+- **Downloads**: through Hugging Face's own downloader, which resumes partial files and reuses the shared cache, so existing downloads are found rather than repeated.
+- **Self-check**: setup ends by running the smoke test (no models) and a one-image check if the images profile is present, then starts Backlot and opens the page.
+- **Update and uninstall**: `backlot update` fetches the new version and reruns setup without touching the Library. `backlot uninstall` removes Backlot's tools and environments, and asks separately before deleting models and the Library.
 - **Runners stay behind a seam** (ADR 0001): the image, video, extend, plan and assembly runners each take a job and return a result, so test mode and a future NVIDIA backend can swap them.
 - **Hardware tiers** (ADR 0002): 16 GB images only, 32 GB and up for video and Director, 48 GB recommended. The README states only measured numbers; anything unmeasured is labelled as expected.
 
@@ -113,11 +147,14 @@ Everything stays **Local**: no network after models are downloaded, no accounts,
 - A good test drives the API like the Creator's page would and checks what comes back: job status, the Generation and its files, versions, warnings. It never reaches into module internals or the real models.
 - Planned checks: a Continue Shot's video uses the previous Shot's final frame as its start image and renders no new start frame; a Cut Shot renders its own; an assembled Scene is one video whose length is the sum of its Shots and whose originals still exist; reordering and removing Shots changes the assembly; replacing a Shot before a Continue returns a warning; Remove with no description becomes a new version and undo returns the previous one; a JPEG or unreadable mask is rejected; Extend produces a longer new Generation and keeps the original; a copied Recipe pasted back yields the same request; a Recipe naming a missing Element loads with a warning; a malformed Recipe is rejected; a Recipe contains no file paths; the page and options answer as Backlot.
 - Prior art: the smoke test, which already covers images, video, plans, Director renders, Collections, estimates, camera and speed Presets, prompt enhance and masked edits.
+- The installer is tested through its own seam: setup runs with a dry-run option that performs every check and decision (hardware detection, profile choice, sizes, which models are present, which licenses are missing) and prints the plan without downloading. Tests run it against fake machine facts and a fake model folder and assert the plan. A full install is checked by hand on a clean macOS user account before launch, once per profile.
 - Real-model checks are not part of the suite. They are run by hand, with the Creator's agreement, only for quality questions such as join smoothness, removal quality and memory per hardware tier.
 
 ## Out of Scope
 
 Per ADRs 0001 and 0002: accounts, credits, cloud models, sharing feeds and publishing, episodes, series and script import, lip-sync, dubbing, video upscale, generated music and sound effects, likeness or LoRA training, transparent backgrounds, and NVIDIA support.
+
+Also out for v1: a signed and notarized Mac app, a Homebrew formula, and installers for Windows or Linux.
 
 Deferred to after launch (in scope for the product, not for v1): Retake, outpaint and resize, image upscale, sketch to image, looping GIF export, Character sheets, trim, music import when assembling a Scene, click-to-select regions, and template preview thumbnails.
 
