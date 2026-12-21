@@ -11,6 +11,7 @@ Keys and what they point at:
   comfyui        the ComfyUI code (the folder with main.py) that Backlot runs headless for images
   comfyui_python the Python that runs it
   comfyui_port   the local port Backlot's ComfyUI listens on (8190, so it never collides with Comfy Desktop's 8188)
+Setup also keeps "profile" here (images or full: what the last install chose), which the server does not read.
 Relative paths count from the folder that holds config.json; "~" is the Creator's home. ltx_model and
 planner_model are names inside "models" unless given as full paths, so moving model storage is one edit.
 

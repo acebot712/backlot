@@ -1,0 +1,9 @@
+# The uv release Backlot installs into tools/bin: Astral's release tarball (not its install script, which edits shell
+# profiles and writes to ~/.local/bin). The one place this pin lives: setup/tools.py and install.sh both read it.
+# Checksum: the release's own uv-aarch64-apple-darwin.tar.gz.sha256. python: the Python uv makes Backlot's own
+# environment (.venv) with.
+version=0.14.0
+url=https://github.com/astral-sh/uv/releases/download/0.14.0/uv-aarch64-apple-darwin.tar.gz
+sha256=9f29a3f22aff771cb5695eb5e3f77e359177e6d09ea0278b0aa3928ec6b63fb1
+size=14761448
+python=3.13

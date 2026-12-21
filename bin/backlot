@@ -1,5 +1,9 @@
 #!/bin/bash
-# The backlot command from anywhere: put this file (or a link to it) on PATH. See backlot.py for usage.
+# The backlot command from anywhere: put this file (or a link to it) on PATH. See backlot.py for start, stop and status.
+#   backlot setup [options]    rerun setup: fills in what is missing; --profile full adds video to an images install
+#   backlot update [options]   get the latest code and rerun setup, keeping the Library, models, tools and settings
+#   backlot uninstall          remove Backlot's tools; asks before deleting the models and the Library
+# update and uninstall replace or remove the Python environment, so they run from the shell, not from inside it.
 set -e
 src="${BASH_SOURCE[0]}"
 while [ -L "$src" ]; do  # follow links so a copy on PATH still finds Backlot's folder
@@ -8,9 +12,22 @@ while [ -L "$src" ]; do  # follow links so a copy on PATH still finds Backlot's 
   [[ "$src" != /* ]] && src="$dir/$src"
 done
 root="$(cd -P "$(dirname "$src")/.." && pwd)"
+case "${1:-}" in
+  update) shift; exec bash "$root/install.sh" --dir "$root" "$@" ;;
+  uninstall) shift; exec bash "$root/setup/uninstall.sh" "$root" "$@" ;;
+esac
+export BACKLOT_USER_PATH="${BACKLOT_USER_PATH:-$PATH}"  # the Creator's own PATH, before the additions below (setup reads it)
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 if [ -x "$root/tools/bin/uv" ]; then  # tools installed by setup (python -m setup): use them, and keep uv's files in tools/
   export PATH="$root/tools/bin:$PATH"
   export UV_CACHE_DIR="$root/tools/cache/uv" UV_PYTHON_INSTALL_DIR="$root/tools/python" UV_PYTHON_PREFERENCE=only-managed
+fi
+if [ "${1:-}" = setup ]; then
+  shift
+  cd "$root"  # setup is a package in Backlot's folder, not part of the installed project
+  if [ ! -d "$root/.venv" ]; then  # the first run makes Backlot's environment: with the Python pinned in setup/uv.pin
+    exec uv run --quiet --project "$root" --python "$(sed -n 's/^python=//p' "$root/setup/uv.pin")" python -m setup "$@"
+  fi
+  exec uv run --quiet --project "$root" python -m setup "$@"
 fi
 exec uv run --quiet --project "$root" backlot "$@"
