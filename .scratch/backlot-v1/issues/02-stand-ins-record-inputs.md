@@ -8,6 +8,12 @@
 
 Spec: `.scratch/backlot-v1/spec.md`
 
-- [ ] Each stand-in job exposes its runner inputs through the job list
-- [ ] An existing Director render in test mode shows its start frame as the video's start image and its final frame as the end image
-- [ ] Smoke test asserts at least one recorded input and passes
+- [x] Each stand-in job exposes its runner inputs through the job list
+- [x] An existing Director render in test mode shows its start frame as the video's start image and its final frame as the end image
+- [x] Smoke test asserts at least one recorded input and passes
+
+## Comments
+
+Done. Every test-mode stand-in now records `job["runner_inputs"]`, visible in GET /api/jobs: a dict keyed by phase (`image`, `video`, `plan`, `enhance` for single-runner jobs; `start_frame`, `final_frame`, `video` for a Director render), each value `{"prompt", "start_image", "end_image", "refs", ...}`.
+Image phases add `mask` and `size`; video phases add `seconds`, `frames`, `fps`, `width`, `height` (`refs` holds the LTX guides). An Extend stand-in should add `extend_source` and `extend_seconds` to its video record. Recording goes through `record_inputs(job, label, inputs)` in server.py; real runners are unchanged.
+The smoke test asserts plain video and image inputs, the Director video's start and end images, and that the final frame gets only Element references (16/16 pass).

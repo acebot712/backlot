@@ -326,9 +326,24 @@ def ensure_comfy(job):
             raise RuntimeError("ComfyUI is not reachable on port 8188. Open Comfy Desktop and try again.")
 
 
+def record_inputs(job, label, inputs):
+    """Test mode: keep on the job what the real runner would have received, one entry per phase.
+
+    job["runner_inputs"] = {phase: {"prompt", "start_image", "end_image", "refs", ...}}, where phase is the stage label
+    in snake case ("start_frame", "final_frame", "video") or the job type for a single-runner job ("image", "video",
+    "plan", "enhance"). Video phases add seconds, frames, fps, width and height; an Extend adds extend_source and
+    extend_seconds to the same record."""
+    phase = label.strip().rstrip(":").strip().lower().replace(" ", "_") or job["type"]
+    with lock:
+        job.setdefault("runner_inputs", {})[phase] = inputs
+    save_state()
+
+
 def fake_image(job, p, run, label, span):
     """Test mode: a flat 256 px image at the requested aspect, made instantly with ffmpeg."""
     W, H = IMAGE_SIZES.get(p["size"], IMAGE_SIZES["1:1"])
+    record_inputs(job, label, {"prompt": run["prompt"], "start_image": None, "end_image": None, "refs": list(run["refs"]),
+                               "mask": p.get("mask"), "size": p["size"]})
     name = f"test_{job['id'][:6]}_{uuid.uuid4().hex[:4]}.png"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c=0x{job['seed'] % 0xFFFFFF:06x}:s={W // 4}x{H // 4}",
                     "-frames:v", "1", str(IMAGE_DIR / name)], check=True)
@@ -339,6 +354,11 @@ def fake_image(job, p, run, label, span):
 def fake_video(job, p, run, label, span):
     """Test mode: a tiny clip of the requested length (the start image if given, else a test pattern) with a tone."""
     secs = 2 if p["seconds"] == "auto" else float(p["seconds"])
+    W, H = video_dims(p)
+    fps = int(p.get("fps") or 24)
+    record_inputs(job, label, {"prompt": run["prompt"], "start_image": p.get("image"), "end_image": p.get("end_image"),
+                               "refs": list(run["guides"]), "seconds": p["seconds"], "frames": video_frames(p["seconds"], fps),
+                               "fps": fps, "width": W, "height": H})
     name = f"test_{job['id'][:6]}.mp4"
     src = ["-loop", "1", "-i", p["image"]] if p.get("image") else ["-f", "lavfi", "-i", "testsrc=s=160x96"]
     subprocess.run(["ffmpeg", "-v", "error", "-y", *src, "-f", "lavfi", "-i", "sine=f=440", "-t", str(secs),
@@ -351,6 +371,7 @@ def run_image(job, p=None, run=None, label="", span=(0.0, 1.0)):
     """Render one FLUX image. Director jobs pass their own params, prompt, stage label and progress span."""
     p = p or job["params"]
     if TEST_MODE:
+        run = run or job.get("run") or {"prompt": p["prompt"], "refs": p.get("refs") or []}
         return fake_image(job, p, run, label, span)
     ensure_comfy(job)
     lo, hi = span
@@ -420,6 +441,7 @@ def run_video(job, p=None, run=None, label="", span=(0.0, 1.0)):
     p = p or job["params"]
     lo, hi = span
     if TEST_MODE:
+        run = run or job.get("run") or {"prompt": p["prompt"], "guides": [p["look_image"]] if p.get("look_image") else []}
         return fake_video(job, p, run, label, span)
     comfy_free()  # give LTX the memory ComfyUI was holding
     W, H = video_dims(p)
@@ -558,6 +580,7 @@ def run_plan(job):
                 "final_frame": f"Close-up of {who} after the action. " + plain_names(p["where"]),
                 "motion": "SOUND. Room tone. ACTION. 0-1s " + plain_names(p["what"]) + " TALK. No dialogue.",
                 "why": f"Canned test plan ({len(ents)} element(s) mentioned)."}
+        record_inputs(job, "", {"prompt": director_brief(p), "start_image": None, "end_image": None, "refs": []})
         update(job["id"], progress=1.0, stage="Test plan")
         return {"kind": "plan", "plan": plan, "brief": director_brief(p), "seconds": 0, "estimate": estimate(p)}
     comfy_free()  # the planner needs GPU memory too
@@ -635,6 +658,7 @@ def clean_text(raw):
 def run_enhance(job):
     p = job["params"]
     if TEST_MODE and not os.environ.get("STUDIO_PLANNER_MODEL"):  # wiring tests: no LLM at all
+        record_inputs(job, "", {"prompt": p["prompt"], "start_image": None, "end_image": None, "refs": [], "kind": p["kind"]})
         update(job["id"], progress=1.0, stage="Test enhance")
         return {"kind": "text", "text": p["prompt"].strip() + ", enhanced with more detail (test)"}
     comfy_free()  # the LLM needs GPU memory too
