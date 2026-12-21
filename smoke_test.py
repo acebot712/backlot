@@ -57,6 +57,12 @@ def main():
         results.append(check("image job", img["status"] == "done", img.get("error", "")))
         vid = wait(call("/api/video", {"prompt": "a test clip", "seconds": "2"})[0]["id"])
         results.append(check("video job", vid["status"] == "done", vid.get("error", "")))
+        vin = (vid.get("runner_inputs") or {}).get("video") or {}
+        results.append(check("video records its runner inputs", "a test clip" in vin.get("prompt", "") and vin.get("seconds") == "2"
+                             and vin.get("frames") == 49 and vin.get("start_image") is None and vin.get("end_image") is None, json.dumps(vin)))
+        iin = (img.get("runner_inputs") or {}).get("image") or {}
+        results.append(check("image records its runner inputs", "a test cube" in iin.get("prompt", "") and iin.get("refs") == [],
+                             json.dumps(iin)))
 
         brief = {"who": "@Foxy, a small fox", "where": "a snowy forest", "what": "lifts a lantern", "seconds": "3", "res": "480p"}
         plan = wait(call("/api/director/plan", brief)["id"])
@@ -71,6 +77,12 @@ def main():
         files = [APP / ".test" / "images" / r.get("start", {}).get("file", "x"), APP / ".test" / "images" / r.get("final", {}).get("file", "x"),
                  APP / ".test" / "videos" / r.get("file", "x")]
         results.append(check("director render", d["status"] == "done" and all(f.is_file() for f in files), d.get("error", "")))
+        ri = d.get("runner_inputs") or {}
+        dv, sf, ff = ri.get("video") or {}, ri.get("start_frame") or {}, ri.get("final_frame") or {}
+        results.append(check("director video starts on the start frame and ends on the final frame",
+                             dv.get("start_image") == str(files[0]) and dv.get("end_image") == str(files[1]), json.dumps(ri)[:400]))
+        results.append(check("director final frame gets Element references only, never the start frame",
+                             "refs" in ff and ff.get("refs") == sf.get("refs") and str(files[0]) not in ff["refs"], json.dumps(ri)[:400]))
 
         c = call(f"/api/jobs/{img['id']}/collections", {"names": ["Tests", "tests", " Picks "]})
         results.append(check("collections dedupe", c["collections"] == ["Tests", "Picks"], str(c)))
