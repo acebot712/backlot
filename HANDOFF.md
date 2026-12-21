@@ -18,7 +18,13 @@ Updated 2026-12-21. Model setup, measured timings and commands below the app lay
 - "Plan shot" queues a `plan` job at the FRONT of the queue (runs next, never alongside FLUX or LTX). `planner.py` runs Qwen 3.5 9B 8-bit through mlx-lm in the ltx-2-mlx venv (`~/video-gen/models/qwen3.5-9b-mlx-8bit`), ~19 s, lenient JSON parse with one retry; unparsed replies land in the Motion field for manual editing.
 - Plan card: editable title, camera move, start frame, final frame, motion, plus res/quality selects and a render-time estimate (from measured runs) instead of credits. "Approve and render" queues a `director` job: FLUX start frame (element images as refs), FLUX final frame (start frame + element images as refs), then LTX with start frame at 0 and final frame as `last ... guide`. One card shows the video plus both frames.
 - Measured: 480p 16:9 5 s draft render 365 s. Frames with references take ~2 min each, longer than the 75 s the estimate assumes; adjust `estimate()` after a few more runs.
-- Known quality issue: the planner's start frame sometimes already contains the payoff (e.g. lanterns already lit), so the final frame differs little. Fix by tightening `director_system.txt` (start frame must show the "before" state) and re-testing.
+- Planner prompt (`director_system.txt`) rewritten from Higgsfield Anime Studio's direction guides (summarized, not copied): ending first, a planted clue, start frame shows only the "before" state, motion as SOUND / SETTING / CHARACTERS / LOOK / timed ACTION beats / TALK, one staging approach by action type (movement, contact, quiet people, light and weather, change of reality). Re-test: before/after now reads clearly (dim lanterns to lit forest).
+- Fixed after that test: the final FLUX frame copied the start frame's pose (lantern stayed on the ground, so the video lifted it and put it back). The final-frame prefix now keeps only identity, outfits, colors and style from `<ref_image_0>`. A single-frame check was queued; confirm it (and restart the server so the fix applies) before trusting it.
+
+## Testing (user rule: tiny models or stubs for code tests)
+- `uv run python smoke_test.py`: starts a `STUDIO_TEST=1` server on port 8766 with state in `.test/` (copies of jobs and elements, never the real ones), replaces FLUX, LTX and the planner with instant ffmpeg stand-ins and a canned plan, and drives image, video, plan, Director render, collections and estimate. About 2 s, 6 checks.
+- For planner JSON format checks set `STUDIO_PLANNER_MODEL` to a tiny MLX model. Candidate: `mlx-community/Qwen3.5-0.8B-4bit` (0.65 GB). Not downloaded yet; ask first.
+- Use the full models only for real quality checks the user wants to see.
 
 ## Also added this session
 - Templates gallery on the Image tab (12 starting points, photo ones ask for a photo as `<ref_image_0>`). No preview thumbnails yet.
