@@ -573,8 +573,8 @@ def fake_extend(job, p):
     else:  # a silent source gets silence of its own length, so the tone still starts where the new seconds do
         inputs += ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono"]
         a0 = f"[3:a]atrim=0:{info['format']['duration']},"
-    graph = (f"[0:v]format=yuv420p[v0];{a0}aresample=44100,aformat=channel_layouts=mono[a0];"
-             f"[1:v]format=yuv420p[nv];[2:a]aresample=44100,aformat=channel_layouts=mono[na];"
+    graph = (f"[0:v]format=yuv420p,setsar=1[v0];{a0}aresample=44100,aformat=channel_layouts=mono[a0];"
+             f"[1:v]format=yuv420p,setsar=1[nv];[2:a]aresample=44100,aformat=channel_layouts=mono[na];"
              f"[v0][a0][nv][na]concat=n=2:v=1:a=1[v][a]")
     subprocess.run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", graph, "-map", "[v]", "-map", "[a]",
                     "-pix_fmt", "yuv420p", str(VIDEO_DIR / name)], check=True)
@@ -583,6 +583,22 @@ def fake_extend(job, p):
 
 
 def run_extend(job):
+    """An Extend; for the last Shot of a Scene it also saves the new last frame, so a Continue can follow it."""
+    result = run_extend_video(job)
+    if job["params"].get("scene_extend"):
+        result["final"] = last_frame(VIDEO_DIR / result["file"], job)
+    return result
+
+
+def last_frame(video, job):
+    """Save the last frame of a video as a PNG in the images folder: {"file", "url"} like a Director final frame."""
+    name = f"lastframe_{time.strftime('%Y%m%d_%H%M%S')}_{job['id'][:6]}.png"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-sseof", "-0.5", "-i", str(video), "-update", "1",
+                    str(IMAGE_DIR / name)], check=True)
+    return {"file": name, "url": f"/files/images/{name}"}
+
+
+def run_extend_video(job):
     """LTX extend in distilled mode: the source is kept as it is and only the new window is generated."""
     p = job["params"]
     if TEST_MODE:
@@ -814,7 +830,9 @@ def run_enhance(job):
 #   "settings": {"who", "where", "elements": [Element names], "style", "genre", "color", "tempo", "language",
 #                "size", "res", "fps", "quality", "seconds"},   taken from the first Shot, shared by every Shot
 #   "entries": [{"shot": director job id, "join": None for the first entry, else a JOINS value}],
-#   "assemblies": [assemble job ids, oldest first]}
+#   "assemblies": [assemble job ids, oldest first], "collections": [Collection names] (absent until set)}
+# Editing (rename, reorder, remove, replace, Extend of the last Shot, delete) is in the Scene editing section below. An
+# entry's "shot" is usually a director job; after an Extend of the last Shot it is that extend job (params["scene_extend"]).
 # A Shot is added in two steps like any Director Shot: a plan job (params["scene"] = {"id", "join", "after"}) that the
 # Creator reviews, then the director job rendered from it, which joins the Scene's entries when it finishes. Both jobs
 # also carry params["previous"] = {"shot", "final_frame", "motion", "final"}: the previous Shot's Plan final frame caption
@@ -841,6 +859,55 @@ def link_shot(job):
         sc["entries"].append({"shot": job["id"], "join": sc_ref.get("join")})
         sc["updated"] = time.time()
     save_scenes()
+
+
+def link_extend(job):
+    """A finished Extend of a Scene's Shot takes that Shot's place (same position, same Join): the extended video starts
+    with the original, so keeping both would show the original twice. The original stays a Generation."""
+    ref = job["params"]["scene_extend"]
+    with lock:
+        sc = scenes.get(ref["scene"])
+        e = next((e for e in sc["entries"] if e["shot"] == ref["shot"]), None) if sc else None
+        if not e:
+            return
+        e["shot"] = job["id"]
+        sc["updated"] = time.time()
+    save_scenes()
+
+
+def normalize_joins(sc):
+    """After a reorder, removal or replacement: the first entry has no Join, and any other entry without one is a Cut."""
+    for i, e in enumerate(sc["entries"]):
+        if i == 0:
+            e["join"] = None
+        elif e["join"] is None:
+            e["join"] = "cut"
+    sc["updated"] = time.time()
+
+
+def started_after(job):
+    """The Shot this one was planned after (params["previous"]["shot"]); an Extend answers for the Shot it extends."""
+    seen = set()
+    while job and job["type"] == "extend" and job["id"] not in seen:
+        seen.add(job["id"])
+        job = jobs.get(job["params"].get("extend_of"))
+    return ((job or {}).get("params", {}).get("previous") or {}).get("shot")
+
+
+def shot_previous(shot_id):
+    """What a new Shot needs from the Shot before it: {"shot", "final_frame", "motion", "final"}, or None when that Shot
+    has no finished final frame. A Director Shot gives its Plan's captions; a Scene Extend gives its source's captions
+    plus what was added, and the last frame saved when it finished."""
+    prev = jobs.get(shot_id)
+    if not prev or prev["status"] != "done" or not (prev.get("result") or {}).get("final"):
+        return None
+    if prev["type"] == "director" and prev["params"].get("plan"):
+        plan = prev["params"]["plan"]
+        return {"shot": shot_id, "final_frame": plan["final_frame"], "motion": plan["motion"], "final": prev["result"]["final"]}
+    ext = prev["params"].get("scene_extend")
+    if prev["type"] == "extend" and ext:
+        return {"shot": shot_id, "final_frame": ext["final_frame"], "motion": ext["motion"], "final": prev["result"]["final"]}
+    return None
 
 
 def media_info(path):
@@ -929,6 +996,8 @@ def worker():
             update(job_id, status="done", finished=time.time(), result=result, progress=1.0, stage="Done")
             if job["type"] == "director" and job["params"].get("scene"):
                 link_shot(job)
+            if job["type"] == "extend" and job["params"].get("scene_extend"):
+                link_extend(job)
             root_id = job["params"].get("edit_of")
             if root_id and root_id in jobs:
                 with lock:
@@ -1380,17 +1449,33 @@ def scene_or_404(scene_id):
 
 
 def scene_view(sc):
-    """A Scene plus "pending": Shots added but not yet in its entries (a plan to review or a render in progress)."""
-    pending = []
+    """A Scene as the page shows it: the stored record, with each entry describing its Shot (and "broken" on a Continue
+    whose previous Shot is no longer the one it starts from), "collections", and "pending": Shots added but not yet in
+    its entries (a plan to review, a render or an Extend in progress)."""
+    pending, entries = [], []
     with lock:
         for j in sorted(jobs.values(), key=lambda j: j["created"]):
             ref = j["params"].get("scene") or {}
+            ext = j["params"].get("scene_extend") or {}
+            if ext.get("scene") == sc["id"] and j["status"] in ("queued", "running"):
+                pending.append({"job": j["id"], "type": "extend", "status": j["status"], "join": None, "extends": ext["shot"]})
             if ref.get("id") != sc["id"]:
                 continue
             waiting = j["status"] in ("queued", "running") or (j["type"] == "plan" and j["status"] == "done" and not j.get("rendered"))
             if waiting:
                 pending.append({"job": j["id"], "type": j["type"], "status": j["status"], "join": ref.get("join")})
-    return dict(sc, pending=pending)
+        for i, e in enumerate(sc["entries"]):
+            j = jobs.get(e["shot"])
+            r = (j or {}).get("result") or {}
+            p = (j or {}).get("params") or {}
+            src = jobs.get(p.get("extend_of")) if j and j["type"] == "extend" else j
+            sp = (src or {}).get("params") or {}
+            entries.append(dict(e, type=(j or {}).get("type"), status=(j or {}).get("status", "missing"),
+                                title=((src or {}).get("result") or {}).get("title") or (sp.get("plan") or {}).get("title", ""),
+                                what=sp.get("what", ""), prompt=p.get("prompt", ""), url=r.get("url"),
+                                final=(r.get("final") or {}).get("url"),
+                                broken=bool(i and e["join"] == "continue" and j and started_after(j) != sc["entries"][i - 1]["shot"])))
+    return dict(sc, entries=entries, collections=sc.get("collections", []), pending=pending)
 
 
 @app.post("/api/scenes")
@@ -1410,10 +1495,21 @@ def create_scene(r: SceneReq):
 
 
 @app.get("/api/scenes")
-def list_scenes():
+def list_scenes(q: str = "", collection: str = ""):
+    """Scenes, most recently updated first. Optional filters: q (words that must all appear in the Scene's name or its
+    Shots' prompts, titles and what-happens text) and collection (a Collection name). The page can also filter the
+    full list itself: each Scene carries its name, collections and, per entry, title, what and prompt."""
     with lock:
         data = sorted(scenes.values(), key=lambda s: s["updated"], reverse=True)
-    return {"scenes": [scene_view(sc) for sc in data]}
+    views = [scene_view(sc) for sc in data]
+    if collection.strip():
+        views = [v for v in views if collection.strip().lower() in (c.lower() for c in v["collections"])]
+    words = q.lower().split()
+    if words:
+        def text(v):
+            return " ".join([v["name"]] + [" ".join([e["title"], e["what"], e["prompt"]]) for e in v["entries"]]).lower()
+        views = [v for v in views if all(w in text(v) for w in words)]
+    return {"scenes": views}
 
 
 @app.get("/api/scenes/{scene_id}")
@@ -1442,11 +1538,9 @@ def add_scene_shot(scene_id: str, r: SceneShotReq):
     params["elements"] = list(st["elements"])
     after = sc["entries"][-1]["shot"]
     params["scene"] = {"id": sc["id"], "join": r.join, "after": after}
-    prev = jobs.get(after)
-    if prev and prev["status"] == "done" and (prev.get("result") or {}).get("final") and prev["params"].get("plan"):
-        # what the previous Shot ended on: its Plan's final frame and motion for the brief, its final frame file for a Continue
-        params["previous"] = {"shot": after, "final_frame": prev["params"]["plan"]["final_frame"],
-                              "motion": prev["params"]["plan"]["motion"], "final": prev["result"]["final"]}
+    prev = shot_previous(after)
+    if prev:  # what the previous Shot ended on: its final frame and motion for the brief, its final frame file for a Continue
+        params["previous"] = prev
     elif r.join == "continue":
         raise HTTPException(400, "A Continue needs the previous Shot's final frame, and it is not available.")
     params["prompt"] = f"{req.who.strip()} / {req.where.strip()} / {req.what.strip()}"
@@ -1656,13 +1750,163 @@ def set_collections(job_id: str, r: CollectionsReq):
     """Set the collections (folders) a result belongs to. Collections exist while any result is in them."""
     if job_id not in jobs:
         raise HTTPException(404)
+    names = collection_names(r.names)
+    update(job_id, collections=names)
+    return {"collections": names}
+
+
+def collection_names(raw):
+    """Trimmed, at most 40 characters, no empty names, no duplicates ignoring case (the first spelling wins)."""
     names = []
-    for n in r.names:
+    for n in raw:
         n = n.strip()[:40]
         if n and n.lower() not in (x.lower() for x in names):
             names.append(n)
-    update(job_id, collections=names)
+    return names
+
+
+# ---------------------------------------------------------------- Scene editing (rename, reorder, remove, replace, extend, collections, delete)
+
+class SceneNameReq(BaseModel):
+    name: str
+
+
+class SceneOrderReq(BaseModel):
+    shots: list[str]  # the Scene's Shot ids (its entries' "shot"), every one exactly once, in the new order
+
+
+class SceneReplaceReq(BaseModel):
+    take: str  # a finished director job: the new take
+    confirm: bool = False  # proceed even though the Shot after this one is a Continue
+
+
+@app.patch("/api/scenes/{scene_id}")
+def rename_scene(scene_id: str, r: SceneNameReq):
+    sc = scene_or_404(scene_id)
+    name = r.name.strip()
+    if not name:
+        raise HTTPException(400, "Give the Scene a name.")
+    with lock:
+        sc["name"] = name[:120]
+        sc["updated"] = time.time()
+    save_scenes()
+    return scene_view(sc)
+
+
+@app.post("/api/scenes/{scene_id}/order")
+def reorder_scene(scene_id: str, r: SceneOrderReq):
+    """Put the Scene's Shots in a new order. Each Shot keeps its Join, except that the first has none and a Shot moved
+    off the front becomes a Cut. A Continue whose previous Shot changed is marked "broken" in the response."""
+    sc = scene_or_404(scene_id)
+    with lock:
+        by_shot = {e["shot"]: e for e in sc["entries"]}
+        if sorted(r.shots) != sorted(by_shot) or len(set(r.shots)) != len(r.shots):
+            raise HTTPException(400, "List every Shot of the Scene exactly once.")
+        sc["entries"] = [by_shot[x] for x in r.shots]
+        normalize_joins(sc)
+    save_scenes()
+    return scene_view(sc)
+
+
+def entry_index(sc, shot_id):
+    i = next((i for i, e in enumerate(sc["entries"]) if e["shot"] == shot_id), None)
+    if i is None:
+        raise HTTPException(404, "That Shot is not in this Scene.")
+    return i
+
+
+@app.delete("/api/scenes/{scene_id}/shots/{shot_id}")
+def remove_scene_shot(scene_id: str, shot_id: str):
+    """Take a Shot out of the Scene. The Shot stays a Generation in the Library."""
+    sc = scene_or_404(scene_id)
+    with lock:
+        i = entry_index(sc, shot_id)
+        if len(sc["entries"]) == 1:
+            raise HTTPException(400, "This is the Scene's only Shot; delete the Scene instead.")
+        sc["entries"].pop(i)
+        normalize_joins(sc)
+    save_scenes()
+    return scene_view(sc)
+
+
+@app.post("/api/scenes/{scene_id}/shots/{shot_id}/replace")
+def replace_scene_shot(scene_id: str, shot_id: str, r: SceneReplaceReq):
+    """Put a new take (a finished Director Shot) in this Shot's place, with the same Join. The old take stays a Generation.
+    If the next Shot is a Continue, it starts on the old take's final frame, so replacing would leave a visible jump:
+    without confirm=true nothing changes and the answer is 409 with {"warning", "continue_shot"}. A take that is already
+    in the Scene (for example rendered from a Scene plan and so appended) moves from its own place to this one."""
+    sc = scene_or_404(scene_id)
+    take = jobs.get(r.take)
+    if not take or take["type"] != "director" or take["status"] != "done" or not take.get("result"):
+        raise HTTPException(400, "A new take must be a finished Director Shot.")
+    with lock:
+        i = entry_index(sc, shot_id)
+        if r.take == shot_id:
+            raise HTTPException(400, "That take is already this Shot.")
+        nxt = sc["entries"][i + 1] if i + 1 < len(sc["entries"]) else None
+        if nxt and nxt["join"] == "continue" and not r.confirm:
+            raise HTTPException(409, {"warning": "The next Shot continues from this Shot's final frame. Replacing this Shot "
+                                                 "will leave a visible jump there unless you also replace the next Shot.",
+                                      "continue_shot": nxt["shot"]})
+        entry = sc["entries"][i]
+        sc["entries"] = [e for e in sc["entries"] if e["shot"] != r.take]
+        entry["shot"] = r.take
+        normalize_joins(sc)
+    save_scenes()
+    return scene_view(sc)
+
+
+@app.post("/api/scenes/{scene_id}/extend")
+def extend_scene(scene_id: str, r: ExtendReq):
+    """Extend the Scene's last Shot (the same Extend as /api/jobs/{id}/extend). When it finishes, the longer video takes
+    that Shot's place in the Scene, keeping its Join, and its last frame is saved so a Continue can follow. The original
+    Shot stays a Generation."""
+    sc = scene_or_404(scene_id)
+    last = sc["entries"][-1]["shot"]
+    params = extend_params(last, r)
+    prev = shot_previous(last)
+    desc = params["description"]
+    params["scene_extend"] = {"scene": sc["id"], "shot": last,
+                              "final_frame": (prev or {}).get("final_frame") or params["prompt"],
+                              "motion": " ".join(x for x in [(prev or {}).get("motion", ""),
+                                                             f"Then it goes on: {desc}" if desc else ""] if x)}
+    return enqueue("extend", params, r.seed)
+
+
+@app.post("/api/scenes/{scene_id}/collections")
+def set_scene_collections(scene_id: str, r: CollectionsReq):
+    """Set the Collections a Scene is in (the same names as for Generations; a Scene can be in several)."""
+    sc = scene_or_404(scene_id)
+    names = collection_names(r.names)
+    with lock:
+        sc["collections"] = names
+        sc["updated"] = time.time()
+    save_scenes()
     return {"collections": names}
+
+
+@app.delete("/api/scenes/{scene_id}")
+def delete_scene(scene_id: str, trash_shots: bool = False, trash_assemblies: bool = False):
+    """Delete a Scene. Its Shots and assembled videos stay Generations unless asked separately: trash_shots=true also
+    deletes its Shots (and their files go to the Trash), trash_assemblies=true the same for its assembled videos. A Shot
+    that another Scene still uses, or a job still queued or running, is kept and listed in "kept"."""
+    sc = scene_or_404(scene_id)
+    others = {e["shot"] for o in scenes.values() if o["id"] != scene_id for e in o["entries"]}
+    targets = ([e["shot"] for e in sc["entries"]] if trash_shots else []) + (list(sc["assemblies"]) if trash_assemblies else [])
+    trashed, kept = [], []
+    for jid in targets:
+        j = jobs.get(jid)
+        if not j:
+            continue
+        if jid in others or j["status"] in ("queued", "running"):
+            kept.append(jid)
+            continue
+        delete_job(jid, trash=True)
+        trashed.append(jid)
+    with lock:
+        scenes.pop(scene_id, None)
+    save_scenes()
+    return {"ok": True, "trashed": trashed, "kept": kept}
 
 
 @app.get("/api/uploads")
@@ -1757,7 +2001,16 @@ def cancel(job_id: str):
 
 
 def move_to_trash(path: Path):
-    """Move a file to the macOS Trash (recoverable), not a permanent delete."""
+    """Move a file to the macOS Trash (recoverable), not a permanent delete. Test mode never uses Finder: it moves the
+    file to .test/trash/ and refuses any file outside .test/."""
+    if TEST_MODE:
+        if not path.exists():
+            return
+        if not path.resolve().is_relative_to(TEST_DIR.resolve()):
+            raise HTTPException(500, f"Test mode refuses to trash a file outside .test: {path}")
+        (TEST_DIR / "trash").mkdir(exist_ok=True)
+        path.replace(TEST_DIR / "trash" / f"{uuid.uuid4().hex[:6]}_{path.name}")
+        return
     if path.exists():
         script = f'tell application "Finder" to delete (POSIX file "{path}" as alias)'
         r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True)
@@ -1771,24 +2024,34 @@ def remove(job_id: str, trash: bool = False):
     job = jobs.get(job_id)
     if not job or job["status"] in ("queued", "running"):
         raise HTTPException(400, "Only finished jobs can be deleted.")
+    delete_job(job_id, trash)
+    return {"ok": True}
+
+
+def delete_job(job_id, trash):
+    """Drop a finished job from the list; with trash, its files go to the Trash. A Continue Shot's start frame is the
+    previous Shot's final frame, so it is left for that Shot."""
+    job = jobs[job_id]
     if trash and job.get("result"):
         if job["type"] == "image":
             for f in {v["file"] for v in job.get("versions", [])} | {job["result"]["file"]}:
                 move_to_trash(IMAGE_DIR / f)
         elif job["type"] == "director":
-            move_to_trash(IMAGE_DIR / job["result"]["start"]["file"])
+            if not is_continue(job["params"]):
+                move_to_trash(IMAGE_DIR / job["result"]["start"]["file"])
             move_to_trash(IMAGE_DIR / job["result"]["final"]["file"])
             move_to_trash(VIDEO_DIR / job["result"]["file"])
             move_to_trash(VIDEO_DIR / (job["result"]["file"] + ".log"))
-        elif job["type"] == "plan":
-            pass  # a plan has no files
+        elif job["type"] in ("plan", "enhance"):
+            pass  # no files
         else:
+            if job["result"].get("final"):  # a Scene Extend's saved last frame
+                move_to_trash(IMAGE_DIR / job["result"]["final"]["file"])
             move_to_trash(VIDEO_DIR / job["result"]["file"])
             move_to_trash(VIDEO_DIR / (job["result"]["file"] + ".log"))
     with lock:
-        jobs.pop(job_id)
+        jobs.pop(job_id, None)
     save_state()
-    return {"ok": True}
 
 
 @app.get("/files/images/{name}")
