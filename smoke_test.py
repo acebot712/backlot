@@ -36,8 +36,87 @@ def wait(job_id, timeout=300):
 
 
 def check(name, ok, detail=""):
+    ok = bool(ok)
     print(("PASS " if ok else "FAIL ") + name + (f": {detail}" if detail and not ok else ""))
     return ok
+
+
+def reject_reason(text):
+    """Paste text that should be refused; return (status, reason) or (200, None) if it was accepted."""
+    try:
+        call("/api/recipe/parse", {"text": text})
+        return 200, None
+    except urllib.error.HTTPError as err:
+        return err.code, json.loads(err.read()).get("detail", "")
+
+
+def recipe_checks(img, d, brief, pl):
+    """Recipes: copy a Generation as text, paste it back, get the same request."""
+    out = []
+    first = APP / ".test" / "images" / img["result"]["file"]
+    el = call("/api/elements", {"name": "Foxy", "kind": "character", "image": str(first)})
+    try:
+        ibody = {"prompt": "@Foxy sits on a test cube", "size": "4:3", "quality": "max", "seed": 1234,
+                 "style": "watercolor", "genre": "auto", "color": "pastel"}
+        ij = wait(call("/api/image", dict(ibody, refs=[]))[0]["id"])
+        vbody = {"prompt": "a test clip of @Foxy\nsecond line", "size": "9:16", "res": "480p", "fps": 25, "quality": "draft",
+                 "seconds": "3", "seed": 77, "style": "cinematic", "genre": "drama", "color": "warm", "tempo": "slowmo",
+                 "camera": "orbit", "language": "Japanese"}
+        vj = wait(call("/api/video", dict(vbody, image=str(first)))[0]["id"])
+        texts = {k: call(f"/api/jobs/{j['id']}/recipe")["recipe"] for k, j in (("image", ij), ("video", vj), ("director", d))}
+
+        p = call("/api/recipe/parse", {"text": texts["image"]})
+        req = p.get("request", {})
+        out.append(check("recipe round trip: image", texts["image"].startswith("Backlot Recipe v1") and p.get("endpoint") == "/api/image"
+                         and all(req.get(k) == v for k, v in ibody.items()) and p.get("elements") == ["Foxy"]
+                         and not p.get("missing_elements"), texts["image"] + "\n" + json.dumps(p)))
+
+        p = call("/api/recipe/parse", {"text": texts["video"]})
+        req = p.get("request", {})
+        out.append(check("recipe round trip: video", p.get("endpoint") == "/api/video" and all(req.get(k) == v for k, v in vbody.items()),
+                         texts["video"] + "\n" + json.dumps(p)))
+        out.append(check("recipe asks to re-attach the Creator's own images", "(your image)" in texts["video"] and req.get("image") is None
+                         and any(r.get("field") == "image" for r in p.get("reattach", [])) and p.get("warnings"), json.dumps(p)))
+
+        p = call("/api/recipe/parse", {"text": texts["director"]})
+        req = p.get("request", {})
+        want = {k: v for k, v in brief.items()}
+        out.append(check("recipe round trip: Director Shot with its Plan", p.get("endpoint") == "/api/director/render"
+                         and all(req.get(k) == v for k, v in want.items()) and req.get("seed") == d["seed"]
+                         and req.get("plan") == {k: str(pl.get(k, "")) for k in ("title", "camera_move", "start_frame", "final_frame", "motion", "why")}
+                         and p.get("elements") == ["Foxy"], texts["director"] + "\n" + json.dumps(p)))
+
+        home, app = str(Path.home()), str(APP)
+        leaks = [k for k, t in texts.items() if home in t or app in t or "/Users/" in t or "uploads/" in t
+                 or any(ext in t.lower() for ext in (".png", ".jpg", ".jpeg", ".webp", ".mp4"))]
+        out.append(check("recipes contain no file paths", not leaks, f"{leaks}: " + "\n".join(texts[k] for k in leaks)))
+
+        p = call("/api/recipe/parse", {"text": texts["image"].replace("Foxy", "Ghost")})
+        out.append(check("recipe naming a missing Element loads with a warning", p.get("missing_elements") == ["Ghost"]
+                         and any("@Ghost" in w for w in p.get("warnings", [])) and p["request"].get("prompt") == "@Ghost sits on a test cube",
+                         json.dumps(p)))
+
+        before = len(call("/api/jobs")["jobs"])
+        bad = {"not a recipe": "a fox in the snow, cinematic",
+               "unknown version": texts["image"].replace("Backlot Recipe v1", "Backlot Recipe v9", 1),
+               "malformed line": texts["image"] + "\nthis line has no field",
+               "unknown kind": texts["image"].replace("Kind: image", "Kind: hologram"),
+               "no prompt": "Backlot Recipe v1\nKind: image\nSeed: 3"}
+        got = {k: reject_reason(t) for k, t in bad.items()}
+        after = len(call("/api/jobs")["jobs"])
+        out.append(check("bad recipes rejected with a plain reason and nothing queued",
+                         all(code == 400 and reason for code, reason in got.values()) and "version" in got["unknown version"][1].lower()
+                         and before == after, json.dumps(got)))
+    finally:
+        call_delete(f"/api/elements/{el['id']}")
+        Path(el["image"]).unlink(missing_ok=True)  # uploads/ is shared with the real studio
+    return out
+
+
+def call_delete(path):
+    req = urllib.request.Request(BASE + path, method="DELETE")
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read())
 
 
 def main():
@@ -121,6 +200,8 @@ def main():
             results.append(check("bad mask rejected", False, "accepted a JPEG mask"))
         except urllib.error.HTTPError as err:
             results.append(check("bad mask rejected", err.code == 400, str(err.code)))
+
+        results += recipe_checks(img, d, brief, pl)
     finally:
         srv.terminate()
         srv.wait(timeout=10)
