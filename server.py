@@ -49,6 +49,7 @@ LTX_MODEL = CFG["ltx_model"]
 PLANNER_MODEL = CFG["planner_model"]
 STATE_FILE = LIBRARY_DIR / "jobs.json"
 ELEMENTS_FILE = LIBRARY_DIR / "elements.json"
+SCENES_FILE = STATE_FILE.with_name("scenes.json")  # Scenes live alongside jobs
 STATIC = Path(__file__).parent / "static"
 
 for d in (LIBRARY_DIR, VIDEO_DIR, UPLOAD_DIR, IMAGE_DIR):
@@ -222,6 +223,25 @@ def update(job_id, **kw):
     save_state()
 
 
+# Scenes: {id: {"id", "name", "created", "updated", "settings", "entries", "assemblies"}}. See the Scene section below.
+scenes: dict[str, dict] = {}
+
+
+def save_scenes():
+    with lock:
+        data = json.dumps(list(scenes.values()), indent=1)
+    with save_lock:
+        tmp = SCENES_FILE.with_name(f"scenes.{uuid.uuid4().hex[:8]}.tmp")
+        tmp.write_text(data)
+        tmp.replace(SCENES_FILE)
+
+
+def load_scenes():
+    if SCENES_FILE.exists():
+        for sc in json.loads(SCENES_FILE.read_text()):
+            scenes[sc["id"]] = sc
+
+
 # ---------------------------------------------------------------- ComfyUI (images)
 
 
@@ -334,7 +354,7 @@ def record_inputs(job, label, inputs):
 
     job["runner_inputs"] = {phase: {"prompt", "start_image", "end_image", "refs", ...}}, where phase is the stage label
     in snake case ("start_frame", "final_frame", "video") or the job type for a single-runner job ("image", "video",
-    "plan", "enhance"). Video phases add seconds, frames, fps, width and height; an Extend adds extend_source and
+    "plan", "enhance", "assemble"). An assemble record adds files, width, height and fps. Video phases add seconds, frames, fps, width and height; an Extend adds extend_source and
     extend_seconds to the same record."""
     phase = label.strip().rstrip(":").strip().lower().replace(" ", "_") or job["type"]
     with lock:
@@ -608,6 +628,10 @@ def plain_names(text):
 
 def director_brief(p):
     parts = [f"WHO: {plain_names(p['who'])}", f"WHERE: {plain_names(p['where'])}", f"WHAT: {plain_names(p['what'])}"]
+    named = " ".join([p.get("who", ""), p.get("where", ""), p.get("what", "")]).lower()
+    extra = [n for n in p.get("elements") or [] if n.lower() not in named]
+    if extra:  # Scene Elements the Creator did not name again in this Shot
+        parts.append("ALSO IN THE SCENE: " + ", ".join(extra))
     if p.get("style") in STYLES:
         parts.append(f"STYLE: {STYLES[p['style']]}")
     if p.get("genre") in GENRES:
@@ -626,8 +650,10 @@ def director_brief(p):
 
 
 def director_elements(p):
-    """Elements named with @ in Who / Where / What, in order of first mention."""
-    return mentioned(" ".join([p.get("who", ""), p.get("where", ""), p.get("what", "")]))
+    """Elements named with @ in Who / Where / What, in order of first mention, then a Scene's Elements (p["elements"],
+    names) that this Shot did not mention, so a Shot added to a Scene keeps the Scene's Elements."""
+    scene_names = " ".join("@" + n for n in p.get("elements") or [])
+    return mentioned(" ".join([p.get("who", ""), p.get("where", ""), p.get("what", ""), scene_names]))
 
 
 def frame_prompt(caption, ents, offset):
@@ -766,6 +792,101 @@ def run_enhance(job):
     return {"kind": "text", "text": text}
 
 
+# ---------------------------------------------------------------- Scenes (ordered Director Shots joined by Cuts, assembled)
+#
+# A Scene record: {"id", "name", "created", "updated",
+#   "settings": {"who", "where", "elements": [Element names], "style", "genre", "color", "tempo", "language",
+#                "size", "res", "fps", "quality", "seconds"},   taken from the first Shot, shared by every Shot
+#   "entries": [{"shot": director job id, "join": None for the first entry, else a JOINS value}],
+#   "assemblies": [assemble job ids, oldest first]}
+# A Shot is added in two steps like any Director Shot: a plan job (params["scene"] = {"id", "join", "after"}) that the
+# Creator reviews, then the director job rendered from it, which joins the Scene's entries when it finishes.
+
+JOINS = ("cut",)  # "continue" arrives with the Continue Join
+SCENE_KEYS = ("who", "where", "style", "genre", "color", "tempo", "language", "size", "res", "fps", "quality", "seconds")
+
+
+def scene_settings(p):
+    """The settings a Scene takes from its first Shot's params."""
+    st = {k: p.get(k) for k in SCENE_KEYS}
+    st["elements"] = [e["name"] for e in director_elements(p)]
+    return st
+
+
+def link_shot(job):
+    """A finished director job rendered from a Scene plan becomes the Scene's next entry."""
+    sc_ref = job["params"].get("scene") or {}
+    with lock:
+        sc = scenes.get(sc_ref.get("id"))
+        if not sc or any(e["shot"] == job["id"] for e in sc["entries"]):
+            return
+        sc["entries"].append({"shot": job["id"], "join": sc_ref.get("join")})
+        sc["updated"] = time.time()
+    save_scenes()
+
+
+def media_info(path):
+    """Duration of the video stream (format duration as a fallback) and whether the file has sound."""
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type,duration", "-of", "json",
+                          str(path)], capture_output=True, text=True, check=True).stdout
+    data = json.loads(out)
+    streams = data.get("streams", [])
+    v = next((x for x in streams if x.get("codec_type") == "video"), {})
+    dur = float(v.get("duration") or data.get("format", {}).get("duration") or 0)
+    return dur, any(x.get("codec_type") == "audio" for x in streams)
+
+
+def run_assemble(job):
+    """Concatenate the Scene's Shot videos in order with their sound, re-encoded to the Scene's size and frame rate.
+
+    Plain ffmpeg in real and test mode alike. Each Shot is letterboxed to the common size, and its sound is padded or trimmed
+    to its picture (silence for a Shot without sound), so the result lasts exactly the sum of the Shots."""
+    p = job["params"]
+    W, H = video_dims(p)
+    fps = int(p.get("fps") or 24)
+    files = p["files"]
+    for f in files:
+        if not Path(f).is_file():
+            raise RuntimeError(f"A Shot's video is missing: {f}")
+    if TEST_MODE:
+        record_inputs(job, "", {"prompt": p["prompt"], "start_image": None, "end_image": None, "refs": [], "files": list(files),
+                                "width": W, "height": H, "fps": fps})
+    update(job["id"], stage="Joining the Shots", progress=0.1)
+    inputs, chains, pads, total, n = [], [], [], 0.0, 0  # n = ffmpeg input index
+    for i, f in enumerate(files):
+        dur, has_audio = media_info(f)
+        total += dur
+        vi = ai = n
+        inputs += ["-i", f]
+        n += 1
+        if not has_audio:  # silence as long as the picture, so the concat stays in step
+            ai = n
+            inputs += ["-f", "lavfi", "-t", f"{dur:.6f}", "-i", "anullsrc=r=48000:cl=stereo"]
+            n += 1
+        chains.append(f"[{vi}:v:0]trim=duration={dur:.6f},setpts=PTS-STARTPTS,scale={W}:{H}:force_original_aspect_ratio=decrease,"
+                      f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},format=yuv420p[v{i}]")
+        chains.append(f"[{ai}:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,"
+                      f"atrim=duration={dur:.6f},asetpts=PTS-STARTPTS[a{i}]")
+        pads.append(f"[v{i}][a{i}]")
+    graph = ";".join(chains) + ";" + "".join(pads) + f"concat=n={len(files)}:v=1:a=1[v][a]"
+    name = f"scene_{time.strftime('%Y%m%d_%H%M%S')}_{job['id'][:6]}.mp4"
+    out = VIDEO_DIR / name
+    cmd = ["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", graph, "-map", "[v]", "-map", "[a]",
+           "-c:v", "libx264", "-preset", "veryfast" if TEST_MODE else "medium", "-crf", "18", "-r", str(fps),
+           "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out)]
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, start_new_session=True)
+    current["proc"] = proc
+    _, err = proc.communicate()
+    current["proc"] = None
+    if job.get("cancel"):
+        out.unlink(missing_ok=True)
+        raise RuntimeError("Cancelled")
+    if proc.returncode != 0 or not out.exists():
+        raise RuntimeError(f"Assembling the Scene failed (exit {proc.returncode}).\n{err[-800:]}")
+    update(job["id"], progress=1.0, stage="Assembled")
+    return {"kind": "video", "file": name, "url": f"/files/videos/{name}", "scene": p["scene_id"], "seconds": round(total, 3)}
+
+
 # ---------------------------------------------------------------- worker
 
 
@@ -785,9 +906,11 @@ def worker():
         update(job_id, status="running", started=time.time(), stage="Starting", progress=0.0)
         try:
             runner = {"image": run_image, "video": run_video, "plan": run_plan, "director": run_director,
-                      "enhance": run_enhance, "extend": run_extend}[job["type"]]
+                      "enhance": run_enhance, "extend": run_extend, "assemble": run_assemble}[job["type"]]
             result = runner(job)
             update(job_id, status="done", finished=time.time(), result=result, progress=1.0, stage="Done")
+            if job["type"] == "director" and job["params"].get("scene"):
+                link_shot(job)
             root_id = job["params"].get("edit_of")
             if root_id and root_id in jobs:
                 with lock:
@@ -958,6 +1081,14 @@ def director_render(r: RenderReq):
         if not plan[k]:
             raise HTTPException(400, f"{label} is empty.")
     params = r.model_dump(exclude={"plan"})
+    plan_job = jobs.get(r.plan_id) if r.plan_id else None
+    sc_ref = (plan_job or {}).get("params", {}).get("scene")
+    if sc_ref:  # a Scene Shot: the Scene's shared settings win over whatever the page sent back
+        sc = scenes.get(sc_ref["id"])
+        if not sc:
+            raise HTTPException(404, "This plan's Scene no longer exists.")
+        params.update({k: v for k, v in sc["settings"].items() if k != "seconds"})
+        params["scene"] = sc_ref
     params["plan"] = plan
     params["prompt"] = plan["title"] or plan["motion"][:80]
     job = enqueue("director", params, r.seed)
@@ -1205,6 +1336,116 @@ def parse_recipe(r: RecipeReq):
     if len(r.text) > 100_000:
         recipe_fail("the text is too long to be a Recipe.")
     return recipe_parse(r.text)
+class SceneReq(BaseModel):
+    from_job: str  # a finished director job: the Scene's first Shot
+    name: str = ""
+
+
+class SceneShotReq(BaseModel):
+    what: str  # what happens next; who, where, Elements and Presets come from the Scene
+    join: str = "cut"
+    seconds: str | None = None  # this Shot's length; the Scene's (the first Shot's) by default
+    camera: str = "auto"  # a CAMERAS key for this Shot only
+    seed: int = -1
+
+
+def scene_or_404(scene_id):
+    sc = scenes.get(scene_id)
+    if not sc:
+        raise HTTPException(404, "Scene not found.")
+    return sc
+
+
+def scene_view(sc):
+    """A Scene plus "pending": Shots added but not yet in its entries (a plan to review or a render in progress)."""
+    pending = []
+    with lock:
+        for j in sorted(jobs.values(), key=lambda j: j["created"]):
+            ref = j["params"].get("scene") or {}
+            if ref.get("id") != sc["id"]:
+                continue
+            waiting = j["status"] in ("queued", "running") or (j["type"] == "plan" and j["status"] == "done" and not j.get("rendered"))
+            if waiting:
+                pending.append({"job": j["id"], "type": j["type"], "status": j["status"], "join": ref.get("join")})
+    return dict(sc, pending=pending)
+
+
+@app.post("/api/scenes")
+def create_scene(r: SceneReq):
+    """Start a Scene from a finished Director Shot."""
+    job = jobs.get(r.from_job)
+    if not job or job["type"] != "director" or job["status"] != "done":
+        raise HTTPException(400, "A Scene starts from a finished Director Shot.")
+    now = time.time()
+    name = r.name.strip() or job["result"].get("title") or job["params"].get("prompt") or "Untitled Scene"
+    sc = {"id": uuid.uuid4().hex, "name": name[:120], "created": now, "updated": now, "settings": scene_settings(job["params"]),
+          "entries": [{"shot": job["id"], "join": None}], "assemblies": []}
+    with lock:
+        scenes[sc["id"]] = sc
+    save_scenes()
+    return scene_view(sc)
+
+
+@app.get("/api/scenes")
+def list_scenes():
+    with lock:
+        data = sorted(scenes.values(), key=lambda s: s["updated"], reverse=True)
+    return {"scenes": [scene_view(sc) for sc in data]}
+
+
+@app.get("/api/scenes/{scene_id}")
+def get_scene(scene_id: str):
+    return scene_view(scene_or_404(scene_id))
+
+
+@app.post("/api/scenes/{scene_id}/shots")
+def add_scene_shot(scene_id: str, r: SceneShotReq):
+    """Queue the Plan for the Scene's next Shot. The Creator reviews it, then renders it with /api/director/render
+    (plan_id = this job), and the finished Shot joins the Scene."""
+    sc = scene_or_404(scene_id)
+    if not r.what.strip():
+        raise HTTPException(400, "Say what happens next.")
+    if r.join not in JOINS:
+        raise HTTPException(400, "Join must be one of: " + ", ".join(JOINS) + ".")
+    if r.camera != "auto" and r.camera not in CAMERAS:
+        raise HTTPException(400, "Unknown camera move.")
+    st = sc["settings"]
+    req = DirectorReq(**{k: v for k, v in st.items() if k != "elements" and v is not None}, what=r.what,
+                      camera=r.camera, seed=r.seed)
+    if r.seconds:
+        req.seconds = r.seconds
+    check_video_settings(req)
+    params = req.model_dump()
+    params["elements"] = list(st["elements"])
+    params["scene"] = {"id": sc["id"], "join": r.join, "after": sc["entries"][-1]["shot"]}
+    params["prompt"] = f"{req.who.strip()} / {req.where.strip()} / {req.what.strip()}"
+    return enqueue("plan", params, r.seed, front=True)
+
+
+@app.post("/api/scenes/{scene_id}/assemble")
+def assemble_scene(scene_id: str):
+    """Queue one video of the Scene's Shots in order, with their sound. It becomes a new Generation (job type "assemble");
+    the Shots are not changed."""
+    sc = scene_or_404(scene_id)
+    files, shots = [], []
+    for e in sc["entries"]:
+        j = jobs.get(e["shot"])
+        if not j or j["status"] != "done" or not j.get("result"):
+            raise HTTPException(400, "Every Shot in the Scene must be finished before assembling.")
+        f = VIDEO_DIR / j["result"]["file"]
+        if not f.is_file():
+            raise HTTPException(400, f"A Shot's video is missing: {f.name}")
+        files.append(str(f))
+        shots.append(j["id"])
+    st = sc["settings"]
+    params = {"prompt": f"Scene: {sc['name']}", "scene_id": sc["id"], "shots": shots, "files": files,
+              "size": st["size"], "res": st["res"], "fps": st["fps"], "seconds": "auto"}
+    job = enqueue("assemble", params, -1)
+    with lock:
+        sc["assemblies"].append(job["id"])
+        sc["updated"] = time.time()
+    save_scenes()
+    return job
 
 
 @app.post("/api/upload")
@@ -1601,6 +1842,7 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 if __name__ == "__main__":
     load_state()
+    load_scenes()
     threading.Thread(target=worker, daemon=True).start()
     uvicorn.run(app, host="127.0.0.1", port=PORT,
                 log_level="warning")

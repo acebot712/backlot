@@ -4,6 +4,8 @@ __pycache__/
 uploads/
 jobs.json
 jobs.*.tmp
+scenes.json
+scenes.*.tmp
 elements.json
 elements.tmp
 studio.log
