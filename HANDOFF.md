@@ -9,7 +9,7 @@ Updated 2026-12-21. Model setup, measured timings and commands below the app lay
 
 ## Where things are
 - Repo: `~/Projects/local-studio` (local git, no remote; do not push to GitHub). `~/video-gen/studio` is a symlink to it.
-- `server.py` (FastAPI queue, ComfyUI and LTX runners, Director pipeline), `static/index.html` (single-page UI, vanilla JS), `planner.py` + `director_system.txt` (shot planner), `start.sh` / `stop.sh`, Dock app `~/Applications/Local Studio.app` runs `start.sh`.
+- `server.py` (FastAPI queue, ComfyUI and LTX runners, Director pipeline), `static/index.html` (single-page UI, vanilla JS), `planner.py` + `director_system.txt` (shot planner), `start.sh` / `stop.sh` (start with `~/Projects/local-studio/start.sh`, which opens the page). The hand-built Dock app was removed (moved to the Trash) on 2026-12-21: the user runs Backlot from the command line, as everyone else will (see the v1 spec).
 - Runtime data, not in git: `jobs.json`, `elements.json`, `uploads/`, `studio.log`, `.venv/`.
 - Restart only when the queue is idle: `curl -s http://127.0.0.1:8765/api/jobs` (count queued/running), then `pkill -f "$HOME/Projects/local-studio/.venv/bin/python server.py"` and `~/Projects/local-studio/start.sh`.
 
