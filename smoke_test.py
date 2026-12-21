@@ -5,7 +5,7 @@ Also drives a three-Shot Scene (a Cut, then a Continue) through the API, edits i
 Collections, search, Extend, delete with and without the Trash) and checks that Scenes persist across a restart.
 It also runs setup's dry-run checks (setup_test.py: fake machine facts, a fake model folder, no network).
 
-Run: cd ~/Projects/local-studio && uv run python smoke_test.py
+Run: cd ~/Projects/backlot && uv run python smoke_test.py
 Add STUDIO_PLANNER_MODEL=/path/to/tiny-mlx-model to also check the planner's JSON with a tiny LLM.
 """
 import json

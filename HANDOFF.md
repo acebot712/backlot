@@ -3,7 +3,7 @@
 Updated 2026-12-21. Model setup, measured timings and commands below the app layer: `~/ComfyUI-Installs/ComfyUI/HANDOFF-local-image-video-setup.md`.
 
 ## Where things are
-- Repo: `~/Projects/local-studio`, pushed to the public GitHub repo `acebot712/backlot`. `~/video-gen/studio` is a symlink to it.
+- Repo: `~/Projects/backlot`, pushed to the public GitHub repo `acebot712/backlot`. `~/video-gen/studio` is a symlink to it.
 - `server.py` (FastAPI queue, ComfyUI and LTX runners, Director pipeline), `static/index.html` (single-page UI, vanilla JS), `planner.py` + `director_system.txt` (shot planner), `backlot.py` (the `backlot` command: `uv run backlot`, `uv run backlot stop`, `uv run backlot status`, or `bin/backlot` from anywhere; `start.sh` / `stop.sh` are thin wrappers around it). The hand-built Dock app was removed on 2026-12-21: Backlot runs from the command line (see the v1 spec).
 - Runtime data, not in git: `jobs.json`, `elements.json`, `uploads/`, `backlot.log` (was `studio.log`), `backlot-8765.pid`, `.venv/`.
 - Locations: `config.json` in the repo folder (not in git; see `config.py` for the keys). Written on first start: an existing install gets today's locations (Library in the repo folder, images `~/ComfyUI-Shared/output`, videos `~/video-gen/outputs`, models `~/video-gen/models`, runner `~/video-gen/ltx-2-mlx`); a new install gets folders under Backlot's own folder. Test mode uses `.test/config.json` with everything under `.test/`.
