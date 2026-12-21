@@ -1,7 +1,7 @@
 """Fast end-to-end smoke test, no real models: starts a test-mode server (port 8766, state and config in .test/),
 drives image, video and the Director flow through the API, and checks the outputs and the config file. Then runs the
 backlot command against another test-mode server on a spare port (start, start again, status, stop, stop again).
-Also drives a two-Shot Cut Scene through the API and checks that Scenes persist across a restart.
+Also drives a three-Shot Scene (a Cut, then a Continue) through the API and checks that Scenes persist across a restart.
 
 Run: cd ~/Projects/local-studio && uv run python smoke_test.py
 Add STUDIO_PLANNER_MODEL=/path/to/tiny-mlx-model to also check the planner's JSON with a tiny LLM.
@@ -247,7 +247,8 @@ def probe(path):
 
 
 def scene_checks(results, brief, d):
-    """A two-Shot Cut Scene: start it from a finished Director Shot, add a Cut, review and render its Plan, assemble it."""
+    """A three-Shot Scene: start it from a finished Director Shot, add a Cut, review and render its Plan, add a Continue
+    that reuses the Cut's final frame as its start, assemble it."""
     foxy = call("/api/elements", {"name": "Foxy", "kind": "character",
                                   "image": str(APP / ".test" / "library" / "images" / d["result"]["start"]["file"])})
     try:
@@ -287,7 +288,38 @@ def scene_checks(results, brief, d):
                              and (ri2.get("start_frame") or {}).get("size") == "16:9",
                              d2.get("error", "") or json.dumps(sc2)[:400]))
 
-        shots = [d, d2]
+        pl2_used = d2["params"]["plan"]
+        results.append(check("Cut Shot's plan brief carries the previous Shot's final frame and motion and says Cut",
+                             "PREVIOUS SHOT" in pb and d["params"]["plan"]["final_frame"] in pb
+                             and d["params"]["plan"]["motion"] in pb and "JOIN: Cut" in pb, pb))
+
+        # Continue: the next Shot starts exactly on d2's final frame, which is reused, not rendered again
+        p3 = wait(call(f"/api/scenes/{sc['id']}/shots", {"what": "stops at the edge of a frozen lake", "join": "continue"})["id"])
+        pl3 = (p3.get("result") or {}).get("plan") or {}
+        pb3 = ((p3.get("runner_inputs") or {}).get("plan") or {}).get("prompt", "")
+        results.append(check("Continue Shot's plan brief carries the previous Shot's final frame and motion and says Continue",
+                             p3["status"] == "done" and "PREVIOUS SHOT" in pb3 and pl2_used["final_frame"] in pb3
+                             and pl2_used["motion"] in pb3 and "JOIN: Continue" in pb3 and "WHAT: stops at the edge of a frozen lake" in pb3,
+                             pb3 or p3.get("error", "")))
+        results.append(check("Continue Shot's Plan describes the existing start frame (the previous final frame caption)",
+                             pl3.get("start_frame") == pl2_used["final_frame"], json.dumps(pl3)[:400]))
+        d3 = wait(call("/api/director/render", dict(p3["params"], plan_id=p3["id"], plan=dict(pl3, start_frame="something new")))["id"])
+        ri3 = d3.get("runner_inputs") or {}
+        r3 = d3.get("result") or {}
+        prev_final = str(APP / ".test" / "library" / "images" / r2["final"]["file"])
+        results.append(check("Continue Shot renders no start frame and its video starts on the previous Shot's final frame",
+                             d3["status"] == "done" and "start_frame" not in ri3 and "final_frame" in ri3
+                             and (ri3.get("video") or {}).get("start_image") == prev_final
+                             and (r3.get("start") or {}).get("file") == r2["final"]["file"]
+                             and (ri3.get("video") or {}).get("end_image") == str(APP / ".test" / "library" / "images" / (r3.get("final") or {}).get("file", "x"))
+                             and d3["params"]["plan"]["start_frame"] == pl2_used["final_frame"],
+                             d3.get("error", "") or json.dumps(ri3)[:600]))
+        sc3 = call(f"/api/scenes/{sc['id']}")
+        results.append(check("Scene shows the Continue Join",
+                             [(e["shot"], e["join"]) for e in sc3["entries"]] == [(d["id"], None), (d2["id"], "cut"), (d3["id"], "continue")]
+                             and not sc3.get("pending"), json.dumps(sc3)[:400]))
+
+        shots = [d, d2, d3]
         originals = []
         for j in shots:
             r = j["result"]
@@ -476,7 +508,7 @@ def main():
         results.append(check("job list survives a restart", old is not None))
         listed = call("/api/scenes")["scenes"]
         back = next((x for x in listed if x["id"] == scene_id), {})
-        results.append(check("scene survives a restart", len(back.get("entries", [])) == 2 and back.get("assemblies") == [assembly_id]
+        results.append(check("scene survives a restart", len(back.get("entries", [])) == 3 and back.get("assemblies") == [assembly_id]
                              and call(f"/api/scenes/{scene_id}")["name"] == "Fox story", json.dumps(listed)[:400]))
         shutil.rmtree(moved, ignore_errors=True)
     finally:
