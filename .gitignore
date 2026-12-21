@@ -1,30 +1,45 @@
-# runtime state and user data
+# Backlot keeps everything inside this folder. Only code and docs are tracked.
+
+# Your work: jobs, Elements, Scenes, uploads, generated images and videos
+/library/
+
+# Downloaded model weights (tens of GB)
+/models/
+
+# Tools setup installs: uv, ffmpeg, ComfyUI, the LTX runner and their environments
+/tools/
+
+# Local settings and runtime files
+/config.json
+/config.json.tmp
+/backlot.log
+/backlot-*.pid
 .venv/
 __pycache__/
-uploads/
-jobs.json
-jobs.*.tmp
-scenes.json
-scenes.*.tmp
-elements.json
-elements.tmp
-studio.log
-.opened-comfy
-.comfyui/
-# backups made before larger edits
+*.pyc
+
+# Test mode: its own library, config and stand-in outputs
+/.test/
+
+# Older layouts (files at the repo root before the library/ folder existed)
+/jobs.json
+/jobs.*.tmp
+/elements.json
+/elements.tmp
+/scenes.json
+/scenes.*.tmp
+/uploads/
+/studio.log
+/.opened-comfy
+/.comfyui/
+
+# Backups made before larger edits
 *.bak
 *.pre-*.py
 static/index.pre-*.html
 static/index.v1.html
-# design tool caches
+
+# Editor, OS and design tool caches
+.DS_Store
 .impeccable/hook.cache.json
 .impeccable/review/
-# test-mode state and stand-in outputs
-.test/
-config.json
-config.json.tmp
-/library/
-/models/
-/tools/
-backlot.log
-backlot-*.pid

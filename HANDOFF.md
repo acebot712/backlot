@@ -1,9 +1,10 @@
 # Backlot handoff
 
-Updated 2026-12-21. Model setup, measured timings and commands below the app layer: `~/ComfyUI-Installs/ComfyUI/HANDOFF-local-image-video-setup.md`.
+Updated 2026-12-21. Model setup, measured timings and commands below the app layer: `tools/legacy/model-setup-notes.md` (local only, not in git: historical notes from the first manual setup; paths in it predate the move into this folder).
 
 ## Where things are
-- Repo: `~/Projects/backlot`, pushed to the public GitHub repo `acebot712/backlot`. `~/video-gen/studio` is a symlink to it.
+- Repo: `~/Projects/backlot`, pushed to the public GitHub repo `acebot712/backlot`.
+- Everything lives inside the repo folder (all git-ignored): `library/` (jobs, Elements, Scenes, uploads, images, videos), `models/` (LTX-2.5, the Qwen planner, FLUX Klein files in ComfyUI's folder layout), `tools/` (uv, ffmpeg, ComfyUI with its venv, the LTX runner, and `tools/legacy/` for the old test scripts). Symlinks at the old locations (`~/video-gen/studio`, `~/video-gen/models`, `~/video-gen/outputs`, `~/video-gen/ltx-2-mlx`, `~/ComfyUI-Shared/output`) point back here.
 - `server.py` (FastAPI queue, ComfyUI and LTX runners, Director pipeline), `static/index.html` (single-page UI, vanilla JS), `planner.py` + `director_system.txt` (shot planner), `backlot.py` (the `backlot` command: `uv run backlot`, `uv run backlot stop`, `uv run backlot status`, or `bin/backlot` from anywhere; `start.sh` / `stop.sh` are thin wrappers around it). The hand-built Dock app was removed on 2026-12-21: Backlot runs from the command line (see the v1 spec).
 - Runtime data, not in git: `jobs.json`, `elements.json`, `uploads/`, `backlot.log` (was `studio.log`), `backlot-8765.pid`, `.venv/`.
 - Locations: `config.json` in the repo folder (not in git; see `config.py` for the keys). Written on first start: an existing install gets today's locations (Library in the repo folder, images `~/ComfyUI-Shared/output`, videos `~/video-gen/outputs`, models `~/video-gen/models`, runner `~/video-gen/ltx-2-mlx`); a new install gets folders under Backlot's own folder. Test mode uses `.test/config.json` with everything under `.test/`.
