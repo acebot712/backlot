@@ -75,36 +75,35 @@ def stop_server(srv):
 
 
 def config_checks():
-    """Unit-level: the migration reads the home folder, which the API under test mode must never touch."""
+    """Unit-level: reading and writing config.json, in temporary folders only."""
     sys.path.insert(0, str(APP))
     import config
     results = []
     with tempfile.TemporaryDirectory() as tmp:
         old, new = Path(tmp) / "old", Path(tmp) / "new"
         old.mkdir()
-        (old / "jobs.json").write_text("{}")
+        mine = dict(config.DEFAULTS, library=".", images=str(Path(tmp) / "my-images"), models=str(Path(tmp) / "my-models"))
+        (old / "config.json").write_text(json.dumps(mine))
+        before = (old / "config.json").read_bytes()
         c = config.load(old / "config.json")
-        written = json.loads((old / "config.json").read_text())
-        results.append(check("existing install keeps today's locations", written == config.LEGACY and c["library"] == old.resolve()
-                             and c["images"] == (Path.home() / "ComfyUI-Shared" / "output").resolve()
-                             and c["ltx_model"] == (Path.home() / "video-gen" / "models" / "ltx-2.5-mlx-q8").resolve(), str(written)))
+        results.append(check("an existing config.json is read as it is and left unchanged",
+                             (old / "config.json").read_bytes() == before and c["library"] == old.resolve()
+                             and c["images"] == (Path(tmp) / "my-images").resolve()
+                             and c["ltx_model"] == (Path(tmp) / "my-models" / "ltx-2.5-mlx-q8").resolve(), str(c)))
         c = config.load(new / "config.json")
         results.append(check("new install defaults under Backlot's folder", all(v.is_relative_to(new.resolve()) for v in c.values()
                                                                                 if isinstance(v, Path)), str(c)))
         results.append(check("new install runs its own ComfyUI from tools on port 8190",
                              c["comfyui"] == new.resolve() / "tools" / "ComfyUI" and c["comfyui_port"] == 8190, str(c)))
-        pre = Path(tmp) / "pre"  # an existing install whose config was written before the ComfyUI keys existed
+        pre = Path(tmp) / "pre"  # a config written before the ComfyUI keys existed
         pre.mkdir()
-        (pre / "jobs.json").write_text("{}")
-        before = {k: v for k, v in config.LEGACY.items() if not k.startswith("comfyui")}
-        before["videos"] = str(Path(tmp) / "my-videos")
+        before = {k: v for k, v in mine.items() if not k.startswith("comfyui")}
         (pre / "config.json").write_text(json.dumps(before))
         c = config.load(pre / "config.json")
         written = json.loads((pre / "config.json").read_text())
-        results.append(check("older config gains the ComfyUI keys, pointing at the existing ComfyUI", written == dict(config.LEGACY, videos=before["videos"])
-                             and c["comfyui"] == (Path.home() / "ComfyUI-Installs" / "ComfyUI" / "ComfyUI").resolve()
-                             and c["comfyui_python"] == Path.home() / "ComfyUI-Installs" / "ComfyUI" / "ComfyUI" / ".venv" / "bin" / "python3"
-                             and c["comfyui_port"] == 8190, str(written)))
+        results.append(check("older config gains the missing keys with their defaults, keeping its own",
+                             written == dict(config.DEFAULTS, **before) and c["comfyui"] == pre.resolve() / "tools" / "ComfyUI"
+                             and c["images"] == (Path(tmp) / "my-images").resolve() and c["comfyui_port"] == 8190, str(written)))
         ext = Path(tmp) / "external-drive" / "models"
         cfg = json.loads((new / "config.json").read_text())
         cfg["models"] = str(ext)
@@ -538,7 +537,7 @@ def main():
         results.append(check("test config written when missing", test_cfg.is_file()))
         sys.path.insert(0, str(APP))
         import config
-        cfg = config.load(test_cfg, migrate=False)
+        cfg = config.load(test_cfg)
         results.append(check("test mode locations stay in .test", all(v.is_relative_to((APP / ".test").resolve()) for v in cfg.values()
                                                                       if isinstance(v, Path)), str(cfg)))
         images, videos = cfg["images"], cfg["videos"]
