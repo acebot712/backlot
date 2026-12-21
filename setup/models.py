@@ -137,8 +137,8 @@ class ModelProgress:
     """Progress for one model across its files: bytes in place out of the model's size, speed and time left.
     Speed counts only bytes fetched in this run, so resumed bytes do not make the estimate look faster."""
 
-    def __init__(self, out, name, total, done_before, clock, every=0.5):
-        self.out, self.name, self.total, self.clock, self.every = out, name, total, clock, every
+    def __init__(self, out, total, done_before, clock, every=0.5):
+        self.out, self.total, self.clock, self.every = out, total, clock, every
         self.base = done_before      # bytes of this model already in place before the current file
         self.start_done = done_before
         self.t0 = clock()
@@ -175,11 +175,7 @@ class ModelProgress:
                 left = (self.total - self.done) / (fetched / spent)
             rate = f", {fetched / spent / 1e6:.0f} MB/s" if fetched > 0 and spent > 0 else ""
             left_text = time_left(left) + rate
-        return f"    {_gb2(self.done)} of {_gb2(self.total)}  {pct:3.0f}%  {left_text}"
-
-
-def _gb2(n):
-    return f"{n / 1e9:.2f} GB" if n < 1e9 else f"{n / 1e9:.1f} GB"
+        return f"    {gb(self.done)} of {gb(self.total)}  {pct:3.0f}%  {left_text}"
 
 
 class _Bar:
@@ -386,7 +382,7 @@ class ModelInstaller:
         if cached:
             parts.append(f"{len(cached)} file{'s' if len(cached) > 1 else ''} from the Hugging Face cache")
         self.say(f"  {m.name}  {gb(m.size)}  ({'; '.join(parts)})")
-        progress = ModelProgress(self.out, m.name, m.size, before, self.clock)
+        progress = ModelProgress(self.out, m.size, before, self.clock)
         checks = {f.path: f for f in mc.files}
         for s in steps:
             fc = checks[s.file]

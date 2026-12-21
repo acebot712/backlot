@@ -1,7 +1,7 @@
 """The install plan: every check and decision setup makes, as data, before anything is downloaded.
 
 build_plan() looks at machine facts, the chosen profile, model storage, the Hugging Face cache and license
-access, and returns a Plan. It only reads. The install steps (later tickets) execute plan.steps in order:
+access, and returns a Plan. It only reads. setup/models.py executes plan.steps in order:
   accept_license  open step.url, explain the click, wait until access is granted
   use_cached      the file is already in the Hugging Face cache; put it at step.dest without downloading
   download        fetch step.file from step.repo to step.dest (step.bytes still to fetch; partial files resume)
