@@ -5,6 +5,8 @@ access, and returns a Plan. It only reads. The install steps (later tickets) exe
   accept_license  open step.url, explain the click, wait until access is granted
   use_cached      the file is already in the Hugging Face cache; put it at step.dest without downloading
   download        fetch step.file from step.repo to step.dest (step.bytes still to fetch; partial files resume)
+Before any of those, plan.tools lists the tool steps (setup/tools.py: uv, ffmpeg, the Python environments, ComfyUI,
+the LTX runner), each with what, where, why, how setup tells it is done, and whether it is.
 render() turns a Plan into the text the Creator reads.
 """
 import json
@@ -84,11 +86,20 @@ class Plan:
     licenses_needed: list = field(default_factory=list)  # one ModelCheck per gated repo still needing access
     warnings: list = field(default_factory=list)
     steps: list = field(default_factory=list)
-    extra_bytes: int = 0  # room for tools and environments, added by the tools step
+    tools: list = field(default_factory=list)  # tools.ToolCheck per tool step, in install order
+
+    @property
+    def tools_download_bytes(self):
+        return sum(t.download_bytes for t in self.tools if not t.done)
+
+    @property
+    def extra_bytes(self):
+        """Room the tool steps need beyond their downloads (unpacked environments, uv's cache)."""
+        return sum(max(t.disk_bytes - t.download_bytes, 0) for t in self.tools if not t.done)
 
     @property
     def download_bytes(self):
-        return sum(m.download_bytes for m in self.models)
+        return sum(m.download_bytes for m in self.models) + self.tools_download_bytes
 
     @property
     def disk_needed_bytes(self):
@@ -120,7 +131,7 @@ class Plan:
                                  for m in self.licenses_needed],
              "download_bytes": self.download_bytes, "disk_needed_bytes": self.disk_needed_bytes,
              "disk_free_bytes": self.machine.free_bytes, "disk_short": self.disk_short, "warnings": self.warnings,
-             "steps": [asdict(s) for s in self.steps]}
+             "steps": [asdict(s) for s in self.steps], "tools": [t.to_dict() for t in self.tools]}
         return json.loads(json.dumps(d, default=str))
 
 
@@ -176,11 +187,12 @@ def model_dest(model, models_dir, locations=None):
     return Path(models_dir) / model.dest
 
 
-def build_plan(facts, models_dir, profile=None, hf_cache=None, check_access=None, locations=None):
+def build_plan(facts, models_dir, profile=None, hf_cache=None, check_access=None, locations=None, tools=None):
     """Work out the install plan. Reads only: nothing is created, downloaded or changed.
 
     check_access(repo) -> granted | missing | not_signed_in | unknown is asked once per gated repo that still has
-    something to download. locations: config keys (ltx_model, planner_model) that place a model outside models_dir."""
+    something to download. locations: config keys (ltx_model, planner_model) that place a model outside models_dir.
+    tools: the tool steps from tools.check_tools(), listed in the plan and counted in the download and disk totals."""
     models_dir = Path(models_dir)
     problem = machine.support_problem(facts)
     recommended = recommend(facts)
@@ -188,6 +200,7 @@ def build_plan(facts, models_dir, profile=None, hf_cache=None, check_access=None
                 profile=None if problem else (profile or recommended), models_dir=models_dir)
     if problem:
         return plan
+    plan.tools = list(tools or [])
     plan.warnings += machine.warnings(facts)
     if plan.profile == "full" and facts.memory_gb < manifest.FULL_MIN_MEMORY_GB:
         plan.warnings.append(f"This Mac has {facts.memory_gb} GB of memory. Video and Director need "
@@ -274,9 +287,10 @@ _ACCESS_TEXT = {
 }
 
 
-def render(plan):
+def render(plan, dry_run=True):
     f = plan.machine
-    out = ["Backlot setup. Dry run: nothing is downloaded or changed.", "", "This Mac",
+    head = "Backlot setup. Dry run: nothing is downloaded or changed." if dry_run else "Backlot setup."
+    out = [head, "", "This Mac",
            f"  Chip       {machine.describe_chip(f)}",
            f"  Memory     {f.memory_gb} GB",
            f"  System     {machine.describe_os(f)}",
@@ -289,6 +303,15 @@ def render(plan):
         out.append(f"Profile: {plan.profile} ({summary}), recommended for {f.memory_gb} GB")
     else:
         out.append(f"Profile: {plan.profile} ({summary}), your choice; recommended for {f.memory_gb} GB is {plan.recommended}")
+    if plan.tools:
+        out += ["", "Tools (inside Backlot's folder, or where config.json points)"]
+        width = max(len(t.what) for t in plan.tools) + 2
+        for t in plan.tools:
+            status = "installed" if t.done else f"to install, about {gb(t.download_bytes)} to download"
+            out.append(f"  {t.what:<{width}}{status}")
+            out.append(f"    where  {t.where}")
+            out.append(f"    why    {t.why}")
+            out.append(f"    done   when {t.check}")
     out += ["", f"Models (stored in {plan.models_dir})"]
     width = max(len(m.model.name) for m in plan.models) + 2
     for m in plan.models:

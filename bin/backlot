@@ -9,4 +9,8 @@ while [ -L "$src" ]; do  # follow links so a copy on PATH still finds Backlot's 
 done
 root="$(cd -P "$(dirname "$src")/.." && pwd)"
 export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+if [ -x "$root/tools/bin/uv" ]; then  # tools installed by setup (python -m setup): use them, and keep uv's files in tools/
+  export PATH="$root/tools/bin:$PATH"
+  export UV_CACHE_DIR="$root/tools/cache/uv" UV_PYTHON_INSTALL_DIR="$root/tools/python" UV_PYTHON_PREFERENCE=only-managed
+fi
 exec uv run --quiet --project "$root" backlot "$@"
