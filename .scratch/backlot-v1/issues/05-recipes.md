@@ -8,7 +8,7 @@
 
 Spec: `.scratch/backlot-v1/spec.md`
 
-- [ ] Copy Recipe is available on every finished Generation
+- [x] Copy Recipe is available on every finished Generation
 - [x] A copied Recipe pasted back yields the same request (prompt, settings, Presets, seed, Elements, Plan)
 - [x] A Recipe naming an Element the Creator does not have loads and lists the missing Element
 - [x] Malformed or unknown-version text is rejected with a plain reason and changes nothing
@@ -44,3 +44,5 @@ End image: none
 Look image: none
 Elements: @Foxy
 ```
+
+UI criteria completed by the page work on master (commits b98f4a3 and 2b0e2f4), checked by the UI session against an isolated test-mode copy.

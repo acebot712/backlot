@@ -12,8 +12,8 @@ Spec: `.scratch/backlot-v1/spec.md`
 - [x] Reordering or removing Shots changes the next assembly
 - [x] Replacing a Shot before a Continue returns a warning before it happens
 - [x] The last Shot can be extended
-- [ ] Deleting a Scene asks whether its Shots go to the Trash too
-- [ ] Scenes appear in search, filters and Collections
+- [x] Deleting a Scene asks whether its Shots go to the Trash too
+- [x] Scenes appear in search, filters and Collections
 - [x] Smoke test covers reorder, the replace warning and delete
 
 ## Comments
@@ -39,3 +39,5 @@ Server and API side done; `static/index.html` was not touched (the page is being
 - **Extend of the last Shot replaces it in place** (same position and Join), since the extended video starts with the whole original and keeping both would show it twice. The original stays a Generation. A Scene Extend job carries `params["scene_extend"] = {"scene", "shot", "final_frame", "motion"}` (the source Shot's captions, the motion plus "Then it goes on: <description>") and its result adds `final`, the extended video's last frame saved as a PNG, so a Continue or Cut can follow it. Only the last Shot can be extended through the Scene.
 - **Trash in test mode** never uses Finder: `move_to_trash` moves the file to `.test/trash/` and refuses (500) any file outside `.test/`. The delete code moved into `delete_job()`, shared by `DELETE /api/jobs/{id}` and Scene delete; it no longer trashes a Continue Shot's start frame (that file is the previous Shot's final frame) and also trashes a Scene Extend's saved last frame.
 - Fixed a test stand-in bug on the way: the fake Extend failed on Director test videos (sample aspect ratio mismatch in the ffmpeg concat); both inputs now get `setsar=1`.
+
+UI criteria completed by the page work on master (commits b98f4a3 and 2b0e2f4), checked by the UI session against an isolated test-mode copy.

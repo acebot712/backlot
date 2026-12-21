@@ -8,8 +8,8 @@
 
 Spec: `.scratch/backlot-v1/spec.md`
 
-- [ ] Extend is offered on finished videos with a length and optional description
-- [ ] An estimate is shown before it runs
+- [x] Extend is offered on finished videos with a length and optional description
+- [x] An estimate is shown before it runs
 - [x] The result is a new Generation longer than the original by the requested length; the original still exists
 - [x] It runs through the queue like any other job
 - [x] Smoke test asserts the recorded extend source and length and the longer result
@@ -23,3 +23,5 @@ LTX distilled extend only accepts sources whose size is a multiple of 64 on both
 - `POST /api/jobs/{id}/extend/estimate` body `{"seconds": 2, "prompt": ""}` returns `{"frames": 0, "video": s, "total": s}`
 - `POST /api/jobs/{id}/extend` body `{"seconds": 1-20, "prompt": "optional description", "seed": -1}` returns the queued job; 400 for an image, an unfinished or unknown job, a missing file or an unsupported size
 - Real command (cwd `~/video-gen/ltx-2-mlx`): `uv run ltx-2-mlx extend --model <LTX_MODEL> --distilled -p <description or the source's prompt> --video <source mp4> --extend-frames <round(seconds * fps / 8)> --seed <seed> -o <new mp4>`
+
+UI criteria completed by the page work on master (commits b98f4a3 and 2b0e2f4), checked by the UI session against an isolated test-mode copy.

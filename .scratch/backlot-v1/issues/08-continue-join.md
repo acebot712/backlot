@@ -8,7 +8,7 @@
 
 Spec: `.scratch/backlot-v1/spec.md`
 
-- [ ] Each added Shot offers Continue or Cut
+- [x] Each added Shot offers Continue or Cut
 - [x] A Continue Shot's video uses the previous Shot's final frame as its start image and no new start frame is rendered
 - [x] The planner brief for a Continue or Cut Shot includes the previous Shot's final frame and motion
 - [x] A Continue Shot's Plan describes the existing start frame rather than inventing a new one
@@ -25,3 +25,5 @@ Server and API side done; `static/index.html` was not touched (another session i
 - `run_director` for a Continue renders no start frame: the start is the previous Shot's final frame file (result `start` is that same `{"file", "url"}`), the video's start image is that file, and only the final frame and video are rendered. The estimate counts one frame instead of two.
 - Cut behaviour is unchanged apart from the extra brief lines. Assembly works with a Continue entry (checked with a three-Shot Scene).
 - Note for ticket 09: `previous` is a snapshot taken when the Shot is added; reordering or replacing the Shot before a Continue does not update it.
+
+UI criteria completed by the page work on master (commits b98f4a3 and 2b0e2f4), checked by the UI session against an isolated test-mode copy.
