@@ -1,0 +1,240 @@
+// The Library feed: Generations as a contact sheet of numbered frames, grouped by day, with filters,
+// failure slips and the per-frame quick actions.
+import { store } from './store.js';
+import { aspectName } from './catalog.js';
+import { $, esc, ic, openPop, optList, fmtTime, approx } from './ui.js';
+import { isActive, isMedia, promptOf, searchText, took, remaining, queuePos, waitBefore, friendlyStage, allCollections } from './jobs.js';
+import { refresh } from './poll.js';
+import { planBox, isPlanOpen } from './plans.js';
+import { openViewer } from './viewer.js';
+import { sceneMatches } from './scenes.js';
+import { SURPRISE } from './composer.js';
+import * as act from './actions.js';
+
+// ---------- filters
+let view = 'all', query = '', sortBy = 'new', collFilter = '';
+export const filtersActive = () => query || collFilter || view !== 'all';
+function setView(v) { view = v; document.querySelectorAll('#views button').forEach(b => b.classList.toggle('active', b.dataset.f === v)); refresh(); }
+function clearFilters() { query = ''; $('q').value = ''; collFilter = ''; $('collFilter').value = ''; setView('all'); }
+document.querySelectorAll('#views button').forEach(b => b.onclick = () => setView(b.dataset.f));
+$('q').addEventListener('input', e => { query = e.target.value.toLowerCase().trim(); refresh(); });
+$('sortSel').onchange = e => { sortBy = e.target.value; $('days').innerHTML = ''; refresh(); };
+$('collFilter').onchange = e => { collFilter = e.target.value; refresh(); };
+export function drawCollFilter() {
+  const names = allCollections(), sel = $('collFilter'), key = names.join('|');
+  sel.classList.toggle('hidden', !names.length);
+  if (sel.dataset.key === key) return;
+  sel.dataset.key = key;
+  if (collFilter && !names.includes(collFilter)) collFilter = '';
+  sel.innerHTML = '<option value="">All collections</option>' + names.map(n => `<option ${n === collFilter ? 'selected' : ''}>${esc(n)}</option>`).join('');
+}
+
+// ---------- frame shape: photo-shaped frames learn their aspect when the image loads
+const arSeen = {};
+function aspectOf(job) {
+  if (arSeen[job.id]) return arSeen[job.id].join(' / ');
+  const a = aspectName(job.params.size);
+  if (!a || a === 'ref' || !/^\d+:\d+$/.test(a)) return null;
+  const [w, h] = a.split(':'); return `${w} / ${h}`;
+}
+function arWeight(job) { const a = aspectOf(job); if (!a) return 1; const [w, h] = a.split(' / ').map(Number); return +(w / h).toFixed(3); }
+function fitFrame(img) {
+  const t = img.closest('.tile'); if (!t || !img.naturalWidth || arSeen[t.id.slice(2)]) return;
+  arSeen[t.id.slice(2)] = [img.naturalWidth, img.naturalHeight];
+  t.style.setProperty('--g', (img.naturalWidth / img.naturalHeight).toFixed(3)); img.parentNode.style.setProperty('--ar', `${img.naturalWidth} / ${img.naturalHeight}`);
+}
+
+// ---------- contact-sheet marks: frame numbers, the grease-pencil like loop, NEW until seen
+let frameIndex = {};
+export function indexFrames() { frameIndex = {}; store.jobs.filter(isMedia).sort((a, b) => a.created - b.created).forEach((j, i) => { frameIndex[j.id] = i + 1; }); }
+export const frameNo = j => String(frameIndex[j.id] || '').padStart(2, '0');
+const justPicked = new Set();
+export function flashPick(id) { justPicked.add(id); setTimeout(() => justPicked.delete(id), 1200); }
+function greaseLoop(id) {
+  return `<svg class="grease ${justPicked.has(id) ? 'draw' : ''}" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M52 3C78 2 97 14 97 47c0 33-21 50-50 50C18 97 3 79 3 50 3 22 20 4 49 4c9 0 17 2 24 6" pathLength="1"/></svg>`;
+}
+const SEEN_KEY = 'backlot.seen';
+const seen = new Set(JSON.parse(localStorage.getItem(SEEN_KEY) || 'null') || []);
+let seenReady = localStorage.getItem(SEEN_KEY) !== null;
+const saveSeen = () => localStorage.setItem(SEEN_KEY, JSON.stringify([...seen]));
+export function markSeen(id) { if (seen.has(id)) return; seen.add(id); saveSeen(); invalidate(id); }
+// On the very first visit everything already made counts as seen.
+export function seedSeen() { if (seenReady) return; store.jobs.filter(isMedia).forEach(j => seen.add(j.id)); saveSeen(); seenReady = true; }
+
+// ---------- tiles
+const KIND_TAG = { director: 'SHOT', assemble: 'SCENE', extend: 'LONGER' };
+function tile(job, ej) {
+  const ar = aspectOf(job), style = ar ? `style="--ar:${ar}"` : '', weight = `style="--g:${job.type === 'plan' ? 1.6 : arWeight(job)}"`;
+  const id = job.id;
+  if (isMedia(job)) {
+    const media = job.result.kind === 'image' || job.type === 'image'
+      ? `<img src="${job.result.url}" alt="${esc(promptOf(job).slice(0, 120))}" loading="lazy" decoding="async" onload="app.fitFrame(this)">`
+      : `<video src="${job.result.url}#t=0.1" muted loop playsinline preload="metadata"></video>`;
+    const tags = [];
+    if (job.type !== 'image') tags.push(`<span class="tag">${ic(job.type === 'director' ? 'clap' : 'video', 'sm')}${job.params.seconds && job.params.seconds !== 'auto' ? job.params.seconds + ' s' : ''}</span>`);
+    else if (job.versions && job.versions.length > 1) tags.push(`<span class="tag">${ic('layers', 'sm')}${job.vidx + 1}/${job.versions.length}</span>`);
+    const edit = ej ? `<div class="editing">${ej.status === 'queued' ? 'Edit waiting in line' : esc(ej.stage || 'Editing')}<div class="bar" style="width:70%"><div style="width:${Math.round((ej.progress || 0) * 100)}%"></div></div></div>` : '';
+    const kindTag = job.type === 'image' ? (job.params.quality === 'max' ? 'BEST' : 'IMAGE') : KIND_TAG[job.type] || 'VIDEO';
+    return `<article class="tile done media-tile ${job.liked ? 'picked' : ''}" id="c_${id}" ${weight} data-open="${id}" tabindex="0" aria-label="Frame ${frameNo(job)}: ${esc(promptOf(job).slice(0, 80))}">
+      <div class="tmedia" ${style}>${media}${tags.join('')}
+        <button class="like ${job.liked ? 'on' : ''}" data-like="${id}" aria-label="${job.liked ? 'Unlike' : 'Like this one'}" title="${job.liked ? 'Liked. Click to unlike' : 'Like this one (L)'}">${ic(job.liked ? 'heartf' : 'heart')}</button>
+        <div class="tover"><p>${esc(promptOf(job))}</p><div class="tacts">
+          ${job.type === 'image' ? `<button data-act="animate" title="Turn into a video">${ic('play')}</button>` : ''}
+          <button data-act="vary" title="More like this">${ic('shuffle')}</button>
+          <button data-act="more" title="More">${ic('more')}</button></div></div>${edit}</div>
+      <div class="rebate num"><span class="fno">${frameNo(job)}</span>${!seen.has(id) ? '<span class="new">NEW</span>' : ''}<span class="rk">${kindTag}</span></div>
+      ${job.liked ? greaseLoop(id) : ''}</article>`;
+  }
+  if (job.type === 'plan' && job.status === 'done') return `<article class="tile plan" id="c_${id}" ${weight}>${planBox(job)}</article>`;
+  if (isActive(job)) {
+    const pct = Math.round((job.progress || 0) * 100);
+    const label = job.status === 'queued' ? `Waiting · #${queuePos(job) + 1} in line` : `Developing · ${esc(friendlyStage(job.stage))}`;
+    const t = job.status === 'running' && job.started ? `${fmtTime(Date.now() / 1000 - job.started)} · ${approx(remaining(job))} left` : `starts after ${approx(waitBefore(job))}`;
+    return `<article class="tile active ${job.status}" id="c_${id}" ${weight}><div class="skel" ${style}>
+      <div class="stage"><span class="pulse"></span>${label}</div>
+      <div class="p">${esc(promptOf(job))}</div>
+      ${job.status === 'running' ? `<div class="bar"><div style="width:${pct}%"></div></div>` : ''}
+      <div class="row num">${ic(job.type === 'image' ? 'image' : job.type === 'plan' ? 'clap' : 'video', 'sm')} ${t}<button class="btn" data-act="cancel">Cancel</button></div></div></article>`;
+  }
+  const failed = job.status === 'failed';
+  // a slip, not a frame: small, so failures never crowd out the work
+  return `<article class="tile slip ${job.status}" id="c_${id}" title="${esc(failed && job.error ? job.error.split('\n')[0] : '')}">
+    ${ic(failed ? 'alert' : 'x', 'sm')}<span class="st">${failed ? 'Didn\'t finish' : 'Cancelled'}</span><span class="fp">${esc(promptOf(job))}</span>
+    <button class="btn icon ghost" data-act="retry" title="Try again">${ic('retry', 'sm')}</button>
+    <button class="btn icon ghost" data-act="reuse" title="Change the idea first">${ic('wand', 'sm')}</button>
+    <button class="btn icon ghost" data-act="dismiss" title="Dismiss">${ic('x', 'sm')}</button></article>`;
+}
+// A tile is redrawn only when something it shows has changed.
+export function tileKey(job, ej) {
+  return [job.status, job.status === 'running' ? (job.stage || '') + Math.round((job.progress || 0) * 50) + Math.round((Date.now() / 1000 - (job.started || 0)) / 5) : '',
+          job.status === 'queued' ? queuePos(job) : '', job.vidx ?? '', job.versions ? job.versions.length : 0, job.liked ? 1 : 0,
+          ej ? ej.status + ej.stage + Math.round((ej.progress || 0) * 50) : '', job.rendered || '', job.result && job.result.url || '',
+          isPlanOpen(job.id) ? 'open' : '', seen.has(job.id) ? 's' : '', frameIndex[job.id], justPicked.has(job.id) ? 'j' : ''].join('|');
+}
+const rendered = {};
+export function invalidate(id) { delete rendered[id]; }
+
+// ---------- the feed
+function dayLabel(ts) {
+  const d = new Date(ts * 1000), now = new Date(), a = new Date(d.getFullYear(), d.getMonth(), d.getDate()), b = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const days = Math.round((b - a) / 864e5);
+  if (days === 0) return ['today', 'Today'];
+  if (days === 1) return ['yesterday', 'Yesterday'];
+  return [a.toISOString().slice(0, 10), d.toLocaleDateString(undefined, { weekday: days < 7 ? 'long' : undefined, month: 'long', day: 'numeric', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' })];
+}
+let shownList = [];
+export const visibleMedia = () => shownList;
+const openSlips = new Set();
+function toggleSlips(k) { openSlips.has(k) ? openSlips.delete(k) : openSlips.add(k); refresh(); }
+
+export function drawFeed(edits) {
+  const vis = store.jobs.filter(j => j.type !== 'enhance' && !(j.params.edit_of && isActive(j)) && !(j.type === 'plan' && j.rendered && !isPlanOpen(j.id)))
+    .filter(j => view === 'all' || (view === 'liked' ? j.liked : view === 'video' ? j.type !== 'image' : j.type === 'image'))
+    .filter(j => !collFilter || (j.collections || []).includes(collFilter))
+    .filter(j => !query || searchText(j).includes(query))
+    .sort((a, b) => sortBy === 'old' ? a.created - b.created : sortBy === 'liked' ? (b.liked ? 1 : 0) - (a.liked ? 1 : 0) || b.created - a.created
+                  : sortBy === 'slow' ? took(b) - took(a) : b.created - a.created);
+  shownList = vis.filter(isMedia);
+  $('count').textContent = vis.length ? `${vis.length} ${vis.length === 1 ? 'item' : 'items'}` : '';
+  // Scenes show up in search and collection filters too
+  const sh = (query || collFilter) ? store.scenes.filter(x => (!collFilter || (x.collections || []).includes(collFilter)) && (!query || sceneMatches(x, query))) : [];
+  const shKey = sh.map(x => x.id + x.name).join();
+  if ($('scenehits').dataset.k !== shKey) {
+    $('scenehits').dataset.k = shKey;
+    $('scenehits').innerHTML = sh.length ? `<div class="scenehits">${ic('film', 'sm')}<span>Scenes:</span>${sh.map(x => `<button class="spark" onclick="app.openScenes('${x.id}')">${esc(x.name)}</button>`).join('')}</div>` : '';
+  }
+  drawEmpty(vis.length === 0 && !sh.length);
+  // group by day for date sorts; one group otherwise
+  const groups = [];
+  for (const j of vis) {
+    const [k, l] = sortBy === 'new' || sortBy === 'old' ? dayLabel(j.created) : ['all', sortBy === 'liked' ? 'Liked first' : 'Longest render first'];
+    let g = groups[groups.length - 1];
+    if (!g || g.k !== k) groups.push(g = { k, l, items: [], slips: [] });
+    (j.status === 'failed' || j.status === 'cancelled' ? g.slips : g.items).push(j);
+  }
+  const root = $('days'), want = new Set(groups.map(g => 'd_' + g.k));
+  [...root.children].forEach(c => { if (!want.has(c.id)) c.remove(); });
+  groups.forEach((g, gi) => {
+    let sec = $('d_' + g.k);
+    if (!sec) { sec = document.createElement('section'); sec.className = 'day'; sec.id = 'd_' + g.k; sec.innerHTML = '<h2></h2><div class="grid"></div><div class="slips"></div>'; }
+    if (root.children[gi] !== sec) root.insertBefore(sec, root.children[gi] || null);
+    const n = g.items.filter(isMedia).length;
+    sec.querySelector('h2').innerHTML = `${esc(g.l)}<span class="num">${n} ${n === 1 ? 'frame' : 'frames'}</span>`;
+    drawSlips(sec.querySelector('.slips'), g);
+    drawGrid(sec.querySelector('.grid'), g.items, edits);
+  });
+}
+function drawSlips(sl, g) {
+  const nf = g.slips.filter(j => j.status === 'failed').length, nc = g.slips.length - nf;
+  const sk = g.slips.map(j => j.id).join() + openSlips.has(g.k);
+  if (sl.dataset.k === sk) return;
+  sl.dataset.k = sk;
+  sl.innerHTML = !g.slips.length ? '' : `<button class="slipline" onclick="app.toggleSlips('${g.k}')">${ic(nf ? 'alert' : 'x', 'sm')}
+    ${[nf && `${nf} didn't finish`, nc && `${nc} cancelled`].filter(Boolean).join(', ')}<span>${openSlips.has(g.k) ? 'Hide' : 'Show'}</span></button>` +
+    (openSlips.has(g.k) ? g.slips.map(j => tile(j)).join('') : '');
+}
+function drawGrid(grid, items, edits) {
+  const ids = new Set(items.map(j => 'c_' + j.id));
+  [...grid.children].forEach(c => { if (!ids.has(c.id)) c.remove(); });
+  items.forEach((job, i) => {
+    let el = $('c_' + job.id); const ej = edits[job.id], key = tileKey(job, ej);
+    if (el && el.parentNode !== grid) el = null;
+    if (!el || rendered[job.id] !== key) {
+      if (el && el.contains(document.activeElement) && job.type === 'plan') { rendered[job.id] = key; }   // never clobber a plan being edited
+      else {
+        const tmp = document.createElement('div'); tmp.innerHTML = tile(job, ej).trim();
+        const fresh = tmp.firstElementChild;
+        if (el) el.replaceWith(fresh); else grid.appendChild(fresh);
+        el = fresh; rendered[job.id] = key;
+      }
+    }
+    if (grid.children[i] !== el) grid.insertBefore(el, grid.children[i] || null);
+  });
+}
+function drawEmpty(on) {
+  const e = $('empty'); e.classList.toggle('hidden', !on);
+  if (!on) return;
+  e.innerHTML = filtersActive()
+    ? `${ic('search', 'lg')}<h3>Nothing matches</h3><p>No results for these filters. Clear the search or pick another view.</p>
+       <div class="sugg"><button class="btn" onclick="app.clearFilters()">Clear filters</button></div>`
+    : `<img src="/static/icon.png" alt="" width="56" height="56"><h3>Your first frame starts with an idea</h3>
+       <p>Describe anything you can imagine, or start from one of these. Backlot makes it right here on your Mac, then you can bring it to life, change any part of it, or turn it into a short film.</p>
+       <div class="sugg">${SURPRISE.image.slice(0, 3).map(s => `<button class="btn" onclick="app.usePrompt(this.textContent)">${esc(s)}</button>`).join('')}
+         <button class="btn" onclick="app.setMode('image');app.surprise()">${ic('dice', 'sm')}Surprise me</button>
+         <button class="btn" onclick="app.openLib('templates')">${ic('book', 'sm')}Templates</button></div>`;
+}
+
+// ---------- tile interactions (one delegated handler)
+const TILE_ACTIONS = { animate: act.animateJob, cancel: act.cancelJob, retry: act.retryJob, reuse: act.reuse, dismiss: act.removeJob };
+$('days').addEventListener('click', e => {
+  const t = e.target.closest('.tile'); if (!t) return;
+  const id = t.id.slice(2);
+  if (e.target.closest('[data-like]')) { e.stopPropagation(); act.likeJob(id); return; }
+  const a = e.target.closest('[data-act]');
+  if (a) {
+    e.stopPropagation();
+    if (a.dataset.act === 'vary') act.variationPop(a, id);
+    else if (a.dataset.act === 'more') morePop(a, id);
+    else TILE_ACTIONS[a.dataset.act](id);
+    return;
+  }
+  if (t.dataset.open) openViewer(id);
+});
+$('days').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset && e.target.dataset.open) openViewer(e.target.dataset.open); });
+$('days').addEventListener('mouseover', e => { const v = e.target.closest('.tile video'); if (v && v.paused) v.play().catch(() => {}); });
+$('days').addEventListener('mouseout', e => { const v = e.target.closest('.tile video'); if (v && !e.relatedTarget?.closest?.('#' + CSS.escape(v.closest('.tile').id))) v.pause(); });
+
+function morePop(el, id) {
+  const j = store.byId[id];
+  openPop(el, optList([
+    { label: 'Open', icon: 'eye', on: `app.closePop();app.openViewer('${id}')` },
+    { label: 'Reuse prompt and settings', icon: 'reuse', on: `app.closePop();app.reuse('${id}')` },
+    j.type === 'image' && { label: 'Use as reference or frame', icon: 'image', on: `app.useResult('${id}')` },
+    { label: 'Add to collection', icon: 'book', on: `app.collectPop(null,'${id}')` },
+    { label: 'Download', icon: 'down', on: `app.closePop();app.downloadJob('${id}')` },
+    { label: 'Show in Finder', icon: 'folder', on: `app.closePop();app.reveal('${id}')` },
+    { label: 'Delete', icon: 'trash', on: `app.closePop();app.deleteJob('${id}')` }].filter(Boolean)));
+}
+
+export const actions = { fitFrame, toggleSlips, clearFilters };

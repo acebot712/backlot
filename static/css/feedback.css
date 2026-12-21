@@ -1,0 +1,17 @@
+/* ---------- toasts, dialogs, drop overlay */
+.toasts { position: fixed; right: 18px; bottom: calc(var(--dock-h) + 30px); z-index: 70; display: flex; flex-direction: column; gap: 8px; align-items: flex-end; pointer-events: none; }
+.toast { pointer-events: auto; display: flex; align-items: center; gap: 10px; max-width: 420px; padding: 10px 12px; border-radius: 10px; background: #2a2420; border: 1px solid var(--line-2);
+         box-shadow: var(--shadow); font-size: 13px; animation: popin .2s var(--ease); }
+.toast.bad { border-color: rgba(239, 106, 92, .5); }
+.toast.bad .i { color: var(--bad); }
+.toast.ok .i { color: var(--ok); }
+.toast .btn { height: 26px; font-size: 12px; padding: 0 9px; }
+.dialog { position: fixed; inset: 0; z-index: 80; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .55); animation: fade .15s; }
+.dialog .box { width: min(420px, 92vw); background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r-lg); padding: 18px; box-shadow: var(--shadow); }
+.dialog h3 { margin: 0 0 6px; font-size: 15px; }
+.dialog p { margin: 0 0 16px; color: var(--text-2); font-size: 13px; }
+.dialog .row { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+.lightbox { position: fixed; inset: 0; z-index: 90; background: rgba(0, 0, 0, .92); display: flex; align-items: center; justify-content: center; cursor: zoom-out; animation: fade .15s; }
+.lightbox img { max-width: 95vw; max-height: 95vh; }
+.stopped { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: var(--text-2); }
+.stopped img { width: 64px; height: 64px; opacity: .8; }
