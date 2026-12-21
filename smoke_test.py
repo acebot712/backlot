@@ -1,5 +1,7 @@
 """Fast end-to-end smoke test, no real models: starts a test-mode server (port 8766, state and config in .test/),
-drives image, video and the Director flow through the API, and checks the outputs and the config file.
+drives image, video and the Director flow through the API, and checks the outputs and the config file. Then runs the
+backlot command against another test-mode server on a spare port (start, start again, status, stop, stop again).
+Also drives a two-Shot Cut Scene through the API and checks that Scenes persist across a restart.
 
 Run: cd ~/Projects/local-studio && uv run python smoke_test.py
 Add STUDIO_PLANNER_MODEL=/path/to/tiny-mlx-model to also check the planner's JSON with a tiny LLM.
@@ -7,10 +9,12 @@ Add STUDIO_PLANNER_MODEL=/path/to/tiny-mlx-model to also check the planner's JSO
 import json
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -19,9 +23,9 @@ PORT = os.environ.get("STUDIO_TEST_PORT", "8766")  # set a different port to run
 BASE = f"http://127.0.0.1:{PORT}"
 
 
-def call(path, body=None):
+def call(path, body=None, method=None):
     req = urllib.request.Request(BASE + path, data=None if body is None else json.dumps(body).encode(),
-                                 headers={"Content-Type": "application/json"})
+                                 headers={"Content-Type": "application/json"}, method=method)
     with urllib.request.urlopen(req, timeout=30) as r:
         return json.loads(r.read())
 
@@ -36,13 +40,22 @@ def wait(job_id, timeout=300):
     raise TimeoutError(job_id)
 
 
+def duration(path):
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+                         capture_output=True, text=True).stdout.strip()
+    return float(out or 0)
+
+
 def check(name, ok, detail=""):
+    ok = bool(ok)
     print(("PASS " if ok else "FAIL ") + name + (f": {detail}" if detail and not ok else ""))
     return ok
 
 
 def start_server():
-    srv = subprocess.Popen([sys.executable, str(APP / "server.py")], cwd=APP, env=dict(os.environ, STUDIO_TEST="1"),
+    """Start the test-mode server on the existing .test/ state and wait until it answers."""
+    env = dict(os.environ, STUDIO_TEST="1")
+    srv = subprocess.Popen([sys.executable, str(APP / "server.py")], cwd=APP, env=env,
                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     for _ in range(60):
         try:
@@ -133,6 +146,219 @@ def comfyui_checks():
     return results
 
 
+def spare_port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def launcher_checks():
+    """The backlot command, run as the Creator would, against a test-mode server on a spare port (never 8765)."""
+    port = spare_port()
+    env = dict(os.environ, STUDIO_TEST="1", BACKLOT_NO_OPEN="1")
+    env.pop("STUDIO_TEST_PORT", None)
+
+    def backlot(*args):
+        r = subprocess.run([sys.executable, str(APP / "backlot.py"), *args, "--port", str(port), "--no-open"], cwd=APP, env=env,
+                           capture_output=True, text=True, timeout=120)
+        return r.returncode, r.stdout + r.stderr
+
+    def health():
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=2) as r:
+                return json.loads(r.read())
+        except Exception:
+            return None
+
+    def alive(pid):
+        try:
+            os.kill(pid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+
+    results = []
+    pid = None
+    try:
+        code, out = backlot()
+        h = health()
+        pid = h and h.get("pid")
+        results.append(check("backlot starts and returns once ready", code == 0 and h is not None and h.get("name") == "Backlot"
+                             and h.get("port") == port and h.get("test") is True, out))
+        code, out = backlot()
+        h2 = health()
+        results.append(check("backlot again does not start a second copy", code == 0 and "already running" in out
+                             and h2 is not None and h2.get("pid") == pid, out))
+        code, out = backlot("status")
+        results.append(check("backlot status reports running", code == 0 and "running" in out and "not running" not in out, out))
+        code, out = backlot("stop")
+        end = time.time() + 10
+        while pid and alive(pid) and time.time() < end:
+            time.sleep(0.2)
+        results.append(check("backlot stop quits the server", code == 0 and health() is None and not (pid and alive(pid)), out))
+        code, out = backlot("stop")
+        results.append(check("backlot stop when stopped is a no-op", code == 0 and "not running" in out, out))
+        code, out = backlot("status")
+        results.append(check("backlot status reports not running", code == 1 and "not running" in out, out))
+    finally:
+        if pid and alive(pid):  # only the test server this check started
+            os.kill(pid, 15)
+    return results
+
+
+def reject_reason(text):
+    """Paste text that should be refused; return (status, reason) or (200, None) if it was accepted."""
+    try:
+        call("/api/recipe/parse", {"text": text})
+        return 200, None
+    except urllib.error.HTTPError as err:
+        return err.code, json.loads(err.read()).get("detail", "")
+
+
+def recipe_checks(img, d, brief, pl):
+    """Recipes: copy a Generation as text, paste it back, get the same request."""
+    out = []
+    first = APP / ".test" / "library" / "images" / img["result"]["file"]
+    el = call("/api/elements", {"name": "Foxy", "kind": "character", "image": str(first)})
+    try:
+        ibody = {"prompt": "@Foxy sits on a test cube", "size": "4:3", "quality": "max", "seed": 1234,
+                 "style": "watercolor", "genre": "auto", "color": "pastel"}
+        ij = wait(call("/api/image", dict(ibody, refs=[]))[0]["id"])
+        vbody = {"prompt": "a test clip of @Foxy\nsecond line", "size": "9:16", "res": "480p", "fps": 25, "quality": "draft",
+                 "seconds": "3", "seed": 77, "style": "cinematic", "genre": "drama", "color": "warm", "tempo": "slowmo",
+                 "camera": "orbit", "language": "Japanese"}
+        vj = wait(call("/api/video", dict(vbody, image=str(first)))[0]["id"])
+        texts = {k: call(f"/api/jobs/{j['id']}/recipe")["recipe"] for k, j in (("image", ij), ("video", vj), ("director", d))}
+
+        p = call("/api/recipe/parse", {"text": texts["image"]})
+        req = p.get("request", {})
+        out.append(check("recipe round trip: image", texts["image"].startswith("Backlot Recipe v1") and p.get("endpoint") == "/api/image"
+                         and all(req.get(k) == v for k, v in ibody.items()) and p.get("elements") == ["Foxy"]
+                         and not p.get("missing_elements"), texts["image"] + "\n" + json.dumps(p)))
+
+        p = call("/api/recipe/parse", {"text": texts["video"]})
+        req = p.get("request", {})
+        out.append(check("recipe round trip: video", p.get("endpoint") == "/api/video" and all(req.get(k) == v for k, v in vbody.items()),
+                         texts["video"] + "\n" + json.dumps(p)))
+        out.append(check("recipe asks to re-attach the Creator's own images", "(your image)" in texts["video"] and req.get("image") is None
+                         and any(r.get("field") == "image" for r in p.get("reattach", [])) and p.get("warnings"), json.dumps(p)))
+
+        p = call("/api/recipe/parse", {"text": texts["director"]})
+        req = p.get("request", {})
+        want = {k: v for k, v in brief.items()}
+        out.append(check("recipe round trip: Director Shot with its Plan", p.get("endpoint") == "/api/director/render"
+                         and all(req.get(k) == v for k, v in want.items()) and req.get("seed") == d["seed"]
+                         and req.get("plan") == {k: str(pl.get(k, "")) for k in ("title", "camera_move", "start_frame", "final_frame", "motion", "why")}
+                         and p.get("elements") == ["Foxy"], texts["director"] + "\n" + json.dumps(p)))
+
+        home, app = str(Path.home()), str(APP)
+        leaks = [k for k, t in texts.items() if home in t or app in t or "/Users/" in t or "uploads/" in t
+                 or any(ext in t.lower() for ext in (".png", ".jpg", ".jpeg", ".webp", ".mp4"))]
+        out.append(check("recipes contain no file paths", not leaks, f"{leaks}: " + "\n".join(texts[k] for k in leaks)))
+
+        p = call("/api/recipe/parse", {"text": texts["image"].replace("Foxy", "Ghost")})
+        out.append(check("recipe naming a missing Element loads with a warning", p.get("missing_elements") == ["Ghost"]
+                         and any("@Ghost" in w for w in p.get("warnings", [])) and p["request"].get("prompt") == "@Ghost sits on a test cube",
+                         json.dumps(p)))
+
+        before = len(call("/api/jobs")["jobs"])
+        bad = {"not a recipe": "a fox in the snow, cinematic",
+               "unknown version": texts["image"].replace("Backlot Recipe v1", "Backlot Recipe v9", 1),
+               "malformed line": texts["image"] + "\nthis line has no field",
+               "unknown kind": texts["image"].replace("Kind: image", "Kind: hologram"),
+               "no prompt": "Backlot Recipe v1\nKind: image\nSeed: 3"}
+        got = {k: reject_reason(t) for k, t in bad.items()}
+        after = len(call("/api/jobs")["jobs"])
+        out.append(check("bad recipes rejected with a plain reason and nothing queued",
+                         all(code == 400 and reason for code, reason in got.values()) and "version" in got["unknown version"][1].lower()
+                         and before == after, json.dumps(got)))
+    finally:
+        call_delete(f"/api/elements/{el['id']}")
+        Path(el["image"]).unlink(missing_ok=True)  # uploads/ is shared with the real studio
+    return out
+
+
+def call_delete(path):
+    req = urllib.request.Request(BASE + path, method="DELETE")
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read())
+
+
+def probe(path):
+    """Duration in seconds, stream types and video size/frame rate of a media file, via ffprobe."""
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height,r_frame_rate",
+                          "-of", "json", str(path)], capture_output=True, text=True, check=True).stdout
+    data = json.loads(out)
+    v = next((x for x in data["streams"] if x["codec_type"] == "video"), {})
+    return {"duration": float(data["format"]["duration"]), "types": [x["codec_type"] for x in data["streams"]],
+            "width": v.get("width"), "height": v.get("height"), "fps": v.get("r_frame_rate")}
+
+
+def scene_checks(results, brief, d):
+    """A two-Shot Cut Scene: start it from a finished Director Shot, add a Cut, review and render its Plan, assemble it."""
+    foxy = call("/api/elements", {"name": "Foxy", "kind": "character",
+                                  "image": str(APP / ".test" / "library" / "images" / d["result"]["start"]["file"])})
+    try:
+        sc = call("/api/scenes", {"from_job": d["id"], "name": "Fox story"})
+        st = sc.get("settings") or {}
+        results.append(check("scene starts from a finished Director Shot",
+                             sc.get("name") == "Fox story" and [(e["shot"], e["join"]) for e in sc.get("entries", [])] == [(d["id"], None)]
+                             and st.get("who") == brief["who"] and st.get("where") == brief["where"] and st.get("res") == "480p"
+                             and st.get("elements") == ["Foxy"], json.dumps(sc)[:400]))
+        try:
+            call(f"/api/scenes/{sc['id']}/shots", {"what": "x", "join": "dissolve"})
+            results.append(check("unknown join rejected", False, "accepted a dissolve"))
+        except urllib.error.HTTPError as err:
+            results.append(check("unknown join rejected", err.code == 400, str(err.code)))
+
+        p2 = wait(call(f"/api/scenes/{sc['id']}/shots", {"what": "turns and runs into the trees", "join": "cut"})["id"])
+        pl2 = (p2.get("result") or {}).get("plan") or {}
+        pb = ((p2.get("runner_inputs") or {}).get("plan") or {}).get("prompt", "")
+        results.append(check("added Shot asks only what happens next; who and where carry over to the plan brief",
+                             p2["status"] == "done" and "WHO: Foxy, a small fox" in pb and "WHERE: a snowy forest" in pb
+                             and "WHAT: turns and runs into the trees" in pb and "ASPECT RATIO: 16:9" in pb, pb or p2.get("error", "")))
+        mid = call(f"/api/scenes/{sc['id']}")
+        results.append(check("new Shot waits for Plan approval before rendering",
+                             len(mid["entries"]) == 1 and [x["job"] for x in mid.get("pending", [])] == [p2["id"]]
+                             and not any(j["type"] == "director" and (j["params"].get("scene") or {}).get("id") == sc["id"]
+                                         for j in call("/api/jobs")["jobs"]), json.dumps(mid)[:400]))
+
+        d2 = wait(call("/api/director/render", dict(p2["params"], plan_id=p2["id"], plan=pl2))["id"])
+        sc2 = call(f"/api/scenes/{sc['id']}")
+        ri2 = d2.get("runner_inputs") or {}
+        r2 = d2.get("result") or {}
+        own_start = str(APP / ".test" / "library" / "images" / (r2.get("start") or {}).get("file", "x"))
+        results.append(check("rendered Cut Shot is linked into the Scene with its own start frame and the Scene's Elements",
+                             d2["status"] == "done" and [(e["shot"], e["join"]) for e in sc2["entries"]] == [(d["id"], None), (d2["id"], "cut")]
+                             and not sc2.get("pending") and (ri2.get("video") or {}).get("start_image") == own_start
+                             and (ri2.get("start_frame") or {}).get("refs") == [foxy["image"]]
+                             and (ri2.get("start_frame") or {}).get("size") == "16:9",
+                             d2.get("error", "") or json.dumps(sc2)[:400]))
+
+        shots = [d, d2]
+        originals = []
+        for j in shots:
+            r = j["result"]
+            originals += [APP / ".test" / "library" / "videos" / r["file"], APP / ".test" / "library" / "images" / r["start"]["file"],
+                          APP / ".test" / "library" / "images" / r["final"]["file"]]
+        before = {f: (f.stat().st_size, f.stat().st_mtime_ns) for f in originals}
+        a = wait(call(f"/api/scenes/{sc['id']}/assemble", {})["id"])
+        out = APP / ".test" / "library" / "videos" / ((a.get("result") or {}).get("file") or "x")
+        want = sum(probe(APP / ".test" / "library" / "videos" / j["result"]["file"])["duration"] for j in shots)
+        got = probe(out) if out.is_file() else {"duration": 0, "types": []}
+        results.append(check("assembled Scene is one video as long as its Shots, with sound, at the Scene's size and frame rate",
+                             a["status"] == "done" and a["type"] == "assemble" and abs(got["duration"] - want) < 0.25
+                             and "audio" in got["types"] and (got.get("width"), got.get("height"), got.get("fps")) == (864, 480, "24/1"),
+                             a.get("error", "") or f"want {want:.2f}s got {json.dumps(got)}"))
+        results.append(check("original Shots unchanged after assembling",
+                             all(f.is_file() and (f.stat().st_size, f.stat().st_mtime_ns) == before[f] for f in originals),
+                             str([str(f) for f in originals if not f.is_file()])))
+        return sc["id"], a["id"]
+    finally:
+        call(f"/api/elements/{foxy['id']}", method="DELETE")
+        Path(foxy["image"]).unlink(missing_ok=True)  # uploads/ is shared with the real studio
+
+
 def main():
     shutil.rmtree(APP / ".test", ignore_errors=True)
     real_cfg = APP / "config.json"
@@ -155,6 +381,29 @@ def main():
         vin = (vid.get("runner_inputs") or {}).get("video") or {}
         results.append(check("video records its runner inputs", "a test clip" in vin.get("prompt", "") and vin.get("seconds") == "2"
                              and vin.get("frames") == 49 and vin.get("start_image") is None and vin.get("end_image") is None, json.dumps(vin)))
+        # Extend: a new, longer Generation that starts with the original; the original is kept
+        est = call(f"/api/jobs/{vid['id']}/extend/estimate", {"seconds": 2})
+        results.append(check("extend estimate", est.get("total", 0) > 0, str(est)))
+        ext = wait(call(f"/api/jobs/{vid['id']}/extend", {"seconds": 2, "prompt": "the clip goes on"})["id"])
+        src = APP / ".test" / "library" / "videos" / vid["result"]["file"]
+        out = APP / ".test" / "library" / "videos" / ((ext.get("result") or {}).get("file") or "x")
+        dur = duration(out) if out.is_file() else 0
+        results.append(check("extend makes a new, longer Generation and keeps the original",
+                             ext["status"] == "done" and ext["id"] != vid["id"] and 3.5 <= dur <= 4.6 and src.is_file()
+                             and any(x["id"] == vid["id"] for x in call("/api/jobs")["jobs"]),
+                             f"status={ext['status']} error={ext.get('error')} duration={dur}"))
+        xin = (ext.get("runner_inputs") or {}).get("extend") or {}
+        results.append(check("extend records its source and length", xin.get("extend_source") == str(src)
+                             and xin.get("extend_seconds") == 2 and "the clip goes on" in xin.get("prompt", ""), json.dumps(xin)))
+        busy = call("/api/video", {"prompt": "a test clip", "seconds": "2", "count": 2})[-1]  # queued behind the first
+        refused = []
+        for target in (img["id"], busy["id"], "no-such-job"):
+            try:
+                call(f"/api/jobs/{target}/extend", {"seconds": 2})
+                refused.append(False)
+            except urllib.error.HTTPError as err:
+                refused.append(err.code == 400)
+        results.append(check("extend refuses an image, an unfinished job and an unknown job", all(refused), str(refused)))
         iin = (img.get("runner_inputs") or {}).get("image") or {}
         results.append(check("image records its runner inputs", "a test cube" in iin.get("prompt", "") and iin.get("refs") == [],
                              json.dumps(iin)))
@@ -178,14 +427,21 @@ def main():
                              dv.get("start_image") == str(files[0]) and dv.get("end_image") == str(files[1]), json.dumps(ri)[:400]))
         results.append(check("director final frame gets Element references only, never the start frame",
                              "refs" in ff and ff.get("refs") == sf.get("refs") and str(files[0]) not in ff["refs"], json.dumps(ri)[:400]))
+        scene_id, assembly_id = scene_checks(results, brief, d)
 
         c = call(f"/api/jobs/{img['id']}/collections", {"names": ["Tests", "tests", " Picks "]})
         results.append(check("collections dedupe", c["collections"] == ["Tests", "Picks"], str(c)))
         e = call("/api/director/estimate", brief)
         results.append(check("estimate", e["total"] > 0, str(e)))
 
-        # UI overhaul features: camera presets, enhance prompt, area (mask) edit
+        # the server reports the name Backlot
         opts = call("/api/options")
+        h = call("/api/health")
+        title = call("/openapi.json")["info"]["title"]
+        results.append(check("server reports the name Backlot", opts.get("name") == "Backlot" and h.get("name") == "Backlot"
+                             and title == "Backlot", f"options={opts.get('name')} health={h} title={title}"))
+
+        # UI overhaul features: camera presets, enhance prompt, area (mask) edit
         results.append(check("options list cameras and speed effects", "orbit" in opts.get("cameras", []) and "slowmo" in opts["tempos"], str(opts.get("cameras"))))
         cam = wait(call("/api/video", {"prompt": "a test clip", "seconds": "2", "camera": "orbit", "tempo": "slowmo"})[0]["id"])
         run_prompt = (cam.get("run") or {}).get("prompt", "")
@@ -217,6 +473,39 @@ def main():
         except urllib.error.HTTPError as err:
             results.append(check("bad mask rejected", err.code == 400, str(err.code)))
 
+        results += recipe_checks(img, d, brief, pl)
+
+        # Remove: a Region edit with a painted area and no description
+        before = root["result"]["file"]
+        rm = call(f"/api/jobs/{img['id']}/edit", {"mask": "data:image/png;base64," + base64.b64encode(png).decode()})
+        rm_mask = rm["params"].get("mask", "")
+        end = time.time() + 60
+        while time.time() < end:
+            js = call("/api/jobs")["jobs"]
+            root = next(x for x in js if x["id"] == img["id"])
+            rm_job = next((x for x in js if x["id"] == rm["id"]), None)
+            if len(root.get("versions", [])) == 3 or (rm_job and rm_job["status"] in ("failed", "cancelled")):
+                break
+            time.sleep(0.3)
+        latest = root.get("versions", [{}])[-1]
+        rin = (latest.get("runner_inputs") or {}).get("image") or {}
+        results.append(check("remove becomes a version", len(root.get("versions", [])) == 3 and latest.get("instruction") == "Remove",
+                             f"versions={len(root.get('versions', []))} instruction={latest.get('instruction')}"))
+        results.append(check("remove sends the removal prompt and the painted area to the image runner",
+                             "plausibly belongs behind it" in rin.get("prompt", "") and rin.get("mask") == rm_mask
+                             and rin.get("refs") == [str(APP / ".test" / "library" / "images" / before)], json.dumps(rin)[:400]))
+        call(f"/api/jobs/{img['id']}/undo", {})
+        root = next(x for x in call("/api/jobs")["jobs"] if x["id"] == img["id"])
+        results.append(check("undo after remove returns the previous version", root["result"]["file"] == before and root["vidx"] == 1,
+                             f"file={root['result']['file']} vidx={root.get('vidx')}"))
+        Path(rm_mask).unlink(missing_ok=True)
+        try:
+            call(f"/api/jobs/{img['id']}/edit", {"instruction": "  "})
+            results.append(check("no description and no painted area refused", False, "accepted"))
+        except urllib.error.HTTPError as err:
+            msg = json.loads(err.read()).get("detail", "")
+            results.append(check("no description and no painted area refused", err.code == 400 and "paint" in msg, f"{err.code} {msg}"))
+
         # a relocated output folder, set by editing the config, is where new images land and are served from
         stop_server(srv)
         moved = Path(tempfile.mkdtemp(prefix="backlot-images-"))
@@ -243,9 +532,14 @@ def main():
                              img2.get("error", "") or f))
         old = next((x for x in call("/api/jobs")["jobs"] if x["id"] == img["id"]), None)
         results.append(check("job list survives a restart", old is not None))
+        listed = call("/api/scenes")["scenes"]
+        back = next((x for x in listed if x["id"] == scene_id), {})
+        results.append(check("scene survives a restart", len(back.get("entries", [])) == 2 and back.get("assemblies") == [assembly_id]
+                             and call(f"/api/scenes/{scene_id}")["name"] == "Fox story", json.dumps(listed)[:400]))
         shutil.rmtree(moved, ignore_errors=True)
     finally:
         stop_server(srv)
+    results += launcher_checks()
     after = real_cfg.read_bytes() if real_cfg.exists() else None
     results.append(check("test mode leaves the real config alone", after == real_before))
     print(f"{sum(results)}/{len(results)} passed")

@@ -1,19 +1,14 @@
-# Local Studio handoff
+# Backlot handoff
 
 Updated 2026-12-21. Model setup, measured timings and commands below the app layer: `~/ComfyUI-Installs/ComfyUI/HANDOFF-local-image-video-setup.md`.
 
-## The user
-- Wants the best local setup for a 16" M5 Pro MacBook Pro (48 GB), using the hardware fully.
-- Short, direct replies. No em or en dashes anywhere (code, docs, chat).
-- Lets the agent work autonomously, but confirm before deleting things, purchases, downloads or anything outward-facing.
-
 ## Where things are
-- Repo: `~/Projects/local-studio` (local git, no remote; do not push to GitHub). `~/video-gen/studio` is a symlink to it.
-- `server.py` (FastAPI queue, ComfyUI and LTX runners, Director pipeline), `static/index.html` (single-page UI, vanilla JS), `planner.py` + `director_system.txt` (shot planner), `start.sh` / `stop.sh` (start with `~/Projects/local-studio/start.sh`, which opens the page). The hand-built Dock app was removed (moved to the Trash) on 2026-12-21: the user runs Backlot from the command line, as everyone else will (see the v1 spec).
-- Runtime data, not in git: `jobs.json`, `elements.json`, `uploads/`, `studio.log`, `.venv/`.
+- Repo: `~/Projects/local-studio`, pushed to the public GitHub repo `acebot712/backlot`. `~/video-gen/studio` is a symlink to it.
+- `server.py` (FastAPI queue, ComfyUI and LTX runners, Director pipeline), `static/index.html` (single-page UI, vanilla JS), `planner.py` + `director_system.txt` (shot planner), `backlot.py` (the `backlot` command: `uv run backlot`, `uv run backlot stop`, `uv run backlot status`, or `bin/backlot` from anywhere; `start.sh` / `stop.sh` are thin wrappers around it). The hand-built Dock app was removed on 2026-12-21: Backlot runs from the command line (see the v1 spec).
+- Runtime data, not in git: `jobs.json`, `elements.json`, `uploads/`, `backlot.log` (was `studio.log`), `backlot-8765.pid`, `.venv/`.
 - Locations: `config.json` in the repo folder (not in git; see `config.py` for the keys). Written on first start: an existing install gets today's locations (Library in the repo folder, images `~/ComfyUI-Shared/output`, videos `~/video-gen/outputs`, models `~/video-gen/models`, runner `~/video-gen/ltx-2-mlx`); a new install gets folders under Backlot's own folder. Test mode uses `.test/config.json` with everything under `.test/`.
-- ComfyUI (images): Backlot runs its own ComfyUI headless (`comfyui.py`), started when the first image job needs it and stopped on Quit or `stop.sh`; Comfy Desktop is not opened, quit or changed. Config keys `comfyui` (the ComfyUI code), `comfyui_python` and `comfyui_port` (8190, so it never collides with Comfy Desktop's 8188). An existing install runs Comfy Desktop's ComfyUI code with its `.venv` Python, read-only. Everything ComfyUI writes goes to Backlot's folders: images to the config's `images`, its input, temp, user settings, database, log and the extra model paths file to `.comfyui/` in the Library. Models are read from the config's `models` (ComfyUI folder names: `diffusion_models/`, `text_encoders/`, `vae/`, ...) as well as ComfyUI's own `models/`. `uv run python comfyui_check.py` starts it once on a spare port, checks that it answers and lists the FLUX files, and stops it (no weights loaded). Test mode never starts it.
-- Restart only when the queue is idle: `curl -s http://127.0.0.1:8765/api/jobs` (count queued/running), then `pkill -f "$HOME/Projects/local-studio/.venv/bin/python server.py"` and `~/Projects/local-studio/start.sh`.
+- ComfyUI (images): Backlot runs its own ComfyUI headless (`comfyui.py`), started when the first image job needs it and stopped on Quit or `backlot stop` (through the server's shutdown); Comfy Desktop is not opened, quit or changed. Config keys `comfyui` (the ComfyUI code), `comfyui_python` and `comfyui_port` (8190, so it never collides with Comfy Desktop's 8188). An existing install runs Comfy Desktop's ComfyUI code with its `.venv` Python, read-only. Everything ComfyUI writes goes to Backlot's folders: images to the config's `images`, its input, temp, user settings, database, log and the extra model paths file to `.comfyui/` in the Library. Models are read from the config's `models` (ComfyUI folder names: `diffusion_models/`, `text_encoders/`, `vae/`, ...) as well as ComfyUI's own `models/`. `uv run python comfyui_check.py` starts it once on a spare port, checks that it answers and lists the FLUX files, and stops it (no weights loaded). Test mode never starts it.
+- Restart only when the queue is idle: `curl -s http://127.0.0.1:8765/api/jobs` (count queued/running), then `bin/backlot stop` and `bin/backlot` (stop quits through `/api/quit` and falls back to killing only this folder's server process).
 
 ## Director mode (built and tested end to end)
 - Director mode in the composer: Who / Where / What fields (`@elements` work), presets, aspect, resolution, length, quality.
@@ -44,7 +39,7 @@ Updated 2026-12-21. Model setup, measured timings and commands below the app lay
 - `smoke_test.py` covers cameras, enhance, area edit, mask validation: 12 checks.
 
 ## Higgsfield
-- The full Higgsfield connector (`mcp.higgsfield.ai/mcp`) works in new and forked sessions. Balance: 0 credits, free plan, so ask before any paid generation. Its `/anime-studio` reference guides are free to read with `get_preset_instructions` and were the source for the planner rewrite.
+- The full Higgsfield connector (`mcp.higgsfield.ai/mcp`) works in new and forked sessions. Paid generations need the owner's approval. Its `/anime-studio` reference guides are free to read with `get_preset_instructions` and were the source for the planner rewrite.
 - Taken from their model catalog into the planner prompt: genre-driven camera grammar (Cinema Studio genres), one move per shot, optional slow-motion beat at the payoff.
 
 ## Other sessions

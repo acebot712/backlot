@@ -1,6 +1,6 @@
-"""Local Studio: one local page for FLUX 3 Klein images (via ComfyUI) and LTX-2.5 video (via ltx-2-mlx).
+"""Backlot: one local page for FLUX 3 Klein images (via ComfyUI) and LTX-2.5 video (via ltx-2-mlx).
 
-Run: cd ~/Projects/local-studio && uv run python server.py   (serves http://127.0.0.1:8765)
+Start it with `backlot` (see backlot.py), which runs this file and serves http://127.0.0.1:8765.
 """
 import atexit
 import base64
@@ -35,6 +35,8 @@ APP_DIR = Path(__file__).resolve().parent  # this repo (Backlot's folder); confi
 # instant ffmpeg stand-ins, for checking code paths without loading the real models. It has its own config in .test/
 # with every location under .test/, so it never reads or writes the real Library or outputs.
 TEST_MODE = os.environ.get("STUDIO_TEST") == "1"
+NAME = "Backlot"
+PORT = int(os.environ.get("STUDIO_TEST_PORT", "8766")) if TEST_MODE else int(os.environ.get("BACKLOT_PORT", "8765"))
 TEST_DIR = APP_DIR / ".test"
 CONFIG_FILE = (TEST_DIR if TEST_MODE else APP_DIR) / "config.json"
 CFG = config.load(CONFIG_FILE, migrate=not TEST_MODE)
@@ -47,6 +49,7 @@ LTX_MODEL = CFG["ltx_model"]
 PLANNER_MODEL = CFG["planner_model"]
 STATE_FILE = LIBRARY_DIR / "jobs.json"
 ELEMENTS_FILE = LIBRARY_DIR / "elements.json"
+SCENES_FILE = STATE_FILE.with_name("scenes.json")  # Scenes live alongside jobs
 STATIC = Path(__file__).parent / "static"
 # Backlot's own headless ComfyUI (images), on its own port with its state in the Library. Test mode never starts it.
 COMFYUI = comfyui.ComfyUI(CFG, LIBRARY_DIR / ".comfyui", enabled=not TEST_MODE)
@@ -223,6 +226,25 @@ def update(job_id, **kw):
     save_state()
 
 
+# Scenes: {id: {"id", "name", "created", "updated", "settings", "entries", "assemblies"}}. See the Scene section below.
+scenes: dict[str, dict] = {}
+
+
+def save_scenes():
+    with lock:
+        data = json.dumps(list(scenes.values()), indent=1)
+    with save_lock:
+        tmp = SCENES_FILE.with_name(f"scenes.{uuid.uuid4().hex[:8]}.tmp")
+        tmp.write_text(data)
+        tmp.replace(SCENES_FILE)
+
+
+def load_scenes():
+    if SCENES_FILE.exists():
+        for sc in json.loads(SCENES_FILE.read_text()):
+            scenes[sc["id"]] = sc
+
+
 # ---------------------------------------------------------------- ComfyUI (images)
 
 
@@ -320,7 +342,7 @@ def record_inputs(job, label, inputs):
 
     job["runner_inputs"] = {phase: {"prompt", "start_image", "end_image", "refs", ...}}, where phase is the stage label
     in snake case ("start_frame", "final_frame", "video") or the job type for a single-runner job ("image", "video",
-    "plan", "enhance"). Video phases add seconds, frames, fps, width and height; an Extend adds extend_source and
+    "plan", "enhance", "assemble"). An assemble record adds files, width, height and fps. Video phases add seconds, frames, fps, width and height; an Extend adds extend_source and
     extend_seconds to the same record."""
     phase = label.strip().rstrip(":").strip().lower().replace(" ", "_") or job["type"]
     with lock:
@@ -428,7 +450,6 @@ def video_dims(p):
 
 def run_video(job, p=None, run=None, label="", span=(0.0, 1.0)):
     p = p or job["params"]
-    lo, hi = span
     if TEST_MODE:
         run = run or job.get("run") or {"prompt": p["prompt"], "guides": [p["look_image"]] if p.get("look_image") else []}
         return fake_video(job, p, run, label, span)
@@ -437,11 +458,10 @@ def run_video(job, p=None, run=None, label="", span=(0.0, 1.0)):
     fps = int(p.get("fps") or 24)
     run = run or job.get("run") or {"prompt": p["prompt"], "guides": [p["look_image"]] if p.get("look_image") else []}
     name = f"studio_{time.strftime('%Y%m%d_%H%M%S')}_{job['id'][:6]}.mp4"
-    out = VIDEO_DIR / name
     cmd = ["uv", "run", "ltx-2-mlx", "generate", "--model", str(LTX_MODEL),
            "--two-stage" if p["quality"] == "final" else "--distilled",
            "-p", run["prompt"], "-H", str(H), "-W", str(W), "--frame-rate", str(fps),
-           "--seed", str(job["seed"]), "-o", str(out)]
+           "--seed", str(job["seed"]), "-o", str(VIDEO_DIR / name)]
     frames = video_frames(p["seconds"], fps)
     if frames:
         cmd += ["-f", str(frames)]
@@ -453,6 +473,13 @@ def run_video(job, p=None, run=None, label="", span=(0.0, 1.0)):
         cmd += ["--image", p["end_image"], "last", "1.0", "guide"]
     for i, g in enumerate(run["guides"]):  # look reference and @elements: stills just before the shot
         cmd += ["--image", g, str(-1 - i), "1.0", "guide"]
+    return run_ltx(job, cmd, name, label, span)
+
+
+def run_ltx(job, cmd, name, label, span):
+    """Run one ltx-2-mlx command in LTX_DIR, turning its log into stage and progress updates; returns the video result."""
+    lo, hi = span
+    out = VIDEO_DIR / name
     log_path = VIDEO_DIR / (name + ".log")
     proc = subprocess.Popen(cmd, cwd=LTX_DIR, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             start_new_session=True)
@@ -496,6 +523,79 @@ def run_video(job, p=None, run=None, label="", span=(0.0, 1.0)):
     return {"kind": "video", "file": name, "url": f"/files/videos/{name}"}
 
 
+# ---------------------------------------------------------------- Extend (a finished video, longer from its last moment)
+
+EXTEND_FROM = ("video", "director", "extend")  # job types whose result is one video file
+EXTEND_CARRY = 25  # pixel frames of the source that LTX pins at the start of the new window
+
+
+def extend_frames(seconds, fps):
+    """Latent frames to add for a length in seconds: LTX appends 8 pixel frames per latent frame."""
+    return max(1, round(float(seconds) * fps / 8))
+
+
+def extend_estimate(p):
+    """Distilled extend denoises only the new window (the source's last 25 frames plus the added ones), so it costs
+    about what a draft clip of that window costs, with the same measured numbers as estimate()."""
+    W, H = video_dims(p)
+    fps = int(p.get("fps") or 24)
+    window = EXTEND_CARRY + 8 * extend_frames(p["extend_seconds"], fps)
+    video = 30 + 192 * (W * H * window) / (1280 * 704 * 97)
+    if p.get("res") == "1080p":
+        video *= 1.15
+    return {"frames": 0, "video": round(video), "total": round(video)}
+
+
+def extend_inputs(job, p):
+    """What the extend runner receives, recorded in test mode in the video record shape plus the extend fields."""
+    W, H = video_dims(p)
+    fps = int(p.get("fps") or 24)
+    k = extend_frames(p["extend_seconds"], fps)
+    return {"prompt": p["prompt"], "start_image": None, "end_image": None, "refs": [], "seconds": str(p["extend_seconds"]),
+            "frames": 8 * k, "fps": fps, "width": W, "height": H,
+            "extend_source": p["extend_source"], "extend_seconds": p["extend_seconds"]}
+
+
+def fake_extend(job, p):
+    """Test mode: the source clip unchanged, then the added seconds of test pattern and tone, joined with ffmpeg."""
+    record_inputs(job, "", extend_inputs(job, p))
+    src = p["extend_source"]
+    probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height,r_frame_rate:format=duration",
+                            "-of", "json", src], capture_output=True, text=True, check=True).stdout
+    info = json.loads(probe)
+    v = next(s for s in info["streams"] if s["codec_type"] == "video")
+    secs = str(p["extend_seconds"])
+    name = f"test_{job['id'][:6]}_ext.mp4"
+    inputs = ["-i", src, "-f", "lavfi", "-i", f"testsrc=s={v['width']}x{v['height']}:r={v['r_frame_rate']}:d={secs}",
+              "-f", "lavfi", "-i", f"sine=f=660:d={secs}"]
+    if any(s["codec_type"] == "audio" for s in info["streams"]):
+        a0 = "[0:a]"
+    else:  # a silent source gets silence of its own length, so the tone still starts where the new seconds do
+        inputs += ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono"]
+        a0 = f"[3:a]atrim=0:{info['format']['duration']},"
+    graph = (f"[0:v]format=yuv420p[v0];{a0}aresample=44100,aformat=channel_layouts=mono[a0];"
+             f"[1:v]format=yuv420p[nv];[2:a]aresample=44100,aformat=channel_layouts=mono[na];"
+             f"[v0][a0][nv][na]concat=n=2:v=1:a=1[v][a]")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", graph, "-map", "[v]", "-map", "[a]",
+                    "-pix_fmt", "yuv420p", str(VIDEO_DIR / name)], check=True)
+    update(job["id"], progress=1.0, stage="Test extend")
+    return {"kind": "video", "file": name, "url": f"/files/videos/{name}"}
+
+
+def run_extend(job):
+    """LTX extend in distilled mode: the source is kept as it is and only the new window is generated."""
+    p = job["params"]
+    if TEST_MODE:
+        return fake_extend(job, p)
+    comfy_free()  # give LTX the memory ComfyUI was holding
+    fps = int(p.get("fps") or 24)
+    name = f"studio_{time.strftime('%Y%m%d_%H%M%S')}_{job['id'][:6]}.mp4"
+    cmd = ["uv", "run", "ltx-2-mlx", "extend", "--model", str(LTX_MODEL), "--distilled",
+           "-p", p["prompt"], "--video", p["extend_source"], "--extend-frames", str(extend_frames(p["extend_seconds"], fps)),
+           "--seed", str(job["seed"]), "-o", str(VIDEO_DIR / name)]
+    return run_ltx(job, cmd, name, "", (0.0, 1.0))
+
+
 # ---------------------------------------------------------------- Director (plan a shot, then frames + video)
 
 STUDIO_DIR = APP_DIR
@@ -516,6 +616,10 @@ def plain_names(text):
 
 def director_brief(p):
     parts = [f"WHO: {plain_names(p['who'])}", f"WHERE: {plain_names(p['where'])}", f"WHAT: {plain_names(p['what'])}"]
+    named = " ".join([p.get("who", ""), p.get("where", ""), p.get("what", "")]).lower()
+    extra = [n for n in p.get("elements") or [] if n.lower() not in named]
+    if extra:  # Scene Elements the Creator did not name again in this Shot
+        parts.append("ALSO IN THE SCENE: " + ", ".join(extra))
     if p.get("style") in STYLES:
         parts.append(f"STYLE: {STYLES[p['style']]}")
     if p.get("genre") in GENRES:
@@ -534,8 +638,10 @@ def director_brief(p):
 
 
 def director_elements(p):
-    """Elements named with @ in Who / Where / What, in order of first mention."""
-    return mentioned(" ".join([p.get("who", ""), p.get("where", ""), p.get("what", "")]))
+    """Elements named with @ in Who / Where / What, in order of first mention, then a Scene's Elements (p["elements"],
+    names) that this Shot did not mention, so a Shot added to a Scene keeps the Scene's Elements."""
+    scene_names = " ".join("@" + n for n in p.get("elements") or [])
+    return mentioned(" ".join([p.get("who", ""), p.get("where", ""), p.get("what", ""), scene_names]))
 
 
 def frame_prompt(caption, ents, offset):
@@ -674,6 +780,101 @@ def run_enhance(job):
     return {"kind": "text", "text": text}
 
 
+# ---------------------------------------------------------------- Scenes (ordered Director Shots joined by Cuts, assembled)
+#
+# A Scene record: {"id", "name", "created", "updated",
+#   "settings": {"who", "where", "elements": [Element names], "style", "genre", "color", "tempo", "language",
+#                "size", "res", "fps", "quality", "seconds"},   taken from the first Shot, shared by every Shot
+#   "entries": [{"shot": director job id, "join": None for the first entry, else a JOINS value}],
+#   "assemblies": [assemble job ids, oldest first]}
+# A Shot is added in two steps like any Director Shot: a plan job (params["scene"] = {"id", "join", "after"}) that the
+# Creator reviews, then the director job rendered from it, which joins the Scene's entries when it finishes.
+
+JOINS = ("cut",)  # "continue" arrives with the Continue Join
+SCENE_KEYS = ("who", "where", "style", "genre", "color", "tempo", "language", "size", "res", "fps", "quality", "seconds")
+
+
+def scene_settings(p):
+    """The settings a Scene takes from its first Shot's params."""
+    st = {k: p.get(k) for k in SCENE_KEYS}
+    st["elements"] = [e["name"] for e in director_elements(p)]
+    return st
+
+
+def link_shot(job):
+    """A finished director job rendered from a Scene plan becomes the Scene's next entry."""
+    sc_ref = job["params"].get("scene") or {}
+    with lock:
+        sc = scenes.get(sc_ref.get("id"))
+        if not sc or any(e["shot"] == job["id"] for e in sc["entries"]):
+            return
+        sc["entries"].append({"shot": job["id"], "join": sc_ref.get("join")})
+        sc["updated"] = time.time()
+    save_scenes()
+
+
+def media_info(path):
+    """Duration of the video stream (format duration as a fallback) and whether the file has sound."""
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type,duration", "-of", "json",
+                          str(path)], capture_output=True, text=True, check=True).stdout
+    data = json.loads(out)
+    streams = data.get("streams", [])
+    v = next((x for x in streams if x.get("codec_type") == "video"), {})
+    dur = float(v.get("duration") or data.get("format", {}).get("duration") or 0)
+    return dur, any(x.get("codec_type") == "audio" for x in streams)
+
+
+def run_assemble(job):
+    """Concatenate the Scene's Shot videos in order with their sound, re-encoded to the Scene's size and frame rate.
+
+    Plain ffmpeg in real and test mode alike. Each Shot is letterboxed to the common size, and its sound is padded or trimmed
+    to its picture (silence for a Shot without sound), so the result lasts exactly the sum of the Shots."""
+    p = job["params"]
+    W, H = video_dims(p)
+    fps = int(p.get("fps") or 24)
+    files = p["files"]
+    for f in files:
+        if not Path(f).is_file():
+            raise RuntimeError(f"A Shot's video is missing: {f}")
+    if TEST_MODE:
+        record_inputs(job, "", {"prompt": p["prompt"], "start_image": None, "end_image": None, "refs": [], "files": list(files),
+                                "width": W, "height": H, "fps": fps})
+    update(job["id"], stage="Joining the Shots", progress=0.1)
+    inputs, chains, pads, total, n = [], [], [], 0.0, 0  # n = ffmpeg input index
+    for i, f in enumerate(files):
+        dur, has_audio = media_info(f)
+        total += dur
+        vi = ai = n
+        inputs += ["-i", f]
+        n += 1
+        if not has_audio:  # silence as long as the picture, so the concat stays in step
+            ai = n
+            inputs += ["-f", "lavfi", "-t", f"{dur:.6f}", "-i", "anullsrc=r=48000:cl=stereo"]
+            n += 1
+        chains.append(f"[{vi}:v:0]trim=duration={dur:.6f},setpts=PTS-STARTPTS,scale={W}:{H}:force_original_aspect_ratio=decrease,"
+                      f"pad={W}:{H}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps},format=yuv420p[v{i}]")
+        chains.append(f"[{ai}:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad,"
+                      f"atrim=duration={dur:.6f},asetpts=PTS-STARTPTS[a{i}]")
+        pads.append(f"[v{i}][a{i}]")
+    graph = ";".join(chains) + ";" + "".join(pads) + f"concat=n={len(files)}:v=1:a=1[v][a]"
+    name = f"scene_{time.strftime('%Y%m%d_%H%M%S')}_{job['id'][:6]}.mp4"
+    out = VIDEO_DIR / name
+    cmd = ["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", graph, "-map", "[v]", "-map", "[a]",
+           "-c:v", "libx264", "-preset", "veryfast" if TEST_MODE else "medium", "-crf", "18", "-r", str(fps),
+           "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out)]
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, start_new_session=True)
+    current["proc"] = proc
+    _, err = proc.communicate()
+    current["proc"] = None
+    if job.get("cancel"):
+        out.unlink(missing_ok=True)
+        raise RuntimeError("Cancelled")
+    if proc.returncode != 0 or not out.exists():
+        raise RuntimeError(f"Assembling the Scene failed (exit {proc.returncode}).\n{err[-800:]}")
+    update(job["id"], progress=1.0, stage="Assembled")
+    return {"kind": "video", "file": name, "url": f"/files/videos/{name}", "scene": p["scene_id"], "seconds": round(total, 3)}
+
+
 # ---------------------------------------------------------------- worker
 
 
@@ -693,9 +894,11 @@ def worker():
         update(job_id, status="running", started=time.time(), stage="Starting", progress=0.0)
         try:
             runner = {"image": run_image, "video": run_video, "plan": run_plan, "director": run_director,
-                      "enhance": run_enhance}[job["type"]]
+                      "enhance": run_enhance, "extend": run_extend, "assemble": run_assemble}[job["type"]]
             result = runner(job)
             update(job_id, status="done", finished=time.time(), result=result, progress=1.0, stage="Done")
+            if job["type"] == "director" and job["params"].get("scene"):
+                link_shot(job)
             root_id = job["params"].get("edit_of")
             if root_id and root_id in jobs:
                 with lock:
@@ -705,7 +908,10 @@ def worker():
                         root["vidx"] = 0
                     # a new edit after an undo replaces the redo branch (its files stay on disk)
                     del root["versions"][root["vidx"] + 1:]
-                    root["versions"].append(dict(result, instruction=job["params"]["instruction"]))
+                    version = dict(result, instruction=job["params"]["instruction"])
+                    if "runner_inputs" in job:  # test mode: keep what the runner received once the edit job is gone
+                        version["runner_inputs"] = job["runner_inputs"]
+                    root["versions"].append(version)
                     set_version(root, len(root["versions"]) - 1)
                     jobs.pop(job_id)  # the edit lives on as a version of its root card
                 save_state()
@@ -718,7 +924,7 @@ def worker():
 
 # ---------------------------------------------------------------- API
 
-app = FastAPI(title="Local Studio")
+app = FastAPI(title=NAME)
 
 
 class Presets(BaseModel):
@@ -863,11 +1069,370 @@ def director_render(r: RenderReq):
         if not plan[k]:
             raise HTTPException(400, f"{label} is empty.")
     params = r.model_dump(exclude={"plan"})
+    plan_job = jobs.get(r.plan_id) if r.plan_id else None
+    sc_ref = (plan_job or {}).get("params", {}).get("scene")
+    if sc_ref:  # a Scene Shot: the Scene's shared settings win over whatever the page sent back
+        sc = scenes.get(sc_ref["id"])
+        if not sc:
+            raise HTTPException(404, "This plan's Scene no longer exists.")
+        params.update({k: v for k, v in sc["settings"].items() if k != "seconds"})
+        params["scene"] = sc_ref
     params["plan"] = plan
     params["prompt"] = plan["title"] or plan["motion"][:80]
     job = enqueue("director", params, r.seed)
     if r.plan_id and r.plan_id in jobs:
         update(r.plan_id, rendered=job["id"])
+    return job
+
+
+# ---------------------------------------------------------------- Recipes (copy a Generation as text, paste it back)
+# A Recipe is plain text: a header line, then "Field: value" lines. A value that runs over several lines continues on
+# lines indented by two spaces. Elements appear by @name only; images the Creator supplied appear as "(your image)";
+# no file path ever appears. Pasting only returns the request the page would send; nothing is queued.
+
+RECIPE_VERSION = 1
+RECIPE_HEADER_RE = re.compile(r"Backlot Recipe v(\S+)", re.I)
+YOUR_IMAGE = "(your image)"
+RECIPE_KINDS = {"image": "image", "video": "video", "director": "director shot"}
+IMAGE_PRESETS = ["style", "genre", "color"]
+VIDEO_PRESETS = ["style", "genre", "color", "tempo", "camera", "language"]
+PLAN_LABELS = {"title": "Plan title", "camera_move": "Plan camera move", "start_frame": "Plan start frame",
+               "final_frame": "Plan final frame", "motion": "Plan motion", "why": "Plan why"}
+PRESET_CHOICES = {"style": list(STYLES), "genre": GENRES, "color": list(COLORS), "tempo": list(TEMPOS),
+                  "camera": list(CAMERAS), "language": LANGUAGES}
+# field label -> request key, per kind, in the order they are written
+RECIPE_FIELDS = {
+    "image": [("Prompt", "prompt"), ("Aspect ratio", "size"), ("Quality", "quality"), ("Seed", "seed"),
+              *((k.capitalize(), k) for k in IMAGE_PRESETS), ("References", "refs"), ("Painted area", "mask"), ("Elements", "elements")],
+    "video": [("Prompt", "prompt"), ("Aspect ratio", "size"), ("Resolution", "res"), ("Frame rate", "fps"), ("Seconds", "seconds"),
+              ("Quality", "quality"), ("Seed", "seed"), *((k.capitalize(), k) for k in VIDEO_PRESETS),
+              ("Start image", "image"), ("End image", "end_image"), ("Look image", "look_image"), ("Elements", "elements")],
+    "director": [("Who", "who"), ("Where", "where"), ("What", "what"), ("Aspect ratio", "size"), ("Resolution", "res"),
+                 ("Frame rate", "fps"), ("Seconds", "seconds"), ("Quality", "quality"), ("Seed", "seed"),
+                 *((k.capitalize(), k) for k in VIDEO_PRESETS), ("Elements", "elements"),
+                 *((label, "plan." + k) for k, label in PLAN_LABELS.items())],
+}
+IMAGE_SLOTS = {"image": "Start image", "end_image": "End image", "look_image": "Look image"}
+
+
+def recipe_elements(texts):
+    """Element names written with @ in the given texts, first mention first, as typed."""
+    seen, out = set(), []
+    for t in texts:
+        for m in MENTION_RE.finditer(t or ""):
+            if m.group(1).lower() not in seen:
+                seen.add(m.group(1).lower())
+                out.append(m.group(1))
+    return out
+
+
+def recipe_text(job):
+    """The Recipe of a finished Generation, built from its stored params and seed."""
+    kind, p = job["type"], job["params"]
+    vals = dict(p, seed=job["seed"])
+    if kind == "director":
+        vals.update({"plan." + k: (p.get("plan") or {}).get(k, "") for k in PLAN_KEYS})
+        names = recipe_elements([p.get("who"), p.get("where"), p.get("what")])
+    else:
+        names = recipe_elements([p.get("prompt")])
+    lines = [f"Backlot Recipe v{RECIPE_VERSION}", f"Kind: {RECIPE_KINDS[kind]}"]
+    for label, key in RECIPE_FIELDS[kind]:
+        v = vals.get(key)
+        if key == "elements":
+            v = ", ".join("@" + n for n in names) or "none"
+        elif key == "refs":
+            v = ", ".join(YOUR_IMAGE for _ in v or []) or "none"
+        elif key == "mask":
+            if not v:
+                continue
+            v = YOUR_IMAGE
+        elif key in IMAGE_SLOTS:
+            v = YOUR_IMAGE if v else "none"
+        elif key == "size" and v == "ref":
+            v = "match first reference"
+        elif key == "size":
+            v = LEGACY_VIDEO.get(v, v) if kind != "image" else v
+        elif key in PRESET_CHOICES and v in (None, ""):
+            v = "auto"
+        v = "" if v is None else str(v)
+        lines.append(f"{label}: " + "\n  ".join(v.splitlines() or [""]))
+    return "\n".join(lines) + "\n"
+
+
+def recipe_fail(reason):
+    raise HTTPException(400, "Not loaded: " + reason)
+
+
+def recipe_fields(text):
+    """Split pasted text into (version, {lowercase field label: (label, value)}), or fail with a plain reason."""
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    i = 0
+    while i < len(lines) and not lines[i].strip():
+        i += 1
+    m = RECIPE_HEADER_RE.fullmatch(lines[i].strip()) if i < len(lines) else None
+    if not m:
+        recipe_fail(f"this is not a Backlot Recipe. A Recipe starts with the line \"Backlot Recipe v{RECIPE_VERSION}\".")
+    if m.group(1) != str(RECIPE_VERSION):
+        recipe_fail(f"this Recipe is version {m.group(1)}, and this Backlot reads Recipe version {RECIPE_VERSION} only.")
+    fields, key, blanks = {}, None, 0
+    for n, line in enumerate(lines[i + 1:], start=i + 2):
+        if not line.strip():
+            blanks += 1
+            continue
+        if line.startswith((" ", "\t")):
+            if key is None:
+                recipe_fail(f"line {n} is indented but no field comes before it.")
+            label, val = fields[key]
+            fields[key] = (label, val + "\n" * (blanks + 1) + (line[2:] if line.startswith("  ") else line.lstrip()))
+            blanks = 0
+            continue
+        blanks = 0
+        label, sep, val = line.partition(":")
+        if not sep or not label.strip():
+            recipe_fail(f"line {n} should look like \"Field: value\" but reads \"{line.strip()[:60]}\".")
+        key = label.strip().lower()
+        if key in fields:
+            recipe_fail(f"the field \"{label.strip()}\" appears twice.")
+        fields[key] = (label.strip(), val.strip())
+    return int(m.group(1)), fields
+
+
+def recipe_parse(text):
+    """Turn pasted Recipe text into the request the page would send to make the Generation again."""
+    _, fields = recipe_fields(text)
+    kind_label = fields.pop("kind", (None, ""))[1].lower()
+    kind = next((k for k, v in RECIPE_KINDS.items() if v == kind_label or k == kind_label), None)
+    if not kind:
+        recipe_fail("the Kind must be " + ", ".join(f"\"{v}\"" for v in RECIPE_KINDS.values()) + ".")
+    known = {label.lower(): key for label, key in RECIPE_FIELDS[kind]}
+    for k, (label, _) in fields.items():
+        if k not in known:
+            recipe_fail(f"\"{label}\" is not a field of a {RECIPE_KINDS[kind]} Recipe.")
+    vals = {known[k]: v for k, (_, v) in fields.items()}
+    warnings, reattach = [], []
+
+    if kind == "image":
+        req = {"prompt": "", "size": "1:1", "quality": "fast", "seed": -1, "refs": []}
+        presets = IMAGE_PRESETS
+    else:
+        req = {"size": "16:9", "res": "720p", "fps": 24, "quality": "draft", "seconds": "5" if kind == "director" else "4", "seed": -1}
+        req.update({"who": "", "where": "", "what": ""} if kind == "director" else
+                   {"prompt": "", "image": None, "end_image": None, "look_image": None})
+        presets = VIDEO_PRESETS
+    req.update({k: "auto" for k in presets})
+
+    for key in ("prompt", "who", "where", "what"):
+        if key in req:
+            req[key] = vals.get(key, "")
+            if not req[key].strip():
+                recipe_fail(f"the {key.capitalize()} is empty.")
+    if "size" in vals:
+        req["size"] = "ref" if vals["size"].lower() == "match first reference" else vals["size"]
+    if "quality" in vals:
+        req["quality"] = vals["quality"].lower()
+    if "res" in vals:
+        req["res"] = vals["res"].lower()
+    if "seconds" in vals:
+        req["seconds"] = vals["seconds"].lower().removesuffix("seconds").removesuffix("s").strip()
+    if "fps" in vals:
+        try:
+            req["fps"] = int(vals["fps"].lower().removesuffix("fps").strip())
+        except ValueError:
+            recipe_fail(f"the Frame rate \"{vals['fps']}\" is not a number.")
+    if "seed" in vals:
+        s = vals["seed"].lower()
+        if s in ("random", "auto", "-1"):
+            req["seed"] = -1
+        elif s.isdigit():
+            req["seed"] = int(s)
+        else:
+            recipe_fail(f"the Seed \"{vals['seed']}\" is not a whole number.")
+    for k in presets:
+        v = vals.get(k, "auto").strip()
+        match = next((c for c in PRESET_CHOICES[k] if c.lower() == v.lower()), None)
+        if v.lower() in ("auto", "none", ""):
+            continue
+        if match is None:
+            warnings.append(f"{k.capitalize()} \"{v}\" is not one this Backlot knows, so it is set to auto.")
+        else:
+            req[k] = match
+
+    # settings must be ones the studio accepts, same rules as making the Generation
+    if kind == "image":
+        if (req["size"] not in IMAGE_SIZES and req["size"] != "ref") or req["quality"] not in ("fast", "max"):
+            recipe_fail("the Aspect ratio or Quality is not one Backlot knows.")
+    else:
+        try:
+            check_video_settings(VideoReq(prompt="x", size=req["size"], res=req["res"], fps=req["fps"],
+                                          quality=req["quality"], seconds=req["seconds"]))
+        except HTTPException as e:
+            recipe_fail(e.detail[0].lower() + e.detail[1:])
+
+    # images the Creator supplied are never in a Recipe: list each one to attach again
+    if kind == "image":
+        refs = [x.strip() for x in vals.get("refs", "none").split(",") if x.strip() and x.strip().lower() != "none"]
+        if refs:
+            reattach.append({"field": "refs", "label": "Reference image", "count": len(refs)})
+            warnings.append(f"This Recipe used {len(refs)} reference image{'s' if len(refs) > 1 else ''} of yours. "
+                            "Attach them again for the same result.")
+        if vals.get("mask", "none").lower() != "none":
+            reattach.append({"field": "mask", "label": "Painted area", "count": 1})
+            warnings.append("This Recipe was an area edit. Paint the area again for the same result.")
+    elif kind == "video":
+        for key, label in IMAGE_SLOTS.items():
+            if vals.get(key, "none").lower() != "none":
+                reattach.append({"field": key, "label": label, "count": 1})
+                warnings.append(f"This Recipe used your own {label.lower()}. Attach it again for the same result.")
+    else:
+        plan = {k: vals.get("plan." + k, "") for k in PLAN_KEYS}
+        for k in ("start_frame", "final_frame", "motion"):
+            if not plan[k].strip():
+                recipe_fail(f"the {PLAN_LABELS[k]} is empty.")
+        req["plan"] = plan
+
+    # Elements are named, never carried: say which ones the Creator does not have
+    texts = [req[k] for k in ("prompt", "who", "where", "what") if k in req]
+    listed = [x.strip().lstrip("@") for x in vals.get("elements", "none").split(",")]
+    names = recipe_elements(texts + [" ".join("@" + x for x in listed if x and x.lower() != "none")])
+    have = {e["name"].lower() for e in elements}
+    missing = [n for n in names if n.lower() not in have]
+    for n in missing:
+        warnings.append(f"@{n} is not one of your Elements. Add an Element named {n}, or the result will differ.")
+    endpoint = {"image": "/api/image", "video": "/api/video", "director": "/api/director/render"}[kind]
+    return {"version": RECIPE_VERSION, "kind": kind, "endpoint": endpoint, "request": req, "elements": names,
+            "missing_elements": missing, "reattach": reattach, "warnings": warnings}
+
+
+@app.get("/api/jobs/{job_id}/recipe")
+def get_recipe(job_id: str):
+    """The Recipe of a finished image, video or Director Shot, as plain text."""
+    job = jobs.get(job_id)
+    if not job:
+        raise HTTPException(404, "No such Generation.")
+    if job["type"] not in RECIPE_KINDS or job["status"] != "done":
+        raise HTTPException(400, "Only finished images, videos and Director Shots have a Recipe.")
+    return {"recipe": recipe_text(job), "kind": job["type"]}
+
+
+class RecipeReq(BaseModel):
+    text: str
+
+
+@app.post("/api/recipe/parse")
+def parse_recipe(r: RecipeReq):
+    """Read pasted Recipe text. Returns the filled request plus warnings; changes nothing and queues nothing."""
+    if len(r.text) > 100_000:
+        recipe_fail("the text is too long to be a Recipe.")
+    return recipe_parse(r.text)
+class SceneReq(BaseModel):
+    from_job: str  # a finished director job: the Scene's first Shot
+    name: str = ""
+
+
+class SceneShotReq(BaseModel):
+    what: str  # what happens next; who, where, Elements and Presets come from the Scene
+    join: str = "cut"
+    seconds: str | None = None  # this Shot's length; the Scene's (the first Shot's) by default
+    camera: str = "auto"  # a CAMERAS key for this Shot only
+    seed: int = -1
+
+
+def scene_or_404(scene_id):
+    sc = scenes.get(scene_id)
+    if not sc:
+        raise HTTPException(404, "Scene not found.")
+    return sc
+
+
+def scene_view(sc):
+    """A Scene plus "pending": Shots added but not yet in its entries (a plan to review or a render in progress)."""
+    pending = []
+    with lock:
+        for j in sorted(jobs.values(), key=lambda j: j["created"]):
+            ref = j["params"].get("scene") or {}
+            if ref.get("id") != sc["id"]:
+                continue
+            waiting = j["status"] in ("queued", "running") or (j["type"] == "plan" and j["status"] == "done" and not j.get("rendered"))
+            if waiting:
+                pending.append({"job": j["id"], "type": j["type"], "status": j["status"], "join": ref.get("join")})
+    return dict(sc, pending=pending)
+
+
+@app.post("/api/scenes")
+def create_scene(r: SceneReq):
+    """Start a Scene from a finished Director Shot."""
+    job = jobs.get(r.from_job)
+    if not job or job["type"] != "director" or job["status"] != "done":
+        raise HTTPException(400, "A Scene starts from a finished Director Shot.")
+    now = time.time()
+    name = r.name.strip() or job["result"].get("title") or job["params"].get("prompt") or "Untitled Scene"
+    sc = {"id": uuid.uuid4().hex, "name": name[:120], "created": now, "updated": now, "settings": scene_settings(job["params"]),
+          "entries": [{"shot": job["id"], "join": None}], "assemblies": []}
+    with lock:
+        scenes[sc["id"]] = sc
+    save_scenes()
+    return scene_view(sc)
+
+
+@app.get("/api/scenes")
+def list_scenes():
+    with lock:
+        data = sorted(scenes.values(), key=lambda s: s["updated"], reverse=True)
+    return {"scenes": [scene_view(sc) for sc in data]}
+
+
+@app.get("/api/scenes/{scene_id}")
+def get_scene(scene_id: str):
+    return scene_view(scene_or_404(scene_id))
+
+
+@app.post("/api/scenes/{scene_id}/shots")
+def add_scene_shot(scene_id: str, r: SceneShotReq):
+    """Queue the Plan for the Scene's next Shot. The Creator reviews it, then renders it with /api/director/render
+    (plan_id = this job), and the finished Shot joins the Scene."""
+    sc = scene_or_404(scene_id)
+    if not r.what.strip():
+        raise HTTPException(400, "Say what happens next.")
+    if r.join not in JOINS:
+        raise HTTPException(400, "Join must be one of: " + ", ".join(JOINS) + ".")
+    if r.camera != "auto" and r.camera not in CAMERAS:
+        raise HTTPException(400, "Unknown camera move.")
+    st = sc["settings"]
+    req = DirectorReq(**{k: v for k, v in st.items() if k != "elements" and v is not None}, what=r.what,
+                      camera=r.camera, seed=r.seed)
+    if r.seconds:
+        req.seconds = r.seconds
+    check_video_settings(req)
+    params = req.model_dump()
+    params["elements"] = list(st["elements"])
+    params["scene"] = {"id": sc["id"], "join": r.join, "after": sc["entries"][-1]["shot"]}
+    params["prompt"] = f"{req.who.strip()} / {req.where.strip()} / {req.what.strip()}"
+    return enqueue("plan", params, r.seed, front=True)
+
+
+@app.post("/api/scenes/{scene_id}/assemble")
+def assemble_scene(scene_id: str):
+    """Queue one video of the Scene's Shots in order, with their sound. It becomes a new Generation (job type "assemble");
+    the Shots are not changed."""
+    sc = scene_or_404(scene_id)
+    files, shots = [], []
+    for e in sc["entries"]:
+        j = jobs.get(e["shot"])
+        if not j or j["status"] != "done" or not j.get("result"):
+            raise HTTPException(400, "Every Shot in the Scene must be finished before assembling.")
+        f = VIDEO_DIR / j["result"]["file"]
+        if not f.is_file():
+            raise HTTPException(400, f"A Shot's video is missing: {f.name}")
+        files.append(str(f))
+        shots.append(j["id"])
+    st = sc["settings"]
+    params = {"prompt": f"Scene: {sc['name']}", "scene_id": sc["id"], "shots": shots, "files": files,
+              "size": st["size"], "res": st["res"], "fps": st["fps"], "seconds": "auto"}
+    job = enqueue("assemble", params, -1)
+    with lock:
+        sc["assemblies"].append(job["id"])
+        sc["updated"] = time.time()
+    save_scenes()
     return job
 
 
@@ -883,7 +1448,7 @@ async def upload(file: UploadFile = File(...)):
 
 
 class EditReq(BaseModel):
-    instruction: str
+    instruction: str = ""  # empty with a mask is a Remove
     quality: str = "fast"
     mask: str | None = None  # data:image/png;base64 at the image's own size: white = change, black = keep
 
@@ -921,6 +1486,11 @@ def enhance(r: EnhanceReq):
     return enqueue("enhance", {"prompt": r.prompt.strip(), "kind": r.kind}, -1, front=True)
 
 
+# Remove is a Region edit with no description: this fixed change fills the painted area
+REMOVE_INSTRUCTION = ("remove what is in the painted area and fill it with what plausibly belongs behind it, "
+                      "matching the surroundings")
+
+
 def current_path(job):
     return str(IMAGE_DIR / job["result"]["file"])
 
@@ -931,17 +1501,62 @@ def edit(job_id: str, r: EditReq):
     root = jobs.get(job_id)
     if not root or root["type"] != "image" or root["status"] != "done":
         raise HTTPException(400, "Only finished images can be edited.")
-    if not r.instruction.strip():
-        raise HTTPException(400, "Describe the edit.")
+    instruction = r.instruction.strip()
+    if not instruction and not r.mask:
+        raise HTTPException(400, "Describe the edit, or paint over something to remove it.")
     if any(j.get("params", {}).get("edit_of") == job_id and j["status"] in ("queued", "running") for j in jobs.values()):
         raise HTTPException(400, "This image already has an edit in progress.")
-    prompt = (f"In <ref_image_0>, {r.instruction.strip().rstrip('.')}. "
+    change = instruction.rstrip(".") if instruction else REMOVE_INSTRUCTION
+    prompt = (f"In <ref_image_0>, {change}. "
               "Keep everything else in the image unchanged: composition, lighting, colors and all other details.")
     params = {"prompt": prompt, "size": "ref", "quality": r.quality, "seed": -1,
-              "refs": [current_path(root)], "edit_of": job_id, "instruction": r.instruction.strip()}
+              "refs": [current_path(root)], "edit_of": job_id, "instruction": instruction or "Remove"}
     if r.mask:
         params["mask"] = save_mask(r.mask)
     return enqueue("image", params, -1, resolve("image", params))
+
+
+class ExtendReq(BaseModel):
+    seconds: float = 4  # seconds to add, 1 to 20
+    prompt: str = ""  # what happens in the added seconds; empty keeps the source's own prompt
+    seed: int = -1
+
+
+def extend_params(job_id, r):
+    """Check an Extend request against its source and build the new job's params."""
+    src = jobs.get(job_id)
+    if not src or src["type"] not in EXTEND_FROM or src["status"] != "done" or not src.get("result"):
+        raise HTTPException(400, "Only finished videos can be extended.")
+    path = VIDEO_DIR / src["result"]["file"]
+    if not path.is_file():
+        raise HTTPException(400, "The video file for this Generation is missing.")
+    if not 1 <= r.seconds <= 20:
+        raise HTTPException(400, "Add 1 to 20 seconds.")
+    sp = src["params"]
+    W, H = video_dims({"size": sp.get("size", "16:9"), "res": sp.get("res") or "720p"})
+    if W % 64 or H % 64:  # LTX's distilled extend renders at the source size on its two-stage grid
+        raise HTTPException(400, f"This video is {W}x{H}; Extend needs a size that is a multiple of 64 on both sides, "
+                                 "such as 720p 16:9, 9:16 or 1:1, or 1080p 16:9.")
+    desc = r.prompt.strip()
+    if len(desc) > 4000:
+        raise HTTPException(400, "That description is too long.")
+    base = (src.get("run") or {}).get("prompt") or sp.get("prompt", "")
+    seconds = int(r.seconds) if float(r.seconds).is_integer() else r.seconds
+    return {"prompt": plain_names(desc) if desc else base, "description": desc, "extend_of": job_id,
+            "extend_source": str(path), "extend_seconds": seconds,
+            "size": sp.get("size", "16:9"), "res": sp.get("res") or "720p", "fps": int(sp.get("fps") or 24), "quality": "draft"}
+
+
+@app.post("/api/jobs/{job_id}/extend/estimate")
+def extend_estimate_api(job_id: str, r: ExtendReq):
+    """Rough time for an Extend, shown before it runs. Same shape as /api/director/estimate."""
+    return extend_estimate(extend_params(job_id, r))
+
+
+@app.post("/api/jobs/{job_id}/extend")
+def extend(job_id: str, r: ExtendReq):
+    """Queue an Extend of a finished video. The result is a new Generation; the source is not changed."""
+    return enqueue("extend", extend_params(job_id, r), r.seed)
 
 
 def set_version(root, idx):
@@ -1056,9 +1671,15 @@ def delete_element(eid: str):
     raise HTTPException(404)
 
 
+@app.get("/api/health")
+def health():
+    """Who is answering: the backlot command uses this to tell a running Backlot apart and to find its process."""
+    return {"name": NAME, "pid": os.getpid(), "port": PORT, "test": TEST_MODE}
+
+
 @app.get("/api/options")
 def options():
-    return {"styles": list(STYLES), "genres": GENRES, "colors": list(COLORS), "tempos": list(TEMPOS), "cameras": list(CAMERAS),
+    return {"name": NAME, "styles": list(STYLES), "genres": GENRES, "colors": list(COLORS), "tempos": list(TEMPOS), "cameras": list(CAMERAS),
             "languages": LANGUAGES, "aspects": ASPECTS, "video_sizes": VIDEO_SIZES,
             "image_sizes": {a: IMAGE_SIZES[a] for a in ASPECTS}}
 
@@ -1173,12 +1794,13 @@ def shutdown():
             os.killpg(current["proc"].pid, signal.SIGTERM)
         except ProcessLookupError:
             pass
-    try:
-        comfy("/interrupt", {})
-    except Exception:
-        pass
-    comfy_free()
-    COMFYUI.stop()
+    if not TEST_MODE:  # a test server never touches the real ComfyUI, which may be busy with the Creator's work
+        try:
+            comfy("/interrupt", {})
+        except Exception:
+            pass
+        comfy_free()
+    COMFYUI.stop()  # only if this Backlot started it; Comfy Desktop is never touched
     time.sleep(1)
     with lock:
         for j in jobs.values():
@@ -1203,6 +1825,7 @@ app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 if __name__ == "__main__":
     load_state()
+    load_scenes()
     threading.Thread(target=worker, daemon=True).start()
-    uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("STUDIO_TEST_PORT", "8766")) if TEST_MODE else 8765,
+    uvicorn.run(app, host="127.0.0.1", port=PORT,
                 log_level="warning")

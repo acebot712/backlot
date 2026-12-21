@@ -1,0 +1,12 @@
+#!/bin/bash
+# The backlot command from anywhere: put this file (or a link to it) on PATH. See backlot.py for usage.
+set -e
+src="${BASH_SOURCE[0]}"
+while [ -L "$src" ]; do  # follow links so a copy on PATH still finds Backlot's folder
+  dir="$(cd -P "$(dirname "$src")" && pwd)"
+  src="$(readlink "$src")"
+  [[ "$src" != /* ]] && src="$dir/$src"
+done
+root="$(cd -P "$(dirname "$src")/.." && pwd)"
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+exec uv run --quiet --project "$root" backlot "$@"
