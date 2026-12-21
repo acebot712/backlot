@@ -1,5 +1,5 @@
 #!/bin/bash
-# Stops Local Studio cleanly: cancels jobs, frees ComfyUI memory, quits Comfy Desktop if the studio opened it.
+# Stops Local Studio cleanly: cancels jobs and stops the headless ComfyUI the studio started (never Comfy Desktop).
 # Safe to run when nothing is running.
 cd "$(dirname "$0")"
 if curl -s -m 2 -X POST http://127.0.0.1:8765/api/quit >/dev/null; then

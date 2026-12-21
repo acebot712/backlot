@@ -2,6 +2,7 @@
 
 Run: cd ~/Projects/local-studio && uv run python server.py   (serves http://127.0.0.1:8765)
 """
+import atexit
 import base64
 import json
 import math
@@ -26,11 +27,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from websockets.sync.client import connect as ws_connect
 
+import comfyui
 import config
 
 APP_DIR = Path(__file__).resolve().parent  # this repo (Backlot's folder); config.json lives here
-COMFY = "http://127.0.0.1:8188"
-COMFY_WS = "ws://127.0.0.1:8188/ws"
 # STUDIO_TEST=1: a separate test server (port 8766 or STUDIO_TEST_PORT, state in .test/) where FLUX and LTX are replaced by
 # instant ffmpeg stand-ins, for checking code paths without loading the real models. It has its own config in .test/
 # with every location under .test/, so it never reads or writes the real Library or outputs.
@@ -48,6 +48,9 @@ PLANNER_MODEL = CFG["planner_model"]
 STATE_FILE = LIBRARY_DIR / "jobs.json"
 ELEMENTS_FILE = LIBRARY_DIR / "elements.json"
 STATIC = Path(__file__).parent / "static"
+# Backlot's own headless ComfyUI (images), on its own port with its state in the Library. Test mode never starts it.
+COMFYUI = comfyui.ComfyUI(CFG, LIBRARY_DIR / ".comfyui", enabled=not TEST_MODE)
+atexit.register(COMFYUI.stop)  # also when the server is stopped with a signal rather than Quit
 
 for d in (LIBRARY_DIR, VIDEO_DIR, UPLOAD_DIR, IMAGE_DIR):
     d.mkdir(parents=True, exist_ok=True)
@@ -224,19 +227,11 @@ def update(job_id, **kw):
 
 
 def comfy(path, body=None):
-    data = None if body is None else json.dumps(body).encode()
-    req = urllib.request.Request(COMFY + path, data=data, headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        raw = r.read()
-    return json.loads(raw) if raw else None
+    return COMFYUI.call(path, body)
 
 
 def comfy_up():
-    try:
-        comfy("/system_stats")
-        return True
-    except Exception:
-        return False
+    return COMFYUI.up()
 
 
 def comfy_free():
@@ -254,7 +249,7 @@ def comfy_upload(path: str) -> str:
     body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"{name}\"\r\n"
             f"Content-Type: application/octet-stream\r\n\r\n").encode() + data + \
            f"\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"overwrite\"\r\n\r\ntrue\r\n--{boundary}--\r\n".encode()
-    req = urllib.request.Request(COMFY + "/upload/image", data=body,
+    req = urllib.request.Request(COMFYUI.url + "/upload/image", data=body,
                                  headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
     with urllib.request.urlopen(req, timeout=60) as r:
         res = json.loads(r.read())
@@ -316,15 +311,8 @@ def image_size(path):
 
 
 def ensure_comfy(job):
-    if not comfy_up():
-        subprocess.Popen(["open", "-a", "Comfy Desktop"])
-        update(job["id"], stage="Starting Comfy Desktop")
-        for _ in range(90):
-            time.sleep(2)
-            if comfy_up():
-                break
-        else:
-            raise RuntimeError("ComfyUI is not reachable on port 8188. Open Comfy Desktop and try again.")
+    """Start Backlot's own ComfyUI if it is not answering yet; the job shows "Starting ComfyUI" meanwhile."""
+    COMFYUI.ensure(on_stage=lambda stage: update(job["id"], stage=stage))
 
 
 def record_inputs(job, label, inputs):
@@ -377,7 +365,7 @@ def run_image(job, p=None, run=None, label="", span=(0.0, 1.0)):
     ensure_comfy(job)
     lo, hi = span
     client = uuid.uuid4().hex
-    with ws_connect(f"{COMFY_WS}?clientId={client}", open_timeout=10) as ws:
+    with ws_connect(f"{COMFYUI.ws_url}?clientId={client}", open_timeout=10) as ws:
         run = run or job.get("run") or {"prompt": p["prompt"], "refs": p.get("refs") or []}
         refs = run["refs"]
         if refs:
@@ -1173,11 +1161,8 @@ def image_path(job_id: str):
     return {"path": str(IMAGE_DIR / job["result"]["file"])}
 
 
-COMFY_FLAG = APP_DIR / ".opened-comfy"  # written by start.sh when it launched Comfy Desktop
-
-
 def shutdown():
-    """Cancel queued and running work, free ComfyUI memory, quit Comfy Desktop if the studio opened it, exit."""
+    """Cancel queued and running work, stop Backlot's ComfyUI if Backlot started it, exit. Comfy Desktop is never touched."""
     with lock:
         for j in jobs.values():
             if j["status"] in ("queued", "running"):
@@ -1193,9 +1178,7 @@ def shutdown():
     except Exception:
         pass
     comfy_free()
-    if COMFY_FLAG.exists():
-        COMFY_FLAG.unlink()
-        subprocess.run(["osascript", "-e", 'quit app "Comfy Desktop"'], check=False)
+    COMFYUI.stop()
     time.sleep(1)
     with lock:
         for j in jobs.values():
