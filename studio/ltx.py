@@ -1,6 +1,10 @@
 """The video runner: LTX-2.5 through the ltx-2-mlx command (a new video, or an Extend of a finished one)."""
+import os
 import re
+import signal
 import subprocess
+import threading
+import time
 
 from . import media
 from .flux import comfy_free
@@ -10,6 +14,37 @@ from .settings import LTX_DIR, LTX_MODEL, VIDEO_DIR
 
 STEP_RE = re.compile(r"(\d+)/(\d+) \[")
 SECTION_RE = re.compile(r"^\[([^\]]+)\] \.\.\.")
+# A render that prints nothing for this long is taken as hung and stopped, so it fails instead of holding the queue
+# forever. Measured renders print a line every 4 to 25 s while denoising; the silent phases (decode, saving) have not
+# been timed at 1080p or 20 s, so the limit is generous.
+STALL_SECONDS = 15 * 60
+
+
+def watch_for_stall(proc, heard, done):
+    """Until done is set, stop proc (its whole process group) once it has printed nothing for STALL_SECONDS. heard is
+    a one-item list holding the time of its last output. Returns the thread and a one-item list set to True on a stop."""
+    stalled = [False]
+
+    def watch():
+        while not done.wait(min(5, STALL_SECONDS / 4)):
+            if time.monotonic() - heard[0] < STALL_SECONDS:
+                continue
+            stalled[0] = True
+            for sig in (signal.SIGTERM, signal.SIGKILL):  # a hung process may ignore the polite request
+                try:
+                    os.killpg(proc.pid, sig)
+                except ProcessLookupError:
+                    return
+                try:
+                    proc.wait(timeout=10)
+                    return
+                except subprocess.TimeoutExpired:
+                    pass
+            return
+
+    t = threading.Thread(target=watch, daemon=True)
+    t.start()
+    return t, stalled
 
 
 def run_video(job, p=None, run=None, label="", span=(0.0, 1.0)):
@@ -58,11 +93,14 @@ def run_ltx(job, cmd, name, label, span):
                             start_new_session=True)
     current["proc"] = proc
     stage, passes, buf = "Starting", 0, b""
+    heard, done = [time.monotonic()], threading.Event()
+    watcher, stalled = watch_for_stall(proc, heard, done)
     with open(log_path, "wb") as log:
         while True:
             ch = proc.stdout.read(1)
             if not ch:
                 break
+            heard[0] = time.monotonic()
             log.write(ch)
             if ch not in (b"\r", b"\n"):
                 buf += ch
@@ -86,9 +124,14 @@ def run_ltx(job, cmd, name, label, span):
                 update(job["id"], progress=lo + (hi - lo) * frac, stage=f"{label}{stage_name}, step {a}/{b}")
             elif line.startswith("Saved to:"):
                 update(job["id"], progress=hi, stage=label + "Saved")
+    done.set()
+    watcher.join()
     code = proc.wait()
     current["proc"] = None
     check_cancel(job)
+    if stalled[0]:
+        raise RuntimeError(f"The video stopped making progress: nothing was printed for {round(STALL_SECONDS / 60)} minutes "
+                           f"(last stage: {stage}), so it was stopped. Try again. Log: {log_path}")
     if code != 0 or not out.exists():
         tail = log_path.read_text(errors="replace")[-600:]
         raise RuntimeError(f"Video generation failed (exit {code}). Log: {log_path}\n{tail}")
