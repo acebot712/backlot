@@ -1,11 +1,13 @@
 """The Job store: every Job by id, the queue, saving to jobs.json, and the worker loop that runs Jobs one at a time."""
 import json
+import os
 import random
+import subprocess
 import threading
 import time
 import uuid
 
-from .settings import STATE_FILE
+from .settings import STATE_FILE, TEST_MODE
 from .storage import write_json
 
 lock = threading.Lock()
@@ -80,6 +82,19 @@ def communicate(proc, input=None):
     return out
 
 
+def keep_awake():
+    """Stop the Mac from idle-sleeping while a Job runs: a sleeping Mac stalls a render without an error. Returns the
+    caffeinate process to terminate when the Job ends (None in test mode). It also exits on its own if the server dies.
+    The display may still sleep, and closing the lid still sleeps the Mac."""
+    if TEST_MODE:
+        return None
+    try:
+        return subprocess.Popen(["/usr/bin/caffeinate", "-i", "-w", str(os.getpid())],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        return None
+
+
 def worker(runners, after_done):
     """Run queued Jobs one at a time, forever: runners maps a Job type to its runner, after_done(job, result) runs when
     a Job finished. Every failure is stored on the Job for the Creator to see."""
@@ -96,6 +111,7 @@ def worker(runners, after_done):
             continue
         current["id"] = job_id
         update(job_id, status="running", started=time.time(), stage="Starting", progress=0.0)
+        awake = keep_awake()
         try:
             result = runners[job["type"]](job)
             update(job_id, status="done", finished=time.time(), result=result, progress=1.0, stage="Done")
@@ -105,3 +121,6 @@ def worker(runners, after_done):
                    finished=time.time(), error=str(e)[:2000])
         finally:
             current["id"] = None
+            if awake:
+                awake.terminate()
+                awake.wait()
