@@ -12,6 +12,8 @@ from .jobs import record_inputs, update
 from .presets import IMAGE_SIZES, extend_frames, job_run, video_dims, video_fps, video_frames
 from .settings import IMAGE_DIR, TEST_DIR, VIDEO_DIR
 
+FAIL_VIDEO = "[[fail the test video]]"  # in a video prompt: the stand-in video fails
+
 
 def run_image(job, p=None, run=None, label="", span=(0.0, 1.0)):
     """A flat 256 px image at the requested aspect, made instantly with ffmpeg."""
@@ -31,6 +33,8 @@ def run_video(job, p=None, run=None, label="", span=(0.0, 1.0)):
     """A tiny clip of the requested length (the start image if given, else a test pattern) with a tone."""
     p = p or job["params"]
     run = run or job_run(job, p, "video")
+    if FAIL_VIDEO in run["prompt"]:  # lets a test fail the video step after the frames are done
+        raise RuntimeError("Test video failure.")
     secs = 2 if p["seconds"] == "auto" else float(p["seconds"])
     W, H = video_dims(p)
     fps = video_fps(p)

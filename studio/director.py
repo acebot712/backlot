@@ -1,4 +1,6 @@
 """Director: a Shot planned from Who / Where / What, then rendered as a start frame, a final frame and the video between."""
+import hashlib
+import json
 import re
 from pathlib import Path
 
@@ -88,29 +90,57 @@ def anchor_start(plan, p):
         plan["start_frame"] = p["previous"]["final_frame"]
 
 
+def frame_key(run, img_p):
+    """What a frame was rendered from (prompt, references, size and quality), as a short hash. The seed is left out
+    on purpose: a retry gets a new seed for its video and still keeps a frame made from the same words and images."""
+    return hashlib.sha1(json.dumps([run["prompt"], run["refs"], img_p], sort_keys=True).encode()).hexdigest()[:16]
+
+
+def kept_frames(retry_of):
+    """The frames a failed or cancelled Director render finished before it stopped, for its retry to reuse:
+    {"start", "final", "keys"} as run_director saved them, or None when retry_of is not such a job."""
+    old = jobs.get(retry_of) if retry_of else None
+    if not old or old["type"] != "director" or old["status"] not in ("failed", "cancelled"):
+        return None
+    return dict(old["partial"]) if old.get("partial") else None
+
+
 def run_director(job, render_image, render_video):
-    """Render an approved Plan with the given image and video runners: start frame, final frame, then the video."""
+    """Render an approved Plan with the given image and video runners: start frame, final frame, then the video.
+    A retry (params["frames"], from kept_frames) skips a frame the failed try already rendered from the same
+    prompt, references and size, so a failure in the video step does not cost the frames again."""
     p = job["params"]
     plan = p["plan"]
     ents = director_elements(p)
     imgs = [e["image"] for e in ents]
     img_p = {"size": LEGACY_VIDEO.get(p["size"], p["size"]), "quality": "fast"}
     style = preset_text(p, "image")
+    kept = p.get("frames") or {}
+    keys = {}
+
+    def frame(which, run, label, span):
+        keys[which] = frame_key(run, img_p)
+        old = kept.get(which)
+        if old and (kept.get("keys") or {}).get(which) == keys[which] and (IMAGE_DIR / old["file"]).is_file():
+            update(job["id"], stage=label + "kept from the last try", progress=span[1])
+            return dict(old)
+        return render_image(job, img_p, run, label, span)
+
     if is_continue(p):  # starts exactly on the previous Shot's final frame: reuse that file, render no start frame
         start = dict(p["previous"]["final"])
         start_path = str(IMAGE_DIR / start["file"])
         if not Path(start_path).is_file():
             raise RuntimeError(f"The previous Shot's final frame is missing: {start['file']}")
     else:
-        start = render_image(job, img_p, {"prompt": frame_prompt(plan["start_frame"], ents, 0) + style, "refs": imgs},
-                             "Start frame: ", (0.0, 0.08))
+        start = frame("start", {"prompt": frame_prompt(plan["start_frame"], ents, 0) + style, "refs": imgs},
+                      "Start frame: ", (0.0, 0.08))
         start_path = str(IMAGE_DIR / start["file"])
-    update(job["id"], partial={"start": start})
+    update(job["id"], partial={"start": start, "keys": dict(keys)})
     # The final frame gets identity from the Element images only. Passing the start frame as a reference made
     # FLUX Klein copy its pose and composition (verified with a real render), so the payoff never appeared.
     final_prompt = frame_prompt(plan["final_frame"], ents, 0) + style
-    final = render_image(job, img_p, {"prompt": final_prompt, "refs": imgs}, "Final frame: ", (0.08, 0.16))
-    update(job["id"], partial={"start": start, "final": final})
+    final = frame("final", {"prompt": final_prompt, "refs": imgs}, "Final frame: ", (0.08, 0.16))
+    update(job["id"], partial={"start": start, "final": final, "keys": dict(keys)})
     vp = dict(p, image=start_path, end_image=str(IMAGE_DIR / final["file"]), look_image=None)
     motion = plan["motion"].strip()
     if plan.get("camera_move") and plan["camera_move"].lower() not in motion.lower():
@@ -138,9 +168,12 @@ def approved_plan(raw):
     return plan
 
 
-def queue_render(params, plan, plan_id, seed):
-    """Queue the render of an approved Plan; the plan job (if any) remembers which render it became."""
+def queue_render(params, plan, plan_id, seed, frames=None):
+    """Queue the render of an approved Plan; the plan job (if any) remembers which render it became. frames (from
+    kept_frames) are a failed try's finished frames for this render to reuse."""
     params["plan"] = plan
+    if frames:
+        params["frames"] = frames
     params["prompt"] = plan["title"] or plan["motion"][:80]
     job = enqueue("director", params, seed)
     if plan_id and plan_id in jobs:

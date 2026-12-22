@@ -57,7 +57,7 @@ export async function retryJob(id) {
   const job = store.byId[id], p = { ...job.params, count: 1 };
   try {
     if (job.type === 'plan') await post('/api/director/plan', p);
-    else if (job.type === 'director') await post('/api/director/render', p);
+    else if (job.type === 'director') await post('/api/director/render', { ...p, retry_of: id });
     else if (p.edit_of) await post(`/api/jobs/${p.edit_of}/edit`, { instruction: p.instruction, quality: p.quality });
     else await post('/api/' + job.type, p);
     await del(`/api/jobs/${id}`); refresh();

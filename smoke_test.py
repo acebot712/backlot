@@ -393,6 +393,34 @@ def scene_checks(results, brief, d):
         Path(foxy["image"]).unlink(missing_ok=True)  # uploads/ is shared with the real studio
 
 
+def retry_checks(results, brief, pl, images):
+    """A Director render whose video step fails keeps its frames; a retry reuses the ones still made from the same
+    prompt and renders again only what changed."""
+    bad = wait(call("/api/director/render", dict(brief, plan=dict(pl, motion=pl["motion"] + " [[fail the test video]]")))["id"])
+    part = bad.get("partial") or {}
+    results.append(check("a failed Director video keeps both frames", bad["status"] == "failed" and "start" in part and "final" in part
+                         and all((images / part[k]["file"]).is_file() for k in ("start", "final")), json.dumps(bad)[:400]))
+    if "final" not in part:
+        return
+    again = wait(call("/api/director/render", dict(brief, plan=pl, retry_of=bad["id"]))["id"])
+    r, ri = again.get("result") or {}, again.get("runner_inputs") or {}
+    results.append(check("a Director retry reuses both frames and renders only the video",
+                         again["status"] == "done" and r.get("start", {}).get("file") == part["start"]["file"]
+                         and r.get("final", {}).get("file") == part["final"]["file"] and list(ri) == ["video"]
+                         and ri["video"].get("start_image") == str(images / part["start"]["file"]), json.dumps(again)[:600]))
+    changed = wait(call("/api/director/render", dict(brief, plan=dict(pl, final_frame=pl["final_frame"] + " At night."),
+                                                     retry_of=bad["id"]))["id"])
+    r, ri = changed.get("result") or {}, changed.get("runner_inputs") or {}
+    results.append(check("a Director retry with an edited final frame renders that frame again and keeps the start frame",
+                         changed["status"] == "done" and r.get("start", {}).get("file") == part["start"]["file"]
+                         and r.get("final", {}).get("file") != part["final"]["file"] and sorted(ri) == ["final_frame", "video"],
+                         json.dumps(changed)[:600]))
+    fresh = wait(call("/api/director/render", dict(brief, plan=pl, retry_of=again["id"]))["id"])
+    results.append(check("retry_of a finished render reuses nothing", fresh["status"] == "done"
+                         and sorted(fresh.get("runner_inputs") or {}) == ["final_frame", "start_frame", "video"],
+                         json.dumps(fresh)[:400]))
+
+
 def http_error(fn):
     """Run a call expected to fail: (status code, parsed detail), or (None, None) if it succeeded."""
     try:
@@ -590,6 +618,7 @@ def main():
                              dv.get("start_image") == str(files[0]) and dv.get("end_image") == str(files[1]), json.dumps(ri)[:400]))
         results.append(check("director final frame gets Element references only, never the start frame",
                              "refs" in ff and ff.get("refs") == sf.get("refs") and str(files[0]) not in ff["refs"], json.dumps(ri)[:400]))
+        retry_checks(results, brief, pl, images)
         scene_id, assembly_id, scene_shots = scene_checks(results, brief, d)
         scene_entries, scene_assemblies = scene_edit_checks(results, scene_id, scene_shots, brief)
 

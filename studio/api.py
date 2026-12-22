@@ -78,6 +78,7 @@ class DirectorReq(Presets):
 class RenderReq(DirectorReq):
     plan_id: str | None = None
     plan: dict
+    retry_of: str | None = None  # a failed or cancelled director job: frames it finished are reused when still valid
 
 
 class RecipeReq(BaseModel):
@@ -208,9 +209,9 @@ def director_render(r: RenderReq):
     """Render an approved (and possibly edited) plan: start frame, final frame, then the video."""
     check_video_settings(r.model_dump())
     plan = director.approved_plan(r.plan)
-    params = r.model_dump(exclude={"plan"})
+    params = r.model_dump(exclude={"plan", "retry_of"})
     scenes.render_settings(params, plan, jobs.get(r.plan_id) if r.plan_id else None)
-    return director.queue_render(params, plan, r.plan_id, r.seed)
+    return director.queue_render(params, plan, r.plan_id, r.seed, director.kept_frames(r.retry_of))
 
 
 @app.post("/api/enhance")
