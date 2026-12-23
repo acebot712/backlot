@@ -17,7 +17,7 @@
 .engine { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-2); white-space: nowrap; }
 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }
 .dot.on { background: var(--ok); box-shadow: 0 0 0 3px rgba(134, 199, 156, .15); }
-.dot.off { background: var(--bad); }
+.dot.off { background: var(--text-3); }   /* the image engine is asleep, which is normal: it starts with the first image */
 
 /* ---------- feed */
 .feed { padding: 18px 22px calc(var(--dock-h) + 40px); max-width: 1800px; margin: 0 auto; }
@@ -112,3 +112,4 @@
 .empty h3 { margin: 14px 0 6px; font-size: 17px; color: var(--text); font-weight: 600; }
 .empty p { margin: 0 auto; max-width: 440px; }
 .empty .sugg { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 18px; }
+.plan .pacts { scroll-margin-bottom: calc(var(--dock-h) + 28px); }   /* scrolled into view above the composer */

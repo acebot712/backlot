@@ -9,7 +9,12 @@ const PLAN_FIELDS = [['camera_move', 'Camera move', 'input'], ['start_frame', 'S
 const openPlans = new Set();
 const isPlanOpen = id => openPlans.has(id);
 function openPlan(id) { openPlans.add(id); }
-function togglePlan(id) { openPlans.has(id) ? openPlans.delete(id) : openPlans.add(id); refresh(); }
+// Opening a plan brings its Approve button into view: the editor is taller than the gap above the composer.
+function togglePlan(id) {
+  const opening = !openPlans.has(id);
+  opening ? openPlans.add(id) : openPlans.delete(id);
+  refresh().then(() => { if (opening) document.querySelector(`[data-plan="${id}"] .pacts`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
+}
 
 function sceneTag(p) {
   if (!p.scene) return '';
