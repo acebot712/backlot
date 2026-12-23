@@ -20,6 +20,7 @@
   .tile { margin: 0 3px; }
   .dock { bottom: 8px; width: calc(100vw - 16px); border-radius: 14px; }
   .dtop .hint { display: none; }
+  .dtop .hint.warn { display: flex; }
   .dfields { grid-template-columns: 1fr; }
   .viewer { grid-template-columns: 1fr; grid-template-rows: 52vh 1fr; }
   .stage { padding: 44px 10px 10px; }

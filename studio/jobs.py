@@ -7,6 +7,7 @@ import threading
 import time
 import uuid
 
+from . import installed
 from .settings import STATE_FILE, TEST_MODE
 from .storage import write_json
 
@@ -41,7 +42,8 @@ def update(job_id, **kw):
 
 def enqueue(kind, params, seed, run=None, front=False, workflow=None):
     """Queue a Job. workflow ({"id", "name", "step", "group", "total", "plan"}) marks it as one step of a workflow (see
-    workflows)."""
+    workflows). A Job whose model is not installed is refused here, before it is queued (installed.py)."""
+    installed.check(kind, params)
     job_id = uuid.uuid4().hex
     job = {"id": job_id, "type": kind, "params": params, "status": "queued", "created": time.time(),
            "seed": seed if seed >= 0 else random.randint(0, 2**31 - 1), "progress": 0.0, "stage": "Queued"}
@@ -140,9 +142,10 @@ def keep_awake():
         return None
 
 
-def worker(runners, after_done):
+def worker(runners, after_done, after_stop=None):
     """Run queued Jobs one at a time, forever: runners maps a Job type to its runner, after_done(job, result) runs when
-    a Job finished. Every failure is stored on the Job for the Creator to see."""
+    a Job finished, after_stop(job) when it failed or was cancelled. Every failure is stored on the Job for the Creator
+    to see."""
     while True:
         wake.wait()
         with lock:
@@ -164,6 +167,8 @@ def worker(runners, after_done):
         except Exception as e:  # noqa: BLE001 - every failure is shown to the user
             update(job_id, status="cancelled" if job.get("cancel") else "failed",
                    finished=time.time(), error=str(e)[:2000])
+            if after_stop:
+                after_stop(job)
         finally:
             current["id"] = None
             if awake:

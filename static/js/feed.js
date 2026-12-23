@@ -207,6 +207,10 @@ function drawEmpty(on) {
   e.innerHTML = filtersActive()
     ? `${ic('search', 'lg')}<h3>Nothing matches</h3><p>No results for these filters. Clear the search or pick another view.</p>
        <div class="sugg"><button class="btn" onclick="app.clearFilters()">Clear filters</button></div>`
+    : ((store.opt || {}).setup || {}).image === false
+    ? `<img src="/static/icon.png" alt="" width="56" height="56"><h3>One step left: the models</h3>
+       <p>Backlot is installed, but its image model is not on this Mac yet, so nothing can be made. ${esc(store.opt.setup.messages.image)}</p>
+       <p>Setup carries on from where it stopped. When it finishes, reload this page.</p>`
     : `<img src="/static/icon.png" alt="" width="56" height="56"><h3>Your first frame starts with an idea</h3>
        <p>Describe anything you can imagine, or start from one of these. Backlot makes it right here on your Mac, then you can bring it to life, change any part of it, or turn it into a short film.</p>
        <div class="sugg">${SURPRISE.image.slice(0, 3).map(s => `<button class="btn" onclick="app.usePrompt(this.textContent)">${esc(s)}</button>`).join('')}

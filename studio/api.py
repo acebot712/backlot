@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import director, edits, elements, library, media, pipeline, recipes, scenes, wan
+from . import director, edits, elements, installed, library, media, pipeline, recipes, scenes, wan
 from .errors import Refused
 from .extend import extend_estimate, extend_params
 from .flux import comfy_up, model_installed
@@ -492,11 +492,16 @@ def health():
 
 @app.get("/api/options")
 def options():
+    ready = installed.status()
     return {"name": NAME, "styles": list(STYLES), "genres": GENRES, "colors": list(COLORS), "tempos": list(TEMPOS), "cameras": list(CAMERAS),
             "languages": LANGUAGES, "aspects": ASPECTS, "video_sizes": VIDEO_SIZES,
             "image_sizes": {a: IMAGE_SIZES[a] for a in ASPECTS},
-            "video_models": [{"id": k, "name": v, "installed": TEST_MODE or k == "ltx" or wan.installed()} for k, v in VIDEO_MODELS.items()],
-            "image_models": [{"id": k, "name": v, "installed": TEST_MODE or model_installed(k)} for k, v in IMAGE_MODELS.items()]}
+            "video_models": [{"id": k, "name": v, "installed": ready["video"] if k == "ltx" else TEST_MODE or wan.installed()}
+                             for k, v in VIDEO_MODELS.items()],
+            "image_models": [{"id": k, "name": v, "installed": ready["image"] if k == "flux" else TEST_MODE or model_installed(k)}
+                             for k, v in IMAGE_MODELS.items()],
+            # which of setup's models are here, and for each mode that cannot run yet, the sentence that says how to get it
+            "setup": ready}
 
 
 @app.get("/api/jobs")

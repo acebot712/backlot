@@ -620,6 +620,60 @@ def scene_edit_checks(results, scene_id, shots, brief):
     return [d["id"], d2b["id"]], call(f"/api/scenes/{sid}")["assemblies"]
 
 
+def installed_checks():
+    """A Job whose model is not installed is refused in plain words before it is queued. Runs installed.py against
+    temporary folders in a test-mode Python of its own, with the test-mode pass switched off."""
+    code = """
+import json, tempfile
+from pathlib import Path
+from studio import installed, jobs
+from studio.errors import Refused
+from model_files import FLUX_UNET, FLUX_TEXT_ENCODER, FLUX_VAE
+tmp = Path(tempfile.mkdtemp())
+models, ltx, planner = tmp / "models", tmp / "models" / "ltx", tmp / "models" / "planner"
+f = dict(models=models, ltx=ltx, planner=planner)
+out = {"empty": [installed.missing(k, {}, **f) for k in ("image", "video", "extend", "director", "plan", "enhance", "assemble")]}
+for folder, name in (("diffusion_models", FLUX_UNET), ("text_encoders", FLUX_TEXT_ENCODER), ("vae", FLUX_VAE)):
+    (models / folder).mkdir(parents=True, exist_ok=True); (models / folder / name).write_bytes(b"x")
+out["images_only"] = [installed.missing(k, {}, **f) for k in ("image", "video", "director", "plan")]
+out["best_detail"] = installed.missing("image", {"quality": "max"}, **f)
+out["other_models"] = [installed.missing("image", {"model": "noobai", "quality": "max"}, **f), installed.missing("video", {"model": "wan"}, **f)]
+ltx.mkdir(); (ltx / "model.safetensors").write_bytes(b"x"); planner.mkdir(); (planner / "config.json").write_bytes(b"{}")
+out["full"] = [installed.missing(k, {}, **f) for k in ("image", "video", "extend", "director", "plan", "enhance")]
+out["messages"] = {k: installed.message(k) for k in installed.NAMES}
+installed.TEST_MODE = False          # as on a real server whose models are missing
+installed.CFG = dict(installed.CFG, models=tmp / "nothing"); installed.LTX_MODEL = installed.PLANNER_MODEL = tmp / "nothing"
+before = len(jobs.jobs)
+try:
+    jobs.enqueue("video", {"prompt": "x"}, -1); out["refused"] = None
+except Refused as e:
+    out["refused"] = [e.status, e.detail, len(jobs.jobs) - before]
+out["status"] = installed.status()
+print("RESULT " + json.dumps(out))
+"""
+    r = subprocess.run([sys.executable, "-c", code], cwd=APP, capture_output=True, text=True, timeout=60,
+                       env={k: v for k, v in dict(os.environ, STUDIO_TEST="1").items() if k != "STUDIO_PLANNER_MODEL"})
+    line = next((x for x in r.stdout.splitlines() if x.startswith("RESULT ")), "RESULT {}")
+    o, detail = json.loads(line[7:]), r.stdout[-600:] + r.stderr[-600:]
+    msgs, st = o.get("messages", {}), o.get("status", {})
+    return [check("with no models, each kind of Job names the model it lacks (assembling needs none)",
+                  o.get("empty") == ["flux", "ltx", "ltx", "flux", "planner", "planner", None], detail),
+            check("an images install can make images, and video, Director and plans name what they lack",
+                  o.get("images_only") == [None, "ltx", "ltx", "planner"], detail),
+            check("Best detail asks for the FLUX base model; NoobAI-XL and Wan 2.2 are checked where they are chosen",
+                  o.get("best_detail") == "flux_base" and o.get("other_models") == [None, None], detail),
+            check("a full install lacks nothing", o.get("full") == [None] * 6, detail),
+            check("the missing-model sentence is plain and gives the setup command by its full path",
+                  all("is not installed on this Mac" in m and "Traceback" not in m for m in msgs.values())
+                  and msgs.get("flux", "").endswith("bin/backlot setup") and msgs.get("ltx", "").endswith("setup --profile full")
+                  and "Choose Quick or Draft" in msgs.get("flux_base", ""), json.dumps(msgs)),
+            check("a Job whose model is missing is refused with HTTP 400 and never queued",
+                  (o.get("refused") or [0])[0] == 400 and o["refused"][1] == msgs.get("ltx") and o["refused"][2] == 0, detail),
+            check("the page is told which modes cannot run yet, each with its sentence",
+                  st.get("image") is False and st.get("video") is False and st.get("director") is False and st.get("best_detail") is False
+                  and st.get("messages", {}).get("image") == msgs.get("flux") and st["messages"]["video"] == msgs.get("ltx"), json.dumps(st))]
+
+
 def main():
     shutil.rmtree(APP / ".test", ignore_errors=True)
     real_cfg = APP / "config.json"
@@ -631,6 +685,7 @@ def main():
     results += setup_test.run()
     results += install_test.run()
     results += stall_checks()
+    results += installed_checks()
     srv = start_server()
     try:
         test_cfg = APP / ".test" / "config.json"
