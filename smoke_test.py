@@ -193,6 +193,26 @@ def launcher_checks():
                              and h2 is not None and h2.get("pid") == pid, out))
         code, out = backlot("status")
         results.append(check("backlot status reports running", code == 0 and "running" in out and "not running" not in out, out))
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "cube"
+            code, out = backlot("image", "a test cube", "--size", "16:9", "--out", str(target))
+            saved = target.with_suffix(".png")
+            results.append(check("backlot image makes one image, waits and saves it where asked",
+                                 code == 0 and saved.is_file() and saved.stat().st_size > 0 and str(saved.resolve()) in out, out))
+            code, out = backlot("video", "a test wave", "--seconds", "2", "--out", tmp, "--json")
+            made = [f for f in Path(tmp).glob("*.mp4")]
+            results.append(check("backlot video saves into a folder under Backlot's own name, and --json prints the Job",
+                                 code == 0 and len(made) == 1 and '"status": "done"' in out and str(made[0].resolve()) in out, out))
+        code, out = backlot("video", "x", "--seconds", "99")
+        results.append(check("backlot video passes on a refusal in Backlot's own words", code == 1 and "Length must be 1 to 20 seconds." in out, out))
+        code, out = backlot("image", "x", "--ref", "/no/such/picture.png")
+        results.append(check("backlot image names a reference file that is not there", code == 1 and "not found: /no/such/picture.png" in out, out))
+        code, out = backlot("jobs")
+        results.append(check("backlot jobs lists the latest Jobs", code == 0 and out.count(" done ") >= 2 and " image " in out, out))
+        code, out = backlot("help")
+        results.append(check("backlot help lists every command, setup, update and uninstall included",
+                             code == 0 and all(f"backlot {c}" in out for c in ("stop", "status", "image", "video", "jobs", "setup", "update",
+                                                                                "uninstall")) and "docs/api.md" in out, out))
         code, out = backlot("stop")
         end = time.time() + 10
         while pid and alive(pid) and time.time() < end:
@@ -202,6 +222,11 @@ def launcher_checks():
         results.append(check("backlot stop when stopped is a no-op", code == 0 and "not running" in out, out))
         code, out = backlot("status")
         results.append(check("backlot status reports not running", code == 1 and "not running" in out, out))
+        with tempfile.TemporaryDirectory() as tmp:
+            code, out = backlot("image", "a test cube", "--out", tmp)
+            pid = (health() or {}).get("pid")
+            results.append(check("backlot image starts Backlot when it is not running", code == 0 and pid and len(list(Path(tmp).glob("*.png"))) == 1, out))
+        backlot("stop")
     finally:
         if pid and alive(pid):  # only the test server this check started
             os.kill(pid, 15)
@@ -675,6 +700,7 @@ print("RESULT " + json.dumps(out))
 
 
 def main():
+    os.environ["STUDIO_TEST"] = "1"  # this process imports studio modules too: they must read the test config, not write the real one
     shutil.rmtree(APP / ".test", ignore_errors=True)
     real_cfg = APP / "config.json"
     real_before = real_cfg.read_bytes() if real_cfg.exists() else None
@@ -806,6 +832,27 @@ def main():
         title = call("/openapi.json")["info"]["title"]
         results.append(check("server reports the name Backlot", opts.get("name") == "Backlot" and h.get("name") == "Backlot"
                              and title == "Backlot", f"options={opts.get('name')} health={h} title={title}"))
+
+        # what a script or an agent needs: one Job by id, the guide, a 404 that points at it, a schema that names values
+        one = call(f"/api/jobs/{img['id']}")
+        results.append(check("one Job can be read by its id", one["id"] == img["id"] and one["status"] == "done"
+                             and one["result"]["url"].startswith("/files/images/"), str(one)[:200]))
+        results.append(check("an unknown Job id is a 404 with a plain reason",
+                             http_error(lambda: call("/api/jobs/nope")) == (404, "No such Job.")))
+        with urllib.request.urlopen(BASE + "/api/help") as r:
+            guide = r.read().decode()
+        results.append(check("the guide is served at /api/help", guide.startswith("# Drive Backlot from a script or an agent")
+                             and "/api/jobs/{id}" in guide and "result.url" in guide, guide[:120]))
+        code, detail = http_error(lambda: call("/api/no-such-route"))
+        results.append(check("an address that does not exist says where the guide is", code == 404 and "/api/help" in (detail or ""), str(detail)))
+        api = call("/openapi.json")
+        shapes = api["components"]["schemas"]
+        results.append(check("the schema names the allowed values, the Job and what the main routes answer",
+                             shapes["SceneShotReq"]["properties"]["join"]["enum"] == ["cut", "continue"]
+                             and "ref" in shapes["ImageReq"]["properties"]["size"]["enum"]
+                             and shapes["Job"]["properties"]["status"]["enum"] == ["queued", "running", "done", "failed", "cancelled"]
+                             and api["paths"]["/api/video"]["post"]["responses"]["200"]["content"]["application/json"]["schema"]["items"]
+                             == {"$ref": "#/components/schemas/Job"}, json.dumps(shapes.get("Job"))[:200]))
 
         # UI overhaul features: camera presets, enhance prompt, area (mask) edit
         results.append(check("options list cameras and speed effects", "orbit" in opts.get("cameras", []) and "slowmo" in opts["tempos"], str(opts.get("cameras"))))
