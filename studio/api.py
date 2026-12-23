@@ -574,3 +574,6 @@ def index():
 
 
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+
+from . import guide  # noqa: E402,F401  the guide, one Job by id and the schema notes join the app (guide.py)
