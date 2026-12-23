@@ -8,7 +8,8 @@ Backlot (formerly Local Studio): local image and video generation for one person
 - The repo is public on GitHub (`acebot712/backlot`). Push `master` only after merged work passes the smoke test; never force-push.
 - Ask before deleting files, downloading models, spending money, or anything else outward-facing.
 - Use tiny models or the test-mode stand-ins for code tests; run the full models only for quality checks the owner agrees to.
-- Restart the server only when the job queue is idle (see `HANDOFF.md`); a restart cancels running jobs.
+- The owner's Jobs are private. Never read the real job list or what is running or queued: not `GET /api/jobs`, `backlot jobs`, the Queue or feed in the page, `jobs.json`, `backlot.log`, or the files in `library/`. The two exceptions: a Job you queued yourself at the owner's request, read by its own id (`GET /api/jobs/{id}`), and test mode (`.test/`, port 8766), which holds no real Jobs.
+- Restart the server only when the job queue is idle, and ask the owner whether it is: do not check the job list yourself. A restart cancels running jobs.
 - Jobs run one at a time on purpose: FLUX, LTX and the planner share the Mac's unified memory.
 
 ## Agent skills
