@@ -11,6 +11,33 @@
         ],
         "createdAt": "2026-12-23T00:05:20.608Z",
         "reason": "agent decided: DESIGN.md (Developing Tile) specifies a pulsing amber dot for the one developing job; the workflow dot pulses only while one of its steps is developing, so it reflects live data"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "big shoulders display",
+        "files": [
+          "library/artifacts/rank-climb/index.html"
+        ],
+        "createdAt": "2026-12-23T19:25:12.880Z",
+        "reason": "Agent: standalone artifact page with its own subject styling, per generate-artifact skill; not Backlot app UI"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "atkinson hyperlegible",
+        "files": [
+          "library/artifacts/rank-climb/index.html"
+        ],
+        "createdAt": "2026-12-23T19:25:12.900Z",
+        "reason": "Agent: standalone artifact page with its own subject styling, per generate-artifact skill; not Backlot app UI"
+      },
+      {
+        "rule": "dark-glow",
+        "value": "*",
+        "files": [
+          "library/artifacts/rank-climb/index.html"
+        ],
+        "createdAt": "2026-12-23T19:36:06.187Z",
+        "reason": "Agent: user asked for a webtoon gaming Solo Leveling aesthetic on this standalone artifact page; the glowing status window is that look"
       }
     ]
   }
