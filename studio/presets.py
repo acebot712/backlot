@@ -14,7 +14,7 @@ IMAGE_SIZES = {
 # Image models, id -> name. FLUX Klein reads reference images; NoobAI-XL (an SDXL anime checkpoint) reads text only.
 IMAGE_MODELS = {"flux": "FLUX Klein", "noobai": "NoobAI-XL"}
 # Video models. LTX-2.5 makes clips from text or frames, with sound; Wan 2.2 animates a start frame, silent.
-VIDEO_MODELS = {"ltx": "LTX-2.5", "wan": "Wan 2.2"}
+VIDEO_MODELS = {"ltx": "LTX-2.5", "wan": "Wan 2.2", "wan5b": "Wan 2.2 5B"}
 ASPECTS = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]
 # LTX-2.5 sizes, multiples of 32
 VIDEO_SIZES = {
@@ -123,7 +123,7 @@ def check_video_settings(p):
     """Refuse video settings (size, res, quality, fps, seconds) that the studio does not make."""
     if LEGACY_VIDEO.get(p["size"], p["size"]) not in ASPECTS or p["res"] not in VIDEO_SIZES or p["quality"] not in ("draft", "final"):
         raise Refused(400, "Unknown aspect ratio, resolution or quality.")
-    if p["res"] == "320p" and p.get("model", "ltx") != "wan":
+    if p["res"] == "320p" and p.get("model", "ltx") == "ltx":
         raise Refused(400, "The Draft size is for Wan 2.2. LTX-2.5 starts at 480p.")
     if p["fps"] not in (24, 25, 30):
         raise Refused(400, "Frame rate must be 24, 25 or 30.")

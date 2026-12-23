@@ -3,7 +3,8 @@
 settings, errors, storage, media      where things live and small file helpers
 elements, presets                      Elements, Presets, sizes and the prompt that actually runs
 jobs                                   the Job store, queue and worker loop
-flux, ltx, llm, assembly, standins     runners (real ones, and the test-mode stand-ins)
+flux, wan, ltx, llm, assembly,         runners (real ones, and the test-mode stand-ins); flux also holds the
+standins                               ComfyUI calls that wan shares
 runners                                which runner each Job type uses, chosen once
 director, extend, edits, library,      domain: Director, Extend, Edits, the Library, Scenes, Recipes
 scenes, recipes

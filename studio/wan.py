@@ -1,8 +1,10 @@
-"""A second video runner: Wan 2.2 image-to-video (14B) through Backlot's own headless ComfyUI.
+"""A second video runner: Wan 2.2 through Backlot's own headless ComfyUI, in two sizes.
 
-Wan 2.2 animates a start frame, optionally toward an end frame. It works at 16 frames a second on a 4k+1 frame grid,
-up to 81 frames (5 s), and has no sound, so a silent track is added to keep its clips joinable with LTX's.
-The smaller 5B model was tried and removed: with no speed LoRA it was slower than the 14B at the Draft size, and looser.
+Wan 2.2 (the 14B) animates a start frame, optionally toward an end frame. It works at 16 frames a second on a 4k+1 frame
+grid, up to 81 frames (5 s). Wan 2.2 5B is the quick-test model: one small model from text or a start frame, 24 frames a
+second, up to 121 frames (5 s); its Preview runs the FastWan speed LoRA in 4 steps. (Without that LoRA it was tried and
+removed once: slower than the 14B at the Draft size, and looser.) Neither has sound, so a silent track is added to keep
+their clips joinable with LTX's.
 """
 import subprocess
 
@@ -24,15 +26,23 @@ WAN_FILES = {
     "text": ("text_encoders", "umt5_xxl_fp8_e4m3fn_scaled.safetensors"),
     "vae": ("vae", "wan_2.1_vae.safetensors"),
 }
+WAN5B_FPS = 24
+WAN5B_FILES = {
+    "model": ("diffusion_models", "wan2.2_ti2v_5B_fp16.safetensors"),
+    "lora": ("loras", "Wan2_2_5B_FastWanFullAttn_lora_rank_128_bf16.safetensors"),
+    "text": ("text_encoders", "umt5_xxl_fp8_e4m3fn_scaled.safetensors"),
+    "vae": ("vae", "wan2.2_vae.safetensors"),
+}
+MODEL_FILES = {"wan": WAN_FILES, "wan5b": WAN5B_FILES}
 # an unfiltered model: characters are always adults
 WAN_NEGATIVE = ("blurry, low quality, worst quality, jpeg artifacts, still picture, static, overexposed, subtitles, watermark, text, "
                 "deformed, disfigured, extra limbs, extra fingers, fused fingers, messy background, child, minor")
 
 
-def installed():
-    """Whether every Wan 2.2 file is in model storage."""
+def installed(model="wan"):
+    """Whether every file of this Wan 2.2 model is in model storage."""
     return all(any((COMFYUI.models / folder / name).is_file() for folder in comfyui.MODEL_FOLDERS[kind])
-               for kind, name in WAN_FILES.values())
+               for kind, name in MODEL_FILES[model].values())
 
 
 def wan_frames(seconds):
@@ -40,6 +50,45 @@ def wan_frames(seconds):
     if seconds == "auto":
         return WAN_MAX_SECONDS * WAN_FPS + 1
     return max(round(float(seconds) * WAN_FPS / 4), 1) * 4 + 1
+
+
+def wan5b_frames(seconds):
+    """Frame count for the 5B: the same 4k+1 grid, at 24 frames a second."""
+    if seconds == "auto":
+        return WAN_MAX_SECONDS * WAN5B_FPS + 1
+    return max(round(float(seconds) * WAN5B_FPS / 4), 1) * 4 + 1
+
+
+def wan5b_graph(p, seed, prompt, start_name=None, prefix="wan/studio"):
+    """One model, one pass, from text or a start frame. Preview uses the FastWan LoRA (4 steps, no guidance);
+    Final runs the model in full (20 steps)."""
+    W, H = video_dims(p)
+    fast = p["quality"] != "final"
+    f = {k: name for k, (_, name) in WAN5B_FILES.items()}
+    g = {
+        "u": {"class_type": "UNETLoader", "inputs": {"unet_name": f["model"], "weight_dtype": "default"}},
+        "s": {"class_type": "ModelSamplingSD3", "inputs": {"model": ["u", 0], "shift": 8.0}},
+        "clip": {"class_type": "CLIPLoader", "inputs": {"clip_name": f["text"], "type": "wan", "device": "default"}},
+        "vae": {"class_type": "VAELoader", "inputs": {"vae_name": f["vae"]}},
+        "pos": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["clip", 0], "text": prompt}},
+        "neg": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["clip", 0], "text": WAN_NEGATIVE}},
+        "lat": {"class_type": "Wan22ImageToVideoLatent", "inputs": {
+            "vae": ["vae", 0], "width": W, "height": H, "length": wan5b_frames(p["seconds"]), "batch_size": 1}},
+        "k": {"class_type": "KSampler", "inputs": {
+            "model": ["s", 0], "positive": ["pos", 0], "negative": ["neg", 0], "latent_image": ["lat", 0], "seed": seed,
+            "steps": 4 if fast else 20, "cfg": 1.0 if fast else 5.0, "sampler_name": "euler" if fast else "uni_pc",
+            "scheduler": "simple", "denoise": 1.0}},
+        "dec": {"class_type": "VAEDecode", "inputs": {"samples": ["k", 0], "vae": ["vae", 0]}},
+        "vid": {"class_type": "CreateVideo", "inputs": {"images": ["dec", 0], "fps": float(WAN5B_FPS)}},
+        "save": {"class_type": "SaveVideo", "inputs": {"video": ["vid", 0], "filename_prefix": prefix, "format": "mp4", "format.codec": "h264"}},
+    }
+    if start_name:
+        g["start"] = {"class_type": "LoadImage", "inputs": {"image": start_name}}
+        g["lat"]["inputs"]["start_image"] = ["start", 0]
+    if fast:
+        g["l"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["u", 0], "lora_name": f["lora"], "strength_model": 1.0}}
+        g["s"]["inputs"]["model"] = ["l", 0]
+    return g
 
 
 def wan_graph(p, seed, prompt, start_name, end_name=None, prefix="wan/studio"):
@@ -95,22 +144,30 @@ def saved_video(history):
 
 
 def run_video(job, p=None, run=None, label="", span=(0.0, 1.0)):
-    """Render one Wan 2.2 clip from the start frame (and end frame, when given)."""
+    """Render one Wan 2.2 clip: the 14B from the start frame (and end frame, when given), the 5B from text or a start frame."""
     p = p or job["params"]
     ensure_comfy(job)
     lo, hi = span
     run = run or job_run(job, p, "video")
-    update(job["id"], stage=f"{label}Uploading the start frame")
-    start = comfy_upload(p["image"])
+    if p.get("image"):
+        update(job["id"], stage=f"{label}Uploading the start frame")
+    start = comfy_upload(p["image"]) if p.get("image") else None
     end = comfy_upload(p["end_image"]) if p.get("end_image") else None
 
     def progress(node, value, top):
-        if node in ("h", "l"):  # each expert is about 45% of the time, decoding the rest
+        if node in ("h", "l"):  # the 14B: each expert is about 45% of the time, decoding the rest
             frac = (0.45 if node == "l" else 0.0) + 0.45 * value / top
             name = "Motion" if node == "h" else "Detail"
             update(job["id"], progress=lo + (hi - lo) * frac, stage=f"{label}{name}, step {value}/{top}")
+        elif node == "k":  # the 5B: one pass, then decoding
+            update(job["id"], progress=lo + (hi - lo) * 0.8 * value / top, stage=f"{label}Generating, step {value}/{top}")
 
-    h = comfy_wait(job, wan_graph(p, job["seed"], run["prompt"], start, end, f"wan/studio_{job['id'][:6]}"), progress, label)
+    prefix = f"wan/studio_{job['id'][:6]}"
+    if p.get("model") == "wan5b":
+        graph = wan5b_graph(p, job["seed"], run["prompt"], start, prefix)
+    else:
+        graph = wan_graph(p, job["seed"], run["prompt"], start, end, prefix)
+    h = comfy_wait(job, graph, progress, label)
     raw = saved_video(h)
     name = media.stamped("studio", job, "mp4")
     update(job["id"], stage=label + "Saving")

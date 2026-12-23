@@ -97,7 +97,7 @@ function chip(on, iconName, text, set = false, title = '') {
 }
 const arIcon = a => { if (a === 'ref') a = '1:1'; const [w, h] = a.split(':').map(Number); const s = 12 / Math.max(w, h); return `<i class="ar" style="width:${Math.round(w * s)}px;height:${Math.round(h * s)}px"></i>`; };
 // The Draft video size is for Wan 2.2 only.
-const draftSizeOk = () => !director() && S.video.model === 'wan';
+const draftSizeOk = () => !director() && S.video.model !== 'ltx';
 function drawBar() {
   if (S.video.res === '320p' && !draftSizeOk()) S.video.res = '480p';
   const p = S.preset, s = S[kind()];
@@ -170,7 +170,8 @@ function aspectPop(el) {
   openPop(el, html);
 }
 const MODEL_SUB = { flux: 'follows sentences, Elements and reference images', noobai: 'anime, works best with comma-separated tags, text only',
-  ltx: 'from text or frames, with sound', wan: 'cleaner motion, needs a start frame, up to 5 s, slow, no sound' };
+  ltx: 'from text or frames, with sound', wan: 'cleaner motion, needs a start frame, up to 5 s, slow, no sound',
+  wan5b: 'quick tests from text or a start frame, up to 5 s, rougher, no sound' };
 function modelPop(el) {
   openPop(el, '<h4>Model</h4>' + optList(models().map(m =>
     ({ label: m.name, sub: MODEL_SUB[m.id] || '', on: set('kind', 'model', m.id), active: S[kind()].model === m.id }))));

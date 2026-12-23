@@ -31,9 +31,9 @@ export function describe(job) {
     return [model, p.quality === 'max' ? 'Base model' : p.quality === 'draft' ? 'Draft' : 'Standard', p.size === 'ref' ? 'Match ref' : aspectName(p.size), n && `${n} ref${n > 1 ? 's' : ''}`, p.mask && 'Region edit', ...look].filter(Boolean);
   }
   if (job.type === 'plan' || job.type === 'director')
-    return [modelLabel(p, 'video'), cap(p.quality), p.res, p.size, p.seconds === 'auto' ? 'Auto length' : p.seconds + ' s', p.plan && p.plan.camera_move, ...look, ...vlook].filter(Boolean);
+    return [cap(p.quality), p.res, p.size, p.seconds === 'auto' ? 'Auto length' : p.seconds + ' s', p.plan && p.plan.camera_move, ...look, ...vlook].filter(Boolean);
   const imgs = ['image', 'end_image', 'look_image'].filter(k => p[k]).length;
-  return [cap(p.quality), p.res || '720p', aspectName(p.size), p.seconds === 'auto' ? 'Auto length' : p.seconds + ' s',
+  return [modelLabel(p, 'video'), cap(p.quality), p.res || '720p', aspectName(p.size), p.seconds === 'auto' ? 'Auto length' : p.seconds + ' s',
           p.fps && p.fps !== 24 ? p.fps + ' fps' : '', imgs && `${imgs} frame${imgs > 1 ? 's' : ''}`, ...look, ...vlook].filter(Boolean);
 }
 

@@ -289,6 +289,17 @@ def recipe_checks(img, d, brief, pl):
                          and any("@Ghost" in w for w in p.get("warnings", [])) and p["request"].get("prompt") == "@Ghost sits on a test cube",
                          json.dumps(p)))
 
+        nj = wait(call("/api/image", {"prompt": "@Foxy on a hill", "model": "noobai", "quality": "draft"})[0]["id"])
+        ntext = call(f"/api/jobs/{nj['id']}/recipe")["recipe"]
+        nreq = call("/api/recipe/parse", {"text": ntext}).get("request", {})
+        out.append(check("a text-only image model reads an @mention as the name alone",
+                         nj["status"] == "done" and nj["run"]["prompt"].startswith("Foxy on a hill") and nj["run"]["refs"] == [],
+                         json.dumps(nj.get("run"))))
+        out.append(check("recipe carries the Model and Draft quality, and refuses a Model it does not know",
+                         "Model: NoobAI-XL" in ntext and nreq.get("model") == "noobai" and nreq.get("quality") == "draft"
+                         and "Model: FLUX Klein" in texts["image"] and "Model: LTX-2.5" in texts["video"]
+                         and reject_reason(ntext.replace("Model: NoobAI-XL", "Model: Hologram"))[0] == 400, ntext))
+
         before = len(call("/api/jobs")["jobs"])
         bad = {"not a recipe": "a fox in the snow, cinematic",
                "unknown version": texts["image"].replace("Backlot Recipe v1", "Backlot Recipe v9", 1),
@@ -837,6 +848,26 @@ def main():
                              wan_graph(dict(wp, res="320p"), 1, "x", "a.png")["i2v"]["inputs"]["width"] == 576
                              and wdj["status"] == "done" and wdj["params"]["res"] == "320p"
                              and http_error(lambda: call("/api/video", {"prompt": "x", "res": "320p"}))[0] == 400, wdj.get("error", "")))
+        from studio.wan import wan5b_frames, wan5b_graph
+        qd, qt = wan5b_graph(dict(wp, res="320p"), 1, "x", "a.png"), wan5b_graph(dict(wp, quality="final"), 1, "x")
+        qj = wait(call("/api/video", {"prompt": "a test clip", "seconds": "2", "model": "wan5b", "res": "320p"})[0]["id"])
+        results.append(check("Wan 2.2 5B quick-test model: from text or a start frame, a 4-step preview with its speed LoRA",
+                             (wan5b_frames("2"), wan5b_frames("auto")) == (49, 121)
+                             and qd["lat"]["class_type"] == "Wan22ImageToVideoLatent" and qd["lat"]["inputs"]["start_image"] == ["start", 0]
+                             and (qd["lat"]["inputs"]["width"], qd["k"]["inputs"]["steps"], qd["k"]["inputs"]["cfg"]) == (576, 4, 1.0) and "l" in qd
+                             and "start" not in qt and "start_image" not in qt["lat"]["inputs"] and qt["k"]["inputs"]["steps"] == 20 and "l" not in qt
+                             and qj["status"] == "done" and qj["params"]["model"] == "wan5b" and qj["params"]["res"] == "320p"
+                             and http_error(lambda: call("/api/video", {"prompt": "x", "model": "wan5b", "end_image": wstart}))[0] == 400
+                             and http_error(lambda: call("/api/video", {"prompt": "x", "model": "wan5b", "seconds": "8"}))[0] == 400
+                             and http_error(lambda: call("/api/video", {"prompt": "x", "model": "wan5b", "res": "1080p"}))[0] == 400
+                             and any(m["id"] == "wan5b" for m in call("/api/options")["video_models"]), qj.get("error", "")))
+        ahead = [call("/api/video", {"prompt": "a test clip", "seconds": "3"})[0]["id"] for _ in range(3)]
+        last = call("/api/image", {"prompt": "a test cube"})[0]["id"]
+        call(f"/api/jobs/{last}/cancel", {})
+        cj = wait(last)
+        results.append(check("Cancel takes a waiting Job out of the queue, and the Jobs ahead of it still finish",
+                             cj["status"] == "cancelled" and not cj.get("result") and all(wait(i)["status"] == "done" for i in ahead),
+                             cj.get("status", "")))
         vid = wait(call("/api/video", {"prompt": "a test clip", "seconds": "2"})[0]["id"])
         results.append(check("video job", vid["status"] == "done", vid.get("error", "")))
         vin = (vid.get("runner_inputs") or {}).get("video") or {}

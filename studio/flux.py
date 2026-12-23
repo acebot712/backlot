@@ -154,6 +154,7 @@ def comfy_wait(job, graph, on_progress, label=""):
     on_progress(node, value, top) is called for every sampler step."""
     client = uuid.uuid4().hex
     with ws_connect(f"{COMFYUI.ws_url}?clientId={client}", open_timeout=10) as ws:
+        check_cancel(job)  # cancelled while ComfyUI was starting or a frame was uploading: queue nothing
         res = comfy("/prompt", {"prompt": graph, "client_id": client})
         pid = res["prompt_id"]
         update(job["id"], comfy_prompt_id=pid, stage=f"{label}Loading models")
@@ -162,6 +163,8 @@ def comfy_wait(job, graph, on_progress, label=""):
                 msg = ws.recv(timeout=5)
             except TimeoutError:
                 msg = None
+            if job.get("cancel"):  # Cancel's own interrupt can land before the graph is queued: stop it here too,
+                interrupt()        # so ComfyUI is never still rendering when the next Job starts
             check_cancel(job)
             if isinstance(msg, str):
                 m = json.loads(msg)
