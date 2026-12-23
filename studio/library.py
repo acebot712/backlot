@@ -64,10 +64,14 @@ def delete_upload(path):
 
 
 def discard_element_image(path):
-    """An Element's old private copy, after its image was replaced: to the Trash, unless the queue still reads it."""
-    f = media.file_in(path, UPLOAD_DIR)
-    if f and f.name.startswith("element_") and not _in_use(f):
-        move_to_trash(f)
+    """An Element's private copy it no longer uses (its image was replaced, or it was deleted): to the Trash, unless
+    the queue still reads it. Tidying only: if the Trash cannot be reached, the copy is left and nothing fails."""
+    try:
+        f = media.file_in(path, UPLOAD_DIR)
+        if f and f.name.startswith("element_") and not _in_use(f):
+            move_to_trash(f)
+    except Exception:  # noqa: BLE001 - a leftover hidden copy is harmless; a failed delete of the Element is not
+        pass
 
 
 def save_mask(data_url):
