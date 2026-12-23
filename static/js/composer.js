@@ -105,11 +105,11 @@ function drawBar() {
   let h = `<button class="chip ic" title="Saved elements (type @)" onclick="app.openLib('elements')">${ic('at')}</button><span class="sep"></span>`;
   h += `<button class="chip" onclick="app.aspectPop(this)" title="Shape: ${s.aspect}">${arIcon(s.aspect)}<span class="lbl">${shapeName(s.aspect)}</span></button>`;
   if (mode === 'image') h += chip('qualityPop(this)', 'gauge', IMG_QUALITY[S.image.quality] || 'Quick', S.image.quality !== 'fast', 'Quality');
-  if (!director() && models().length > 1) h += chip('modelPop(this)', 'layers', modelName(s.model), !['flux', 'ltx'].includes(s.model), 'Model');
   else {
     h += chip('qualityPop(this)', 'gauge', `${SIZE_NAME[s.res]} · ${s.quality === 'final' ? 'Final' : 'Preview'}`, s.quality === 'final' || s.res !== '720p', 'Size and quality');
     h += chip('durationPop(this)', 'clock', s.seconds === 'auto' ? 'Auto length' : s.seconds + ' s', false, 'Length');
   }
+  if (!director() && models().length > 1) h += chip('modelPop(this)', 'layers', modelName(s.model), !['flux', 'ltx'].includes(s.model), 'Model');
   if (mode !== 'image') h += chip('cameraPop(this)', 'camera', p.camera === 'auto' ? 'Camera' : camLabel(p.camera), p.camera !== 'auto', 'Camera move');
   h += chip('stylePop(this)', 'palette', look.length ? look.map(v => lab(['style', 'genre', 'color'][[p.style, p.genre, p.color].indexOf(v)], v)).join(' · ') : 'Look', look.length > 0, 'Look, mood and colors');
   if (mode !== 'image') {
@@ -134,8 +134,12 @@ export function drawStatus() {
   drawHint();
   const g = $('go'); if (g && !g.disabled) g.innerHTML = goLabel();
 }
+// The sentence that says a mode's model is not installed and how to get it (from /api/options), or '' when it is there.
+const notInstalled = () => ((store.opt && store.opt.setup && store.opt.setup.messages) || {})[mode] || '';
 function drawHint() {
-  const run = running(), waiting = waitingCount();
+  const run = running(), waiting = waitingCount(), gap = notInstalled();
+  $('dhint').classList.toggle('warn', !!gap);
+  if (gap) { $('dhint').innerHTML = ic('alert', 'sm') + ' ' + esc(gap); return; }
   const t = run ? `Developing now, ready in ${approx(remaining(run))}${waiting ? ` · ${waiting} waiting` : ''}. Keep creating, new ideas wait in line.`
     : mode === 'director' ? 'Say who, where and what happens. Backlot plans the shot and you approve it before it renders.'
     : mode === 'video' ? 'Add a start frame to animate a picture, or just describe the clip.' : 'Everything is made on this Mac. Nothing is uploaded.';
@@ -176,7 +180,9 @@ function qualityPop(el) {
     openPop(el, '<h4>Quality</h4>' + optList([
       { label: 'Draft', sub: `rough and small, for storyboards, ${approx(estimateFor('image', { quality: 'draft', model: S.image.model }))}`, on: set('image', 'quality', 'draft'), active: S.image.quality === 'draft' },
       { label: 'Quick', sub: `great for trying ideas, ${approx(estimateFor('image', { quality: 'fast', model: S.image.model }))}`, on: set('image', 'quality', 'fast'), active: S.image.quality === 'fast' },
-      { label: 'Best detail', sub: `slower, finer detail, ${approx(estimateFor('image', { quality: 'max', model: S.image.model }))}`, on: set('image', 'quality', 'max'), active: S.image.quality === 'max' }]));
+      { label: 'Best detail', sub: `slower, finer detail, ${approx(estimateFor('image', { quality: 'max', model: S.image.model }))}`, on: set('image', 'quality', 'max'), active: S.image.quality === 'max' }]
+      // FLUX Klein's Best detail runs the base model, which setup does not install: offer it only where it is there
+      .filter(o => o.label !== 'Best detail' || S.image.model !== 'flux' || (store.opt.setup || {}).best_detail !== false)));
     return;
   }
   const v = S.video, e = (res, q) => approx(estimateFor('video', { ...v, res, quality: q }));
