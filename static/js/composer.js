@@ -174,6 +174,7 @@ function aspectPop(el) {
   openPop(el, html);
 }
 const MODEL_SUB = { flux: 'follows sentences, Elements and reference images', noobai: 'anime, works best with comma-separated tags, text only',
+  realvis: 'photorealistic, from text only',
   ltx: 'from text or frames, with sound', wan: 'cleaner motion, needs a start frame, up to 5 s, slow, no sound',
   wan5b: 'quick tests from text or a start frame, up to 5 s, rougher, no sound' };
 function modelPop(el) {

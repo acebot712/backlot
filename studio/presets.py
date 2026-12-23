@@ -11,8 +11,9 @@ IMAGE_SIZES = {
     "square": (1024, 1024), "landscape": (1344, 768), "portrait": (768, 1344),
     "photo": (1152, 896), "photo-portrait": (896, 1152),
 }
-# Image models, id -> name. FLUX Klein reads reference images; NoobAI-XL (an SDXL anime checkpoint) reads text only.
-IMAGE_MODELS = {"flux": "FLUX Klein", "noobai": "NoobAI-XL"}
+# Image models, id -> name. FLUX Klein reads reference images; the two SDXL checkpoints read text only: NoobAI-XL draws
+# anime, RealVisXL makes photorealistic pictures.
+IMAGE_MODELS = {"flux": "FLUX Klein", "noobai": "NoobAI-XL", "realvis": "RealVisXL"}
 # Video models. LTX-2.5 makes clips from text or frames, with sound; Wan 2.2 animates a start frame, silent.
 VIDEO_MODELS = {"ltx": "LTX-2.5", "wan": "Wan 2.2", "wan5b": "Wan 2.2 5B"}
 ASPECTS = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]

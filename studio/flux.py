@@ -67,36 +67,57 @@ NOOBAI_NEGATIVE = ("worst quality, old, early, low quality, lowres, signature, u
                    "loli, shota, child, toddler, aged down")  # an unfiltered model: characters are always adults
 
 
+# RealVisXL V5.0: an SDXL checkpoint for photorealistic pictures, unfiltered. People in its pictures are always adults.
+REALVIS_FILE = "RealVisXL_V5.0_fp16.safetensors"
+REALVIS_NEGATIVE = ("worst quality, low quality, blurry, jpeg artifacts, illustration, painting, drawing, cartoon, anime, 3d render, "
+                    "cgi, bad anatomy, bad hands, extra fingers, deformed, disfigured, watermark, text, signature, "
+                    "child, minor, underage")
+SDXL_FILES = {"noobai": NOOBAI_FILE, "realvis": REALVIS_FILE}  # the image models that are one SDXL checkpoint, text only
+
+
 def model_installed(model):
     """Whether the files of an image model are in model storage. FLUX Klein is the model Backlot is set up with."""
-    if model != "noobai":
+    if model not in SDXL_FILES:
         return True
-    return any((COMFYUI.models / folder / NOOBAI_FILE).is_file() for folder in comfyui.MODEL_FOLDERS["checkpoints"])
+    return any((COMFYUI.models / folder / SDXL_FILES[model]).is_file() for folder in comfyui.MODEL_FOLDERS["checkpoints"])
 
 
-def noobai_graph(p, seed, prompt=None):
-    """NoobAI-XL: an SDXL checkpoint, text only, Euler a at cfg 5.5 as its model card recommends."""
+def sdxl_graph(p, seed, text, file, negative, steps, cfg, sampler, scheduler):
+    """One SDXL checkpoint, from text only."""
     W, H = IMAGE_SIZES.get(p["size"], IMAGE_SIZES["1:1"])
-    text = prompt or p["prompt"]
-    if "masterpiece" not in text.lower():
-        text = NOOBAI_QUALITY + text
     return {
-        "101": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": NOOBAI_FILE}},
+        "101": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": file}},
         "104": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["101", 1], "text": text}},
-        "105": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["101", 1], "text": NOOBAI_NEGATIVE}},
+        "105": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["101", 1], "text": negative}},
         "106": {"class_type": "EmptyLatentImage", "inputs": {"width": W, "height": H, "batch_size": 1}},
         "107": {"class_type": "KSampler", "inputs": {
             "model": ["101", 0], "positive": ["104", 0], "negative": ["105", 0], "latent_image": ["106", 0],
-            "seed": seed, "steps": {"draft": 18, "max": 40}.get(p["quality"], 28), "cfg": 5.5,
-            "sampler_name": "euler_ancestral", "scheduler": "normal", "denoise": 1.0}},
+            "seed": seed, "steps": steps, "cfg": cfg, "sampler_name": sampler, "scheduler": scheduler, "denoise": 1.0}},
         "108": {"class_type": "VAEDecode", "inputs": {"samples": ["107", 0], "vae": ["101", 2]}},
         "9": {"class_type": "SaveImage", "inputs": {"images": ["108", 0], "filename_prefix": "studio"}},
     }
 
 
+def noobai_graph(p, seed, prompt=None):
+    """NoobAI-XL: Euler a at cfg 5.5 as its model card recommends, with its quality tags in front."""
+    text = prompt or p["prompt"]
+    if "masterpiece" not in text.lower():
+        text = NOOBAI_QUALITY + text
+    return sdxl_graph(p, seed, text, NOOBAI_FILE, NOOBAI_NEGATIVE, {"draft": 18, "max": 40}.get(p["quality"], 28), 5.5,
+                      "euler_ancestral", "normal")
+
+
+def realvis_graph(p, seed, prompt=None):
+    """RealVisXL: DPM++ 2M Karras at cfg 5, the settings its model card suggests; the prompt is used as written."""
+    return sdxl_graph(p, seed, prompt or p["prompt"], REALVIS_FILE, REALVIS_NEGATIVE, {"draft": 20, "max": 40}.get(p["quality"], 30),
+                      5.0, "dpmpp_2m", "karras")
+
+
 def image_graph(p, seed, ref_names=(), prompt=None, mask_name=None, orig_size=None):
     if p.get("model", "flux") == "noobai":
         return noobai_graph(p, seed, prompt)
+    if p.get("model") == "realvis":
+        return realvis_graph(p, seed, prompt)
     W, H = IMAGE_SIZES.get(p["size"], IMAGE_SIZES["1:1"])
     base = p["quality"] == "max"
     draft = p["quality"] == "draft"  # storyboard speed: two thirds the size, half the steps, half-size references

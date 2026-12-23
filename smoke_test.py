@@ -877,6 +877,15 @@ def main():
                              and http_error(lambda: call("/api/image", {"prompt": "x", "model": "noobai", "refs": [__file__]}))[0] == 400
                              and http_error(lambda: call("/api/image", {"prompt": "x", "model": "other"}))[0] == 400
                              and any(m["id"] == "noobai" for m in call("/api/options")["image_models"]), json.dumps(nj.get("run"))))
+        rg = image_graph({"size": "16:9", "quality": "fast", "model": "realvis", "prompt": "a hiker on a trail"}, 1, ["a.png"])
+        rj = wait(call("/api/image", {"prompt": "a hiker on a trail", "model": "realvis", "style": "cinematic"})[0]["id"])
+        results.append(check("RealVisXL image model: a photorealistic checkpoint from text only, with the Look in its prompt",
+                             rg["101"]["inputs"]["ckpt_name"].startswith("RealVisXL") and rg["104"]["inputs"]["text"] == "a hiker on a trail"
+                             and (rg["107"]["inputs"]["steps"], rg["107"]["inputs"]["sampler_name"]) == (30, "dpmpp_2m") and "17" not in rg
+                             and rj["status"] == "done" and rj["params"]["model"] == "realvis" and rj["run"]["refs"] == []
+                             and "photorealistic" in rj["run"]["prompt"]
+                             and http_error(lambda: call("/api/image", {"prompt": "x", "model": "realvis", "refs": [__file__]}))[0] == 400
+                             and any(m["id"] == "realvis" for m in call("/api/options")["image_models"]), json.dumps(rj.get("run"))))
         from studio.wan import wan_frames, wan_graph
         wstart = str(images / img["result"]["file"])
         wp = {"size": "16:9", "res": "480p", "quality": "draft", "seconds": "2"}
