@@ -37,6 +37,39 @@ def list_uploads():
     return [{"path": str(f), "url": local_url(f)} for f in files]
 
 
+def _in_use(path):
+    """Whether a Job that is queued or running reads this image file."""
+    f = Path(path).resolve()
+
+    def reads(job):
+        found = []
+        for d in (job.get("params") or {}, job.get("run") or {}):
+            found += [d.get(k) for k in ("image", "end_image", "look_image")]
+            for k in ("refs", "guides"):
+                found += d.get(k) or []
+        return any(x and Path(x).resolve() == f for x in found if isinstance(x, str))
+    with lock:
+        return any(j["status"] in ("queued", "running") and reads(j) for j in jobs.values())
+
+
+def delete_upload(path):
+    """Move one of the Creator's uploads to the Trash. Masks and Element copies are internal and never match.
+    Generations made from it stay; making one of them again will ask for the image."""
+    f = media.file_in(path, UPLOAD_DIR)
+    if not f or f.name.startswith(("mask_", "element_")):
+        raise Refused(404, "No such upload.")
+    if _in_use(f):
+        raise Refused(400, "Something in the queue is using this image. Delete it once that has finished.")
+    move_to_trash(f)
+
+
+def discard_element_image(path):
+    """An Element's old private copy, after its image was replaced: to the Trash, unless the queue still reads it."""
+    f = media.file_in(path, UPLOAD_DIR)
+    if f and f.name.startswith("element_") and not _in_use(f):
+        move_to_trash(f)
+
+
 def save_mask(data_url):
     """Store a browser-painted mask PNG in uploads and return its path."""
     head, _, b64 = data_url.partition(",")
@@ -61,6 +94,31 @@ def collection_names(raw):
         if n and n.lower() not in (x.lower() for x in names):
             names.append(n)
     return names
+
+
+def retitled(names, old, new):
+    """names with the Collection `old` renamed to `new`, or taken out when new is empty; no duplicates ignoring case."""
+    out = []
+    for n in names:
+        n = new if n.lower() == old.lower() else n
+        if n and n.lower() not in (x.lower() for x in out):
+            out.append(n)
+    return out
+
+
+def rename_collection(old, new=""):
+    """Rename a Collection on every Generation in it (new empty: take them all out of it). Returns how many changed.
+    Scenes carry Collections too: scenes.rename_collection does the same for them."""
+    changed = 0
+    with lock:
+        for j in jobs.values():
+            names = j.get("collections") or []
+            if any(n.lower() == old.lower() for n in names):
+                j["collections"] = retitled(names, old, new)
+                changed += 1
+    if changed:
+        save_state()
+    return changed
 
 
 def delete_job(job_id, trash):

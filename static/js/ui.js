@@ -44,7 +44,7 @@ export function askText(title, placeholder, okLabel = 'Save', multi = false, val
     const dlg = dialog(`<h3>${esc(title)}</h3>${field}` + buttons(okLabel, 'primary'), 'dialog', yes => res(yes ? inp.value.trim() || null : null));
     inp = dlg.el.querySelector('input, textarea'); inp.value = value;
     inp.onkeydown = e => { if (e.key === 'Enter' && (!multi || e.metaKey || e.ctrlKey)) dlg.done(true); if (e.key === 'Escape') { e.stopPropagation(); dlg.done(false); } };
-    inp.focus();
+    inp.focus(); if (value && !multi) inp.select();   // a name being changed is selected, ready to type over
   });
 }
 // A confirm dialog with checkboxes: resolves to null (cancelled) or { id: checked } for each box.

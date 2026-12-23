@@ -159,6 +159,18 @@ class ElementReq(BaseModel):
     image: str  # absolute path of an upload or a generated image
 
 
+class ElementChange(BaseModel):
+    """What to change on an Element; leave out what stays."""
+    name: str | None = None
+    kind: str | None = None  # character, location, prop
+    image: str | None = None  # absolute path of an upload or a generated image
+
+
+class CollectionRename(BaseModel):
+    name: str  # the Collection as it is called now
+    to: str  # its new name; an existing Collection's name merges the two
+
+
 def job_or_404(job_id):
     job = jobs.get(job_id)
     if not job:
@@ -440,6 +452,13 @@ def list_uploads():
     return library.list_uploads()
 
 
+@app.delete("/api/uploads")
+def delete_upload(path: str):
+    """Move one upload to the Trash (path as /api/uploads lists it). Generations made from it stay."""
+    library.delete_upload(path)
+    return {"ok": True}
+
+
 @app.get("/api/local-file")
 def local_file(path: str):
     """Serve a thumbnail for a studio upload or generated image (only from those two folders)."""
@@ -459,10 +478,25 @@ def add_element(r: ElementReq):
     return elements.add(r.name, r.kind, r.image)
 
 
+@app.patch("/api/elements/{eid}")
+def change_element(eid: str, r: ElementChange):
+    """Rename an Element, change its type or replace its image. Prompts written with the old @Name stop finding it."""
+    done = elements.update(eid, r.name, r.kind, r.image)
+    if not done:
+        raise HTTPException(404, "No such Element.")
+    e, replaced = done
+    if replaced:
+        library.discard_element_image(replaced)
+    return dict(e, url=library.local_url(e["image"]))
+
+
 @app.delete("/api/elements/{eid}")
 def delete_element(eid: str):
+    """Delete an Element; its private copy of the image goes to the Trash."""
+    image = next((e["image"] for e in elements.elements if e["id"] == eid), None)
     if not elements.delete(eid):
         raise HTTPException(404)
+    library.discard_element_image(image)
     return {"ok": True}
 
 
@@ -480,6 +514,34 @@ def set_collections(job_id: str, r: CollectionsReq):
     names = library.collection_names(r.names)
     update(job_id, collections=names)
     return {"collections": names}
+
+
+def _collection(name):
+    names = library.collection_names([name])
+    if not names:
+        raise HTTPException(400, "The collection needs a name.")
+    return names[0]
+
+
+@app.post("/api/collections/rename")
+def rename_collection(r: CollectionRename):
+    """Rename a Collection everywhere it is used, on Generations and Scenes. Renaming to an existing Collection's name
+    merges the two."""
+    old, new = _collection(r.name), _collection(r.to)
+    n = library.rename_collection(old, new) + scenes.rename_collection(old, new)
+    if not n:
+        raise HTTPException(404, "No such collection.")
+    return {"name": new, "changed": n}
+
+
+@app.delete("/api/collections")
+def remove_collection(name: str):
+    """Take everything out of a Collection, which removes it. The Generations and Scenes themselves stay."""
+    old = _collection(name)
+    n = library.rename_collection(old) + scenes.rename_collection(old)
+    if not n:
+        raise HTTPException(404, "No such collection.")
+    return {"changed": n}
 
 
 # ---------------------------------------------------------------- the job list, files, and the studio itself

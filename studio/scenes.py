@@ -326,6 +326,21 @@ def replace_shot(sc, shot_id, take_id, confirm):
     save_scenes()
 
 
+def rename_collection(old, new=""):
+    """The Scenes' side of library.rename_collection. Returns how many Scenes changed."""
+    changed = 0
+    with lock:
+        for sc in scenes.values():
+            names = sc.get("collections") or []
+            if any(n.lower() == old.lower() for n in names):
+                sc["collections"] = library.retitled(names, old, new)
+                sc["updated"] = time.time()
+                changed += 1
+    if changed:
+        save_scenes()
+    return changed
+
+
 def set_collections(sc, names):
     with lock:
         sc["collections"] = names

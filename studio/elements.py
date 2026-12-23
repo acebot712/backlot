@@ -34,24 +34,53 @@ def plain_names(text):
     return MENTION_RE.sub(lambda m: m.group(1), text)
 
 
-def add(name, kind, image):
-    """Save a new Element from an upload or a generated image; it keeps a private copy of the image."""
+def _checked_name(name, but=None):
+    """The name without its @, refused when it is not a valid name or another Element (not `but`) already has it."""
     name = name.strip().lstrip("@")
     if not re.fullmatch(r"[A-Za-z0-9_]{1,32}", name):
         raise Refused(400, "Names use letters, numbers and _ only (no spaces), up to 32 characters.")
-    if kind not in KINDS:
-        raise Refused(400, "Type must be character, location or prop.")
-    if any(e["name"].lower() == name.lower() for e in elements):
+    if any(e["name"].lower() == name.lower() for e in elements if e is not but):
         raise Refused(400, f"@{name} already exists.")
+    return name
+
+
+def _private_copy(name, image):
+    """An Element keeps a private copy of its image, so deleting the original result does not break it."""
     src = media.file_in(image, UPLOAD_DIR, IMAGE_DIR)
     if not src:
         raise Refused(400, "Image not found.")
     dest = UPLOAD_DIR / f"element_{name.lower()}_{uuid.uuid4().hex[:6]}{src.suffix.lower()}"
-    shutil.copy2(src, dest)  # keep a private copy so deleting the original result does not break the element
-    e = {"id": uuid.uuid4().hex, "name": name, "kind": kind, "image": str(dest), "created": time.time()}
+    shutil.copy2(src, dest)
+    return dest
+
+
+def add(name, kind, image):
+    """Save a new Element from an upload or a generated image; it keeps a private copy of the image."""
+    name = _checked_name(name)
+    if kind not in KINDS:
+        raise Refused(400, "Type must be character, location or prop.")
+    e = {"id": uuid.uuid4().hex, "name": name, "kind": kind, "image": str(_private_copy(name, image)), "created": time.time()}
     elements.append(e)
     save_elements()
     return e
+
+
+def update(eid, name=None, kind=None, image=None):
+    """Change an Element's name, type or image (each optional). Returns (the Element, the image file it no longer
+    uses or None), or None when there is no Element with that id. A new name means prompts written with the old
+    @Name no longer find it; Generations already made are not affected."""
+    e = next((x for x in elements if x["id"] == eid), None)
+    if not e:
+        return None
+    new_name = e["name"] if name is None else _checked_name(name, but=e)
+    if kind is not None and kind not in KINDS:
+        raise Refused(400, "Type must be character, location or prop.")
+    replaced = None
+    if image is not None and media.file_in(image, UPLOAD_DIR, IMAGE_DIR) != media.file_in(e["image"], UPLOAD_DIR, IMAGE_DIR):
+        replaced, e["image"] = e["image"], str(_private_copy(new_name, image))
+    e["name"], e["kind"] = new_name, kind or e["kind"]
+    save_elements()
+    return e, replaced
 
 
 def delete(eid):

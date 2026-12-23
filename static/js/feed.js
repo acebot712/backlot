@@ -1,9 +1,10 @@
 // The Library feed: Generations as a contact sheet of numbered frames, grouped by day, with filters,
 // failure slips and the per-frame quick actions.
 import { app, provide } from './app.js';
-import { store } from './store.js';
+import { store, loadScenes } from './store.js';
+import { post, del } from './api.js';
 import { aspectName, SURPRISE } from './catalog.js';
-import { $, esc, ic, openPop, optList, fmtTime, approx } from './ui.js';
+import { $, esc, ic, openPop, closePop, optList, fmtTime, approx, ask, askText, toast, fail } from './ui.js';
 import { isActive, isMedia, promptOf, searchText, took, remaining, queuePos, waitBefore, friendlyStage, allCollections, sceneMatches } from './jobs.js';
 import { frameNo, isJustPicked, isSeen } from './marks.js';
 import { refresh } from './poll.js';
@@ -17,9 +18,34 @@ document.querySelectorAll('#views button').forEach(b => b.onclick = () => setVie
 $('q').addEventListener('input', e => { query = e.target.value.toLowerCase().trim(); refresh(); });
 $('sortSel').onchange = e => { sortBy = e.target.value; $('days').innerHTML = ''; refresh(); };
 $('collFilter').onchange = e => { collFilter = e.target.value; refresh(); };
+// Rename or remove the Collection the feed is filtered to (the button sits beside the filter while one is chosen).
+function collectionPop(el) {
+  openPop(el, optList([{ h: collFilter },
+    { label: 'Rename', icon: 'wand', on: 'app.renameCollection()' },
+    { label: 'Remove collection', icon: 'trash', on: 'app.removeCollection()' }]));
+}
+async function collectionsChanged(to) { collFilter = to; $('collFilter').dataset.key = ''; await loadScenes(); await refresh(); $('collFilter').value = to; }
+async function renameCollection() {
+  const from = collFilter; closePop();
+  const to = await askText('Rename collection', from, 'Rename', false, from);
+  if (!to || to === from) return;
+  try { const r = await post('/api/collections/rename', { name: from, to }); await collectionsChanged(r.name); toast(`Renamed to ${r.name}.`, 'ok'); } catch (e) { fail(e); }
+}
+async function removeCollection() {
+  const name = collFilter; closePop();
+  if (!await ask(`Remove the collection ${name}?`, 'Everything in it stays in your Library; only the collection goes.', 'Remove', true)) return;
+  try { await del('/api/collections?name=' + encodeURIComponent(name)); await collectionsChanged(''); toast('Collection removed.'); } catch (e) { fail(e); }
+}
 export function drawCollFilter() {
   const names = allCollections(), sel = $('collFilter'), key = names.join('|');
   sel.classList.toggle('hidden', !names.length);
+  let more = $('collMore');
+  if (!more) {
+    more = document.createElement('button'); more.id = 'collMore'; more.className = 'btn icon ghost'; more.innerHTML = ic('more', 'sm');
+    more.title = 'Rename or remove this collection'; more.setAttribute('aria-label', more.title); more.onclick = () => collectionPop(more);
+    sel.after(more);
+  }
+  more.classList.toggle('hidden', !collFilter || !names.includes(collFilter));
   if (sel.dataset.key === key) return;
   sel.dataset.key = key;
   if (collFilter && !names.includes(collFilter)) collFilter = '';
@@ -250,4 +276,4 @@ function morePop(el, id) {
     { label: 'Delete', icon: 'trash', on: `app.closePop();app.deleteJob('${id}')` }].filter(Boolean)));
 }
 
-provide('feed', { fitFrame, toggleSlips, clearFilters, tileKey, visibleMedia });
+provide('feed', { fitFrame, toggleSlips, clearFilters, tileKey, visibleMedia, renameCollection, removeCollection });

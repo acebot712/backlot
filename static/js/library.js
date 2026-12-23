@@ -1,6 +1,6 @@
 // The Library sheet: Elements (@Name), Uploads, Generations, Liked and Templates.
 import { app, provide } from './app.js';
-import { api, post, del } from './api.js';
+import { api, post, patch, del } from './api.js';
 import { store, loadElements } from './store.js';
 import { cap } from './catalog.js';
 import { $, esc, ic, toast, fail, ask, openPop, closePop, optList } from './ui.js';
@@ -44,7 +44,7 @@ async function drawLib() {
 }
 async function imageItems() {
   let items;
-  if (libTab === 'uploads') items = (await api('/api/uploads')).filter(u => !u.path.includes('/element_')).map(u => ({ path: u.path, url: u.url, title: 'Upload' }));
+  if (libTab === 'uploads') items = (await api('/api/uploads')).filter(u => !u.path.includes('/element_')).map(u => ({ path: u.path, url: u.url, title: 'Upload', upload: true }));
   else {
     const imgs = store.jobs.filter(j => j.type === 'image' && j.status === 'done' && (libTab === 'generations' || j.liked));
     items = await Promise.all(imgs.map(async j => ({ path: (await api('/api/image-path/' + j.id)).path, url: j.result.url, title: j.params.instruction || j.params.prompt })));
@@ -62,7 +62,13 @@ function usePop(el, it) {
     { label: 'As video start frame', icon: 'start', on: as('start') },
     { label: 'As video end frame', icon: 'end', on: as('end') },
     { label: 'As video look reference', icon: 'eye', on: as('look') },
-    { label: 'Save as element', icon: 'at', on: 'app.saveUsedAsElement()' }]));
+    { label: 'Save as element', icon: 'at', on: 'app.saveUsedAsElement()' },
+    ...(it.upload ? [{ label: 'Delete upload', icon: 'trash', on: 'app.delUpload()' }] : [])]));
+}
+async function delUpload() {
+  const it = using; closePop();
+  if (!await ask('Delete this upload?', 'The file moves to the Trash, so you can still restore it from there. Images already made from it stay; making one of them again will ask for the picture.', 'Move to Trash', true)) return;
+  try { await del('/api/uploads?path=' + encodeURIComponent(it.path)); toast('Moved to the Trash.'); drawLib(); } catch (e) { fail(e); }
 }
 function useImageAs(slot) { app.attach(slot, using.path, using.url); closePop(); closeLib(); app.closeViewer(); }
 function saveUsedAsElement() { const it = using; closePop(); app.closeViewer(); openLib('elements').then(() => startNewElement(it)); }
@@ -84,6 +90,7 @@ function elementPop(el, id) {
   const e = store.elements.find(x => x.id === id);
   openPop(el, optList([{ h: '@' + e.name },
     { label: 'Insert @' + e.name + ' in the prompt', icon: 'at', on: `app.insertElement('${e.name}')` },
+    { label: 'Edit: name, type or image', icon: 'wand', on: `app.startEditElement('${id}')` },
     { label: 'Delete element', icon: 'trash', on: `app.delElement('${id}')` }]));
 }
 function insertElement(name) { app.insertAtEnd('@' + name + ' '); closePop(); closeLib(); }
@@ -97,22 +104,36 @@ function startNewElement(img) {
   libNew = { kind: libCat === 'all' ? 'character' : libCat, image: img ? { path: img.path, url: img.url } : null, name: '' };
   drawLib();
 }
+// The same form edits an Element: libNew.id says which, libNew.was what it was called.
+function startEditElement(id) {
+  const e = store.elements.find(x => x.id === id); closePop();
+  libTab = 'elements';
+  libNew = { id, was: e.name, kind: e.kind, name: e.name, image: { path: e.image, url: e.url } };
+  drawLib();
+}
 function onElementImage(image) { libNew.image = image; drawLib(); }
 function setNewElement(key, value) { libNew[key] = value; }
 function cancelNewElement() { libNew = null; drawLib(); }
 function newElementForm() {
-  return `<div class="newform"><h3>New element</h3>
-    <span class="muted">Save a character, location or prop once, then type @Name in any prompt to bring it in.</span>
+  return `<div class="newform"><h3>${libNew.id ? 'Edit @' + esc(libNew.was) : 'New element'}</h3>
+    <span class="muted">${libNew.id ? 'Change the name, the type or the picture. Images already made keep the look they have.' : 'Save a character, location or prop once, then type @Name in any prompt to bring it in.'}</span>
     ${libNew.image ? `<img src="${libNew.image.url}" alt="">` : ''}
     <div><button class="btn" onclick="app.pickFile('newelement')">${ic('upload', 'sm')}${libNew.image ? 'Change image' : 'Choose image'}</button></div>
     <label for="neName">Name: letters, numbers and _</label>
     <input class="field" id="neName" type="text" value="${esc(libNew.name)}" placeholder="Mika" oninput="app.setNewElement('name',this.value)">
     <label for="neKind">Type</label>
     <select class="field" id="neKind" onchange="app.setNewElement('kind',this.value)">${['character', 'location', 'prop'].map(k => `<option value="${k}" ${k === libNew.kind ? 'selected' : ''}>${cap(k)}</option>`).join('')}</select>
-    <div style="display:flex;gap:8px;margin-top:6px"><button class="btn primary" onclick="app.saveElement()">Save element</button><button class="btn" onclick="app.cancelNewElement()">Cancel</button></div></div>`;
+    <div style="display:flex;gap:8px;margin-top:6px"><button class="btn primary" onclick="app.saveElement()">${libNew.id ? 'Save changes' : 'Save element'}</button><button class="btn" onclick="app.cancelNewElement()">Cancel</button></div></div>`;
 }
 async function saveElement() {
   if (!libNew.image) { toast('Choose an image first.', 'bad'); return; }
+  if (libNew.id) {
+    const name = libNew.name.trim().replace(/^@/, ''), renamed = name.toLowerCase() !== libNew.was.toLowerCase();
+    if (renamed && !await ask(`Rename @${libNew.was} to @${name}?`, `Prompts written with @${libNew.was} will no longer find it; write @${name} from now on. Images already made are not affected.`, 'Rename')) return;
+    try { await patch('/api/elements/' + libNew.id, { name, kind: libNew.kind, image: libNew.image.path }); toast(`Saved @${name}.`, 'ok'); libNew = null; drawLib(); }
+    catch (e) { fail(e); }
+    return;
+  }
   try { await post('/api/elements', { name: libNew.name, kind: libNew.kind, image: libNew.image.path }); toast(`Saved @${libNew.name}.`, 'ok'); libNew = null; drawLib(); }
   catch (e) { fail(e); }
 }
@@ -141,5 +162,5 @@ function useTemplate(i) { closeLib(); app.loadTemplate(TEMPLATES[i]); }
 
 provide('library', {
   openLib, closeLib, usePop, useImageAs, saveUsedAsElement, onLibraryUpload, onElementImage, setLibCat, elementPop, insertElement,
-  delElement, startNewElement, setNewElement, cancelNewElement, saveElement, useTemplate,
+  delElement, delUpload, startNewElement, startEditElement, setNewElement, cancelNewElement, saveElement, useTemplate,
 });

@@ -18,6 +18,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -619,12 +620,14 @@ def scene_edit_checks(results, scene_id, shots, brief):
     trash = APP / ".test" / "trash"
     sc_keep = call("/api/scenes", {"from_job": s720["id"], "name": "Keep"})
     asm = wait(call(f"/api/scenes/{sc_keep['id']}/assemble", {})["id"])
+    in_trash_before = sorted(x.name for x in trash.iterdir()) if trash.exists() else []  # deleted Elements' image copies
     r = call_delete(f"/api/scenes/{sc_keep['id']}")
     ids = {j["id"] for j in call("/api/jobs")["jobs"]}
     results.append(check("deleting a Scene without the Trash keeps its Shots and assemblies and their files",
                          r.get("trashed") == [] and not any(x["id"] == sc_keep["id"] for x in call("/api/scenes")["scenes"])
                          and {s720["id"], asm["id"]} <= ids and (vids / s720["result"]["file"]).is_file()
-                         and (vids / asm["result"]["file"]).is_file() and not trash.exists(), json.dumps(r)))
+                         and (vids / asm["result"]["file"]).is_file()
+                         and (sorted(x.name for x in trash.iterdir()) if trash.exists() else []) == in_trash_before, json.dumps(r)))
     asm_b = wait(call(f"/api/scenes/{sb['id']}/assemble", {})["id"])
     shot_files = [vids / ext["result"]["file"], final, vids / dc["result"]["file"], imgs / dc["result"]["final"]["file"]]
     r = call_delete(f"/api/scenes/{sb['id']}?trash_shots=true")
@@ -697,6 +700,78 @@ print("RESULT " + json.dumps(out))
             check("the page is told which modes cannot run yet, each with its sentence",
                   st.get("image") is False and st.get("video") is False and st.get("director") is False and st.get("best_detail") is False
                   and st.get("messages", {}).get("image") == msgs.get("flux") and st["messages"]["video"] == msgs.get("ltx"), json.dumps(st))]
+
+
+def upload_file(path):
+    """POST a file to /api/upload as the page does (multipart); returns the stored upload's path."""
+    boundary = "smoketestboundary"
+    body = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{Path(path).name}"\r\n'
+            "Content-Type: application/octet-stream\r\n\r\n").encode() + Path(path).read_bytes() + f"\r\n--{boundary}--\r\n".encode()
+    req = urllib.request.Request(BASE + "/api/upload", data=body, headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return json.loads(r.read())["path"]
+
+
+def manage_checks(results):
+    """Changing and removing what the Creator made by hand: an upload, an Element, a Collection."""
+    quote = urllib.parse.quote
+    img = wait(call("/api/image", {"prompt": "a picture to manage"})[0]["id"])  # its own image: earlier checks move theirs
+    picture = Path(call(f"/api/image-path/{img['id']}")["path"])
+    up = upload_file(picture)
+    listed = [u["path"] for u in call("/api/uploads")]
+    call_delete("/api/uploads?path=" + quote(up))
+    results.append(check("an upload can be deleted: it leaves the list and goes to the Trash", up in listed
+                         and up not in [u["path"] for u in call("/api/uploads")] and not Path(up).exists()
+                         and any(f.name.endswith("_" + Path(up).name) for f in (APP / ".test" / "trash").iterdir()), up))
+    results.append(check("deleting an upload that is not there, or a file that is not an upload, is a 404",
+                         http_error(lambda: call_delete("/api/uploads?path=" + quote(up)))[0] == 404
+                         and http_error(lambda: call_delete("/api/uploads?path=" + quote(str(picture))))[0] == 404 and picture.exists()))
+    keep = upload_file(picture)
+    held = call("/api/image", {"prompt": "uses the upload", "refs": [keep]})[0]
+    busy = http_error(lambda: call_delete("/api/uploads?path=" + quote(keep))) if call(f"/api/jobs/{held['id']}")["status"] != "done" else (400, "")
+    wait(held["id"])
+    call_delete("/api/uploads?path=" + quote(keep))
+    results.append(check("an upload the queue is using is kept until that Job has finished", busy[0] == 400 and not Path(keep).exists(), str(busy)))
+
+    a = call("/api/elements", {"name": "Mgmika", "kind": "character", "image": str(picture)})
+    b = call("/api/elements", {"name": "Mgharbor", "kind": "location", "image": str(picture)})
+    ch = call(f"/api/elements/{a['id']}", {"name": "@Mgmiko", "kind": "prop"}, method="PATCH")
+    names = {e["name"]: e for e in call("/api/elements")}
+    results.append(check("an Element can be renamed and change type, keeping its image",
+                         ch["name"] == "Mgmiko" and ch["kind"] == "prop" and ch["image"] == a["image"] and "Mgmika" not in names
+                         and names["Mgmiko"]["id"] == a["id"], str(ch)))
+    results.append(check("an Element cannot take another Element's name, an invalid name or an unknown type",
+                         http_error(lambda: call(f"/api/elements/{a['id']}", {"name": "mgharbor"}, method="PATCH")) == (400, "@mgharbor already exists.")
+                         and http_error(lambda: call(f"/api/elements/{a['id']}", {"name": "two words"}, method="PATCH"))[0] == 400
+                         and http_error(lambda: call(f"/api/elements/{a['id']}", {"kind": "vehicle"}, method="PATCH"))[0] == 400
+                         and http_error(lambda: call("/api/elements/nope", {"name": "X"}, method="PATCH"))[0] == 404))
+    other = upload_file(picture)
+    sw = call(f"/api/elements/{a['id']}", {"image": other}, method="PATCH")
+    results.append(check("an Element's image can be replaced: it takes a private copy and the old copy goes to the Trash",
+                         sw["image"] not in (a["image"], other) and Path(sw["image"]).exists() and not Path(a["image"]).exists()
+                         and sw["name"] == "Mgmiko" and Path(other).exists(), str(sw)))
+    for e in (a, b):
+        call_delete(f"/api/elements/{e['id']}")
+    results.append(check("deleting an Element also moves its private image copy to the Trash",
+                         not Path(sw["image"]).exists() and not Path(b["image"]).exists()))
+    call_delete("/api/uploads?path=" + quote(other))
+
+    before = call(f"/api/jobs/{img['id']}").get("collections") or []
+    call(f"/api/jobs/{img['id']}/collections", {"names": ["Alpha", "Beta"]})
+    r1 = call("/api/collections/rename", {"name": "alpha", "to": " Gamma "})
+    after1 = call(f"/api/jobs/{img['id']}")["collections"]
+    r2 = call("/api/collections/rename", {"name": "Gamma", "to": "beta"})
+    after2 = call(f"/api/jobs/{img['id']}")["collections"]
+    results.append(check("a Collection can be renamed everywhere, and renaming onto another merges the two",
+                         r1 == {"name": "Gamma", "changed": 1} and after1 == ["Gamma", "Beta"] and r2["changed"] == 1 and after2 == ["beta"],
+                         f"{r1} {after1} {r2} {after2}"))
+    gone = call_delete("/api/collections?name=Beta")
+    results.append(check("a Collection can be removed: what was in it stays, and an unknown name is a 404",
+                         gone == {"changed": 1} and call(f"/api/jobs/{img['id']}")["collections"] == []
+                         and http_error(lambda: call_delete("/api/collections?name=Beta"))[0] == 404
+                         and http_error(lambda: call("/api/collections/rename", {"name": "Nope", "to": "X"}))[0] == 404
+                         and http_error(lambda: call("/api/collections/rename", {"name": "Nope", "to": "  "}))[0] == 400, str(gone)))
+    call(f"/api/jobs/{img['id']}/collections", {"names": before})
 
 
 def main():
@@ -951,6 +1026,7 @@ def main():
                              and back.get("assemblies") == scene_assemblies and scene_assemblies[0] == assembly_id
                              and back.get("collections") == ["Stories", "Foxes"]
                              and call(f"/api/scenes/{scene_id}")["name"] == "Fox tale", json.dumps(listed)[:400]))
+        manage_checks(results)
         shutil.rmtree(moved, ignore_errors=True)
     finally:
         stop_server(srv)
