@@ -1,14 +1,26 @@
 # Backlot
 
-**A private image and video studio that runs entirely on your Mac.** Make images, edit them, and direct short films with open models. No account, no credits, no cloud: nothing you make leaves your machine.
+**A private image and video studio that runs entirely on your Mac.** Make images, edit them, and direct short films with open models. No Backlot account, no credits, no cloud: nothing you make leaves your machine.
 
 <!-- DEMO -->
+
+## Install
+
+**Before you start:** the two main models ask everyone who downloads them to accept a license, so you need a free [Hugging Face account](https://huggingface.co/join). Make one first; it takes two minutes. Backlot itself has no account.
+
+1. Open **Terminal**: press Cmd+Space, type `Terminal`, press Return.
+2. Paste this line and press Return:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/acebot712/backlot/master/install.sh | bash
 ```
 
-One command (add `-s -- --profile images` after `bash` for the images-only install, or `--dir PATH` to choose the folder). It checks your Mac, installs everything Backlot needs into its own folder, walks you through the two model licenses, downloads the models your Mac can run, and opens Backlot in your browser. No Homebrew, no Python setup, no admin password.
+3. Setup checks your Mac, then shows what it is about to download and how much disk it needs, and asks before it starts. Answer the two things it asks along the way: the Hugging Face sign-in, and a click on each license page it opens.
+4. When the downloads finish, Backlot opens in your browser.
+
+No Homebrew, no Python setup, no admin password. If anything stops (a closed lid, a lost connection), run the same line again: it carries on from where it stopped and never touches your Library.
+
+To see the full plan without downloading any tool or model, add `-s -- --dry-run` after `bash`. Other options go in the same place: `--profile images` for the images-only install, `--dir PATH` to choose the folder, `--models-dir PATH` to keep the models on another drive, `--yes` to skip the question.
 
 ## What you can make
 
@@ -27,11 +39,11 @@ Backlot v1 runs on **Apple Silicon Macs** (M1 or later).
 
 | Your Mac | What you get | Download | Status |
 |---|---|---|---|
-| 16 GB memory | Images and edits | about 20 GB | expected, not yet measured |
-| 32 GB memory | Everything: images, video, Director, Scenes | about 105 GB | expected, not yet measured |
-| 48 GB or more | Everything, recommended | about 105 GB | measured (see below) |
+| 16 GB memory | Images and edits | about 22 GB (25 GB of disk) | expected, not yet measured |
+| 32 GB memory | Everything: images, video, Director, Scenes | about 107 GB (110 GB of disk) | expected, not yet measured |
+| 48 GB or more | Everything, recommended | about 107 GB (110 GB of disk) | measured (see below) |
 
-The installer recommends a profile from your memory and shows the download size and free disk before anything downloads. You can keep the models on an external drive.
+The installer recommends a profile from your memory, shows the download size and free disk, and asks before it starts. You can keep the models on an external drive. The tools take a few minutes; the models take as long as your connection needs for the download (at 100 Mbit/s, about half an hour for images and two and a half hours for everything).
 
 ### Measured on a 48 GB M5 Pro
 
@@ -53,12 +65,24 @@ Render times grow with resolution and length. Final quality is much slower than 
 backlot            # start Backlot and open it in your browser
 backlot stop       # quit and free the memory
 backlot status     # is it running?
+backlot image "a red fox asleep on a stack of old books" --out fox.png   # make one image without the browser
+backlot video "waves rolling onto a beach at sunset" --out waves.mp4      # the same for a video
+backlot jobs       # the latest things made, with their status
 backlot setup      # run setup again, e.g. --profile full to add video to an images install
 backlot update     # get the latest version; your Library and models stay
 backlot uninstall  # remove Backlot's tools; asks separately about your models and your Library
+backlot help       # every command in one screen
 ```
 
 Everything lives in one folder (`~/Backlot` by default): your Library (`library/`), the models (`models/`) and the tools (`tools/`). Back up `library/` to keep your work.
+
+## Scripts, agents and Claude Code
+
+Everything the page does goes through a small local API, and you can use it too.
+
+- **From a script or an AI agent:** [docs/api.md](docs/api.md) shows the whole loop in a few lines of `curl`: ask for an image or a video, wait for the Job, fetch the file, then Director shots and Scenes. A running Backlot serves the same guide at `/api/help` and every route at `/docs`.
+- **Asking an agent to install Backlot:** it can run the install line and do everything except two things only you can do: sign in to Hugging Face and click "Agree" on the license pages. Do those first (or when setup stops and lists them), then let the agent run the line again. [AGENTS.md](AGENTS.md) has the details.
+- **From Claude Code:** Backlot's folder carries two skills. Start Claude Code in that folder (`~/Backlot` by default) and ask for a character sheet, a poster or a storyboard (`generate-artifact`), or a short composed video with titles and captions (`generate-video-artifact`). Backlot draws every picture; Claude builds the layout and the lettering.
 
 ## Models and licenses
 
@@ -76,7 +100,7 @@ Backlot runs FLUX through [ComfyUI](https://github.com/Comfy-Org/ComfyUI), headl
 
 - **Apple Silicon only** in v1. The video model and the planner run on Apple's MLX. Windows and Linux are not supported yet.
 - **It is slow compared with cloud studios.** A short Draft video takes minutes, a Final one can take twenty. Jobs run one at a time because the models share your Mac's memory.
-- **Big downloads.** About 105 GB for everything. Two of the models need a free Hugging Face account and a license click.
+- **Big downloads.** About 107 GB for everything. Two of the models need a free Hugging Face account and a license click.
 - **Not included in v1:** lip sync, dubbing, generated music, likeness training, transparent backgrounds, episodes and series. Clips are up to 20 seconds; Scenes join shots into longer stories.
 
 ## Privacy
