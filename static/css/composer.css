@@ -122,3 +122,4 @@ body.viewing .toasts { right: 398px; bottom: 24px; }
 .pop .opt .desc { font-size: 11.5px; color: var(--text-3); white-space: nowrap; }
 .pop .opt:hover .desc { color: var(--text-2); }
 .styles > div { min-width: 0; }
+.slot.need { border-color: var(--accent-line); color: var(--accent-2); }   /* the chosen model cannot start without this frame */

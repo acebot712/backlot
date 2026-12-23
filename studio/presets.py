@@ -16,6 +16,32 @@ IMAGE_SIZES = {
 IMAGE_MODELS = {"flux": "FLUX Klein", "noobai": "NoobAI-XL", "realvis": "RealVisXL"}
 # Video models. LTX-2.5 makes clips from text or frames, with sound; Wan 2.2 animates a start frame, silent.
 VIDEO_MODELS = {"ltx": "LTX-2.5", "wan": "Wan 2.2", "wan5b": "Wan 2.2 5B"}
+# What each model can take and make. The API refuses what a model cannot do with these, and the page shows only the
+# controls they allow (GET /api/options sends them as each model's "can"), so the two cannot drift apart.
+#   refs: reference images it reads (0: text only); elements: an @Name brings its picture, not just its name
+IMAGE_CAN = {"flux": {"refs": 10, "elements": True},
+             "noobai": {"refs": 0, "elements": False}}
+#   start: a start frame is "required", "optional" or not taken (False); end, look: an end frame, a look reference
+#   sound: the clip has sound (dialogue, effects); sizes: the res values it makes; max_seconds: its longest clip
+#   fps: the frame rates to choose from (one value: fixed)
+VIDEO_CAN = {"ltx": {"start": "optional", "end": True, "look": True, "sound": True, "sizes": ["480p", "720p", "1080p"],
+                     "max_seconds": 20, "fps": [24, 25, 30]},
+             "wan": {"start": "required", "end": True, "look": False, "sound": False, "sizes": ["320p", "480p", "720p"],
+                     "max_seconds": 5, "fps": [16]},
+             "wan5b": {"start": "optional", "end": False, "look": False, "sound": False, "sizes": ["320p", "480p", "720p"],
+                       "max_seconds": 5, "fps": [24]}}
+# A model with no entry yet is given the least: text only, short and silent. The page then promises nothing it may not do.
+CAN_LEAST = {"image": {"refs": 0, "elements": False},
+             "video": {"start": "optional", "end": False, "look": False, "sound": False, "sizes": ["480p", "720p"], "max_seconds": 5,
+                       "fps": [24]}}
+
+
+def image_can(model):
+    return IMAGE_CAN.get(model, CAN_LEAST["image"])
+
+
+def video_can(model):
+    return VIDEO_CAN.get(model, CAN_LEAST["video"])
 ASPECTS = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]
 # LTX-2.5 sizes, multiples of 32
 VIDEO_SIZES = {

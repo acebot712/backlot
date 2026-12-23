@@ -16,6 +16,28 @@ const IMG_QUALITY = { draft: 'Draft', fast: 'Quick', max: 'Best detail' };
 // image models this Mac has installed; the chip shows only when there is a choice
 const models = () => ((mode === 'image' ? store.opt.image_models : store.opt.video_models) || []).filter(m => m.installed);
 const modelName = id => (models().find(m => m.id === id) || models()[0] || {}).name || '';
+// What the chosen model can take and make (each model's "can" in /api/options; the Director always renders with LTX-2.5).
+// The composer shows only the controls that apply, and fit() drops a setting the model cannot honour, saying so.
+const NO_LIMITS = { image: { refs: 10, elements: true }, video: { start: 'optional', end: true, look: true, sound: true, sizes: ['480p', '720p', '1080p'], max_seconds: 20, fps: [24, 25, 30] } };
+function can(k = kind()) {
+  const list = (k === 'image' ? store.opt.image_models : store.opt.video_models) || [], id = k === 'video' && director() ? 'ltx' : S[k].model;
+  return (list.find(m => m.id === id) || {}).can || NO_LIMITS[k];
+}
+const picked = k => ((k === 'image' ? store.opt.image_models : store.opt.video_models) || []).find(m => m.id === S[k].model) || { name: 'This model' };
+function fit() {
+  const dropped = [], v = S.video, c = can('video'), ci = can('image');
+  if (!c.sizes.includes(v.res)) v.res = c.sizes.includes('480p') ? '480p' : c.sizes[0];
+  if (v.seconds !== 'auto' && Number(v.seconds) > c.max_seconds) { v.seconds = String(c.max_seconds); dropped.push(`length set to ${c.max_seconds} s, its longest`); }
+  if (mode === 'video') {   // the frame slots belong to Video mode only
+    if (slots.end && !c.end) { slots.end = null; dropped.push('end frame taken off, it does not use one'); }
+    if (slots.look && !c.look) { slots.look = null; dropped.push('look reference taken off, it does not use one'); }
+    if (slots.start && !c.start) { slots.start = null; dropped.push('start frame taken off, it does not use one'); }
+    if (!c.sound && S.preset.language !== 'auto') S.preset.language = 'auto';
+  }
+  if (mode === 'image' && refs.length > ci.refs) { refs = refs.slice(0, ci.refs); dropped.push(ci.refs ? `kept the first ${ci.refs} reference images` : 'reference images taken off, it reads text only'); }
+  if (mode === 'image' && !ci.refs && S.image.aspect === 'ref') S.image.aspect = '1:1';
+  return dropped;
+}
 const S = {
   image: { aspect: '1:1', quality: 'fast', model: 'flux', count: 1 },
   video: { aspect: '16:9', res: '720p', quality: 'draft', model: 'ltx', seconds: '4', fps: 24, count: 1 },
@@ -31,14 +53,22 @@ export function setMode(m) {
   document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('active', b.dataset.m === m));
   $('prompt').classList.toggle('hidden', director());
   $('dfields').classList.toggle('hidden', !director());
-  $('prompt').placeholder = m === 'image' ? 'What do you want to see? Describe it in your own words, or tap an idea below.'
-                                          : 'What happens in the clip? Say what moves, and what we hear.';
   drawComposer();
   (director() ? $('dWho') : $('prompt')).focus({ preventScroll: true });
 }
 document.querySelectorAll('#modes button').forEach(b => b.onclick = () => setMode(b.dataset.m));
 
-function drawComposer() { drawSlots(); drawSparks(); drawBar(); drawHint(); autoGrow(); refreshDirectorEstimate(); }
+function placeholder() {
+  if (mode === 'image') return can().refs ? 'What do you want to see? Describe it in your own words, or tap an idea below.'
+                                          : 'What do you want to see? This model reads text only: describe it, or list tags.';
+  return can().sound ? 'What happens in the clip? Say what moves, and what we hear.' : 'What happens in the clip? Say what moves. This model makes silent clips.';
+}
+function drawComposer() {
+  const dropped = store.opt ? fit() : [];
+  if (dropped.length) toast(`${picked(kind()).name}: ${dropped.join(', ')}.`);
+  $('prompt').placeholder = placeholder();
+  drawSlots(); drawSparks(); drawBar(); drawHint(); autoGrow(); refreshDirectorEstimate();
+}
 function setPrompt(t) { $('prompt').value = t; autoGrow(); }
 
 // ---------- idea sparks: tap a phrase to add it; Surprise me fills a whole idea
@@ -54,7 +84,8 @@ let sparkSeed = Math.floor(Math.random() * 100);
 function drawSparks() {
   const el = $('sparks');
   if (director()) { el.innerHTML = `<button class="spark dice" onclick="app.surprise()">${ic('dice', 'sm')}Surprise me</button>`; return; }
-  const pool = SPARKS[kind()], pick = [];
+  const heard = /footsteps|birdsong|thunder|creaks|laugh/, pick = [];
+  const pool = kind() === 'video' && !can().sound ? SPARKS.video.filter(t => !heard.test(t)) : SPARKS[kind()];
   for (let i = 0; i < 6; i++) pick.push(pool[(sparkSeed + i * 7) % pool.length]);
   el.innerHTML = `<button class="spark dice" onclick="app.surprise()" title="Fill in a whole idea">${ic('dice', 'sm')}Surprise me</button>` +
     `<button class="spark more" onclick="app.moreSparks()" title="Other ideas" aria-label="Other ideas">${ic('retry', 'sm')}</button>` +
@@ -83,11 +114,12 @@ function drawSlots() {
   if (mode === 'image') {
     h = refs.map((r, i) => `<div class="slot filled" title="Reference ${i}: name it &lt;ref_image_${i}&gt; in the prompt"><img src="${r.url}" alt=""><span class="lbl">ref ${i}</span>
           <button class="x" onclick="app.detach('ref',${i})" aria-label="Remove reference ${i}">${ic('x', 'sm')}</button></div>`).join('');
-    if (refs.length < 10) h += `<button class="slot" onclick="app.addPop(this,'ref')" title="Add reference images (or drop or paste them)">${ic('plus')}<span>Ref</span></button>`;
+    if (refs.length < can().refs) h += `<button class="slot" onclick="app.addPop(this,'ref')" title="Add reference images (or drop or paste them)">${ic('plus')}<span>Ref</span></button>`;
   } else if (mode === 'video') {
-    h = [['start', 'Start', 'start'], ['end', 'End', 'end'], ['look', 'Look', 'eye']].map(([k, l, i]) => slots[k]
+    const c = can(), need = c.start === 'required' && !slots.start;
+    h = [['start', 'Start', 'start'], ['end', 'End', 'end'], ['look', 'Look', 'eye']].filter(([k]) => c[k]).map(([k, l, i]) => slots[k]
       ? `<div class="slot filled" title="${l} frame"><img src="${slots[k].url}" alt=""><span class="lbl">${l}</span><button class="x" onclick="app.detach('${k}')" aria-label="Remove ${l}">${ic('x', 'sm')}</button></div>`
-      : `<button class="slot" onclick="app.addPop(this,'${k}')" title="${k === 'look' ? 'Look reference: guides identity and style without appearing' : l + ' frame'}">${ic(i)}<span>${l}</span></button>`).join('');
+      : `<button class="slot ${k === 'start' && need ? 'need' : ''}" onclick="app.addPop(this,'${k}')" title="${k === 'look' ? 'Look reference: guides identity and style without appearing' : k === 'start' && need ? 'Start frame: this model needs one' : l + ' frame'}">${ic(i)}<span>${l}</span></button>`).join('');
   }
   $('slots').innerHTML = h;
   $('slots').classList.toggle('hidden', !h);
@@ -96,29 +128,27 @@ function chip(on, iconName, text, set = false, title = '') {
   return `<button class="chip ${set ? 'set' : ''}" onclick="app.${on}" title="${esc(title)}">${iconName ? ic(iconName) : ''}<span class="lbl">${text}</span></button>`;
 }
 const arIcon = a => { if (a === 'ref') a = '1:1'; const [w, h] = a.split(':').map(Number); const s = 12 / Math.max(w, h); return `<i class="ar" style="width:${Math.round(w * s)}px;height:${Math.round(h * s)}px"></i>`; };
-// The Draft video size is for Wan 2.2 only.
-const draftSizeOk = () => !director() && S.video.model !== 'ltx';
 function drawBar() {
-  if (S.video.res === '320p' && !draftSizeOk()) S.video.res = '480p';
-  const p = S.preset, s = S[kind()];
+  const p = S.preset, s = S[kind()], c = can();
   const look = [p.style, p.genre, p.color].filter(v => v !== 'auto');
   let h = `<button class="chip ic" title="Saved elements (type @)" onclick="app.openLib('elements')">${ic('at')}</button><span class="sep"></span>`;
   h += `<button class="chip" onclick="app.aspectPop(this)" title="Shape: ${s.aspect}">${arIcon(s.aspect)}<span class="lbl">${shapeName(s.aspect)}</span></button>`;
   if (mode === 'image') h += chip('qualityPop(this)', 'gauge', IMG_QUALITY[S.image.quality] || 'Quick', S.image.quality !== 'fast', 'Quality');
   else {
     h += chip('qualityPop(this)', 'gauge', `${SIZE_NAME[s.res]} · ${s.quality === 'final' ? 'Final' : 'Preview'}`, s.quality === 'final' || s.res !== '720p', 'Size and quality');
-    h += chip('durationPop(this)', 'clock', s.seconds === 'auto' ? 'Auto length' : s.seconds + ' s', false, 'Length');
+    h += chip('durationPop(this)', 'clock', s.seconds === 'auto' ? (c.max_seconds < 20 ? `Auto, up to ${c.max_seconds} s` : 'Auto length') : s.seconds + ' s', false, `Length, up to ${c.max_seconds} s`);
   }
   if (!director() && models().length > 1) h += chip('modelPop(this)', 'layers', modelName(s.model), !['flux', 'ltx'].includes(s.model), 'Model');
   if (mode !== 'image') h += chip('cameraPop(this)', 'camera', p.camera === 'auto' ? 'Camera' : camLabel(p.camera), p.camera !== 'auto', 'Camera move');
   h += chip('stylePop(this)', 'palette', look.length ? look.map(v => lab(['style', 'genre', 'color'][[p.style, p.genre, p.color].indexOf(v)], v)).join(' · ') : 'Look', look.length > 0, 'Look, mood and colors');
   if (mode !== 'image') {
     h += chip('tempoPop(this)', 'speed', p.tempo === 'auto' ? 'Pacing' : lab('tempo', p.tempo), p.tempo !== 'auto', 'Pacing and speed effects');
-    h += chip('languagePop(this)', 'globe', p.language === 'auto' ? 'Dialogue' : p.language, p.language !== 'auto', 'Spoken language');
+    if (c.sound) h += chip('languagePop(this)', 'globe', p.language === 'auto' ? 'Dialogue' : p.language, p.language !== 'auto', 'Spoken language');
   }
   if (mode === 'image') h += chip(`openLib('templates')`, 'book', 'Templates', false, 'Starting points');
   if (!director()) h += `<span class="stepper" title="How many to make"><button onclick="app.setCount(-1)" aria-label="Fewer">${ic('minus', 'sm')}</button><span class="num">${s.count}×</span><button onclick="app.setCount(1)" aria-label="More">${ic('plus', 'sm')}</button></span>`;
-  h += `<button class="chip ${S.seed >= 0 || (kind() === 'video' && S.video.fps !== 24) ? 'set' : ''}" onclick="app.advPop(this)" title="Fine-tuning: seed${kind() === 'video' ? ' and frame rate' : ''}">${ic('sliders')}<span class="lbl">More</span></button>`;
+  const rates = kind() === 'video' && c.fps.length > 1;
+  h += `<button class="chip ${S.seed >= 0 || (rates && S.video.fps !== 24) ? 'set' : ''}" onclick="app.advPop(this)" title="Fine-tuning: seed${rates ? ' and frame rate' : ''}">${ic('sliders')}<span class="lbl">More</span></button>`;
   h = `<div class="chips">${h}</div><div class="end">`;
   if (!director()) h += `<button class="chip ${enhanceJob ? 'set' : ''} enh ${enhanceJob ? 'busy' : ''}" id="enh" onclick="app.enhance()" title="Backlot rewrites your idea with richer detail. You can undo it.">${ic('spark')}<span class="lbl">${enhanceJob ? 'Improving' : 'Improve'}</span></button>`;
   h += `<button class="go" id="go" onclick="app.submitJob()">${goLabel()}</button></div>`;
@@ -146,8 +176,15 @@ function drawHint() {
   }
   const t = run ? `Developing now, ready in ${approx(remaining(run))}${waiting ? ` · ${waiting} waiting` : ''}. Keep creating, new ideas wait in line.`
     : mode === 'director' ? 'Say who, where and what happens. Backlot plans the shot and you approve it before it renders.'
-    : mode === 'video' ? 'Add a start frame to animate a picture, or just describe the clip.' : 'Everything is made on this Mac. Nothing is uploaded.';
+    : mode === 'video' ? videoHint() : can().refs ? 'Everything is made on this Mac. Nothing is uploaded.' : `${picked('image').name} draws from text only: no reference images, and an @Name adds only the name.`;
   $('dhint').innerHTML = (run ? ic('clock', 'sm') + ' ' : '') + esc(t);
+}
+// One line on what the chosen video model takes and makes, so nothing on screen promises more.
+function videoHint() {
+  const c = can(), name = picked('video').name;
+  if (c.start === 'optional' && c.end && c.sound) return 'Add a start frame to animate a picture, or just describe the clip.';
+  const from = c.start === 'required' ? 'needs a start frame' : c.start ? 'from text or a start frame' : 'from text';
+  return `${name}: ${from}${c.end ? ', can end on a frame' : ''}, up to ${c.max_seconds} s, ${c.sound ? 'with sound' : 'no sound'}.`;
 }
 function currentParams() {
   const s = S[kind()], p = S.preset;
@@ -170,7 +207,7 @@ function aspectPop(el) {
   const cur = S[kind()].aspect;
   let html = '<h4>Shape</h4><div class="grid2">' + store.opt.aspects.map(a =>
     `<button class="opt ${a === cur ? 'active' : ''}" onclick="${set('kind', 'aspect', a)}">${arIcon(a)} ${shapeName(a)}<small>${a}</small></button>`).join('') + '</div>';
-  if (mode === 'image') html += optList([{ label: 'Same shape as my first photo', on: set('image', 'aspect', 'ref'), active: cur === 'ref' }]);
+  if (mode === 'image' && can().refs) html += optList([{ label: 'Same shape as my first photo', on: set('image', 'aspect', 'ref'), active: cur === 'ref' }]);
   openPop(el, html);
 }
 const MODEL_SUB = { flux: 'follows sentences, Elements and reference images', noobai: 'anime, works best with comma-separated tags, text only',
@@ -192,20 +229,22 @@ function qualityPop(el) {
     return;
   }
   const v = S.video, e = (res, q) => approx(estimateFor('video', { ...v, res, quality: q }));
-  openPop(el, '<h4>Size</h4>' + optList([...(draftSizeOk() ? ['320p'] : []), '480p', '720p', ...(director() || S.video.model === 'ltx' ? ['1080p'] : [])].map(r =>
+  openPop(el, '<h4>Size</h4>' + optList(can().sizes.map(r =>
       ({ label: SIZE_NAME[r], sub: `${r}, ${e(r, v.quality)}`, on: set('video', 'res', r), active: v.res === r }))) +
     '<h4>Quality</h4>' + optList([
       { label: 'Preview', sub: 'fast, to try the idea', on: set('video', 'quality', 'draft'), active: v.quality === 'draft' },
       { label: 'Final', sub: 'cleaner motion, about 6× longer', on: set('video', 'quality', 'final'), active: v.quality === 'final' }]));
 }
 function durationPop(el) {
-  const p = openPop(el, `<h4>Length</h4><div class="grid2">${[2, 3, 4, 5, 6, 8, 10, 15, 20].map(n =>
+  const max = can().max_seconds, short = max < 20;
+  const p = openPop(el, `<h4>Length</h4><div class="grid2">${[1, 2, 3, 4, 5, 6, 8, 10, 15, 20].filter(n => n <= max && (short || n > 1)).map(n =>
       `<button class="opt ${S.video.seconds === String(n) ? 'active' : ''}" onclick="${set('video', 'seconds', n)}">${n} s</button>`).join('')}</div>` +
-    `<div class="row"><input class="field num" id="durIn" type="number" min="1" max="20" step="1" placeholder="Other, 1 to 20" style="width:140px"></div>` +
-    optList([{ label: 'Let the model choose', on: set('video', 'seconds', 'auto'), active: S.video.seconds === 'auto' }]));
+    (short ? `<div class="note">${esc(picked('video').name)} makes clips of up to ${max} seconds.</div>`
+           : `<div class="row"><input class="field num" id="durIn" type="number" min="1" max="${max}" step="1" placeholder="Other, 1 to ${max}" style="width:140px"></div>`) +
+    optList([{ label: short ? `The longest it makes, ${max} s` : 'Let the model choose', on: set('video', 'seconds', 'auto'), active: S.video.seconds === 'auto' }]));
   if (!p) return;
   const inp = p.querySelector('#durIn');
-  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { const n = Math.round(Number(inp.value)); if (n >= 1 && n <= 20) setSetting('video', 'seconds', String(n)); } });
+  if (inp) inp.addEventListener('keydown', e => { if (e.key === 'Enter') { const n = Math.round(Number(inp.value)); if (n >= 1 && n <= max) setSetting('video', 'seconds', String(n)); } });
 }
 function cameraPop(el) {
   const cur = S.preset.camera;
@@ -240,8 +279,9 @@ function advPop(el) {
   const p = openPop(el, `<h4>Seed</h4><div class="row"><input class="field num" id="seedIn" type="number" min="-1" value="${S.seed}" style="width:150px">
       <button class="btn icon" title="Random every time" onclick="app.randomSeed()">${ic('dice')}</button></div>
     <div class="note">-1 picks a new seed each time. Reuse a seed with the same prompt to repeat a result.</div>` +
-    (kind() === 'video' ? '<h4>Frame rate</h4>' + optList([24, 25, 30].map(f => ({ label: f + ' fps', sub: f === 24 ? 'film' : f === 30 ? 'smooth' : 'PAL',
-      on: `app.setSetting('video','fps',${f})`, active: S.video.fps === f }))) : '') +
+    (kind() !== 'video' ? '' : can().fps.length > 1 ? '<h4>Frame rate</h4>' + optList(can().fps.map(f => ({ label: f + ' fps', sub: f === 24 ? 'film' : f === 30 ? 'smooth' : 'PAL',
+      on: `app.setSetting('video','fps',${f})`, active: S.video.fps === f })))
+      : `<h4>Frame rate</h4><div class="note">${esc(picked('video').name)} always makes ${can().fps[0]} frames a second.</div>`) +
     '<h4>Recipes</h4>' + optList([{ label: 'Paste a recipe', icon: 'copy', sub: 'or paste it into the prompt', on: 'app.pasteRecipeDialog()' }]));
   if (!p) return;
   p.querySelector('#seedIn').addEventListener('input', e => { const n = parseInt(e.target.value, 10); S.seed = isNaN(n) ? -1 : n; drawBar(); });
@@ -262,10 +302,12 @@ function attach(which, path, url) {
   if (which === 'newelement') { app.onElementImage({ path, url }); return; }
   if (which === 'ref') {
     if (refs.some(r => r.path === path)) return;
-    if (refs.length >= 10) { toast('Use at most 10 reference images.', 'bad'); return; }
+    if (!can('image').refs) { toast(`${picked('image').name} draws from text only. Choose FLUX Klein to use reference images.`, 'bad'); return; }
+    if (refs.length >= can('image').refs) { toast(`Use at most ${can('image').refs} reference images.`, 'bad'); return; }
     refs.push({ path, url });
     if (mode !== 'image') setMode('image');
   } else {
+    if (mode === 'video' && !can('video')[which]) { toast(`${picked('video').name} does not take ${which === 'look' ? 'a look reference' : `${which === 'end' ? 'an' : 'a'} ${which} frame`}.`, 'bad'); return; }
     slots[which] = { path, url };
     if (mode !== 'video') setMode('video');
   }
@@ -280,7 +322,8 @@ function addPop(el, which) {
     { label: 'From uploads', icon: 'folder', on: `app.openLib('uploads','${which}')` },
     { note: 'You can also drop images on this box or paste them.' }]), true);
 }
-const dropTarget = () => mode === 'image' ? 'ref' : mode === 'video' ? (slots.start ? (slots.end ? 'look' : 'end') : 'start') : null;
+// A dropped picture goes to the first free slot the model takes.
+const dropTarget = () => mode === 'image' ? 'ref' : mode === 'video' ? (['start', 'end', 'look'].filter(k => can()[k]).find(k => !slots[k]) || 'start') : null;
 let dragDepth = 0;
 addEventListener('dragenter', e => { if ([...e.dataTransfer.types].includes('Files')) { dragDepth++; $('dock').classList.add('drop'); } });
 addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; $('dock').classList.remove('drop'); } });
@@ -345,6 +388,7 @@ async function submitJob() {
   const prompt = $('prompt').value.trim();
   if (!prompt) { $('prompt').focus(); toast('Write a prompt first.'); return; }
   const s = S[kind()], p = S.preset;
+  if (kind() === 'video' && can().start === 'required' && !slots.start) { toast(`${picked('video').name} animates a picture: add a start frame first.`, 'bad'); return; }
   const body = kind() === 'image'
     ? { prompt, size: s.aspect, quality: s.quality, model: s.model, count: s.count, seed: S.seed, refs: refs.map(r => r.path), style: p.style, genre: p.genre, color: p.color }
     : { prompt, size: s.aspect, res: s.res, quality: s.quality, model: s.model, seconds: s.seconds, fps: s.fps, count: s.count, seed: S.seed, ...p,

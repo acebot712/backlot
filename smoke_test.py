@@ -1024,6 +1024,22 @@ def main():
                              and api["paths"]["/api/video"]["post"]["responses"]["200"]["content"]["application/json"]["schema"]["items"]
                              == {"$ref": "#/components/schemas/Job"}, json.dumps(shapes.get("Job"))[:200]))
 
+        # what each model can do is stated once (presets) and both the page's controls and the refusals follow it
+        vcan = {m["id"]: m["can"] for m in opts["video_models"]}
+        ican = {m["id"]: m["can"] for m in opts["image_models"]}
+        results.append(check("each model says what it can take and make",
+                             vcan["ltx"]["sound"] and vcan["ltx"]["look"] and vcan["ltx"]["max_seconds"] == 20 and "1080p" in vcan["ltx"]["sizes"]
+                             and vcan["wan"]["start"] == "required" and vcan["wan"]["end"] and not vcan["wan"]["sound"]
+                             and vcan["wan5b"]["start"] == "optional" and not vcan["wan5b"]["end"] and vcan["wan5b"]["max_seconds"] == 5
+                             and ican["flux"]["refs"] == 10 and ican["noobai"]["refs"] == 0, json.dumps(vcan)))
+        frame = str(images / img["result"]["file"])
+        tries = {"wan without a start frame": {"model": "wan"}, "wan5b with an end frame": {"model": "wan5b", "end_image": frame},
+                 "wan5b with a look reference": {"model": "wan5b", "look_image": frame}, "wan5b longer than it makes": {"model": "wan5b", "seconds": "6"},
+                 "wan at 1080p": {"model": "wan", "image": frame, "res": "1080p"}}
+        refused = {k: http_error(lambda b=b: call("/api/video", dict({"prompt": "x", "seconds": "2"}, **b))) for k, b in tries.items()}
+        results.append(check("a video request beyond what its model can do is refused in a sentence that names the model",
+                             all(code == 400 and "Wan 2.2" in (detail or "") for code, detail in refused.values()), json.dumps(refused)))
+
         # UI overhaul features: camera presets, enhance prompt, area (mask) edit
         results.append(check("options list cameras and speed effects", "orbit" in opts.get("cameras", []) and "slowmo" in opts["tempos"], str(opts.get("cameras"))))
         cam = wait(call("/api/video", {"prompt": "a test clip", "seconds": "2", "camera": "orbit", "tempo": "slowmo"})[0]["id"])

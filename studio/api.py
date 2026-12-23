@@ -16,7 +16,7 @@ from .flux import comfy_up, model_installed
 from .jobs import enqueue, jobs, lock, update, workflows
 from .llm import ENHANCE_SYSTEM
 from .presets import (ASPECTS, CAMERAS, COLORS, GENRES, IMAGE_MODELS, IMAGE_SIZES, LANGUAGES, STYLES, TEMPOS, VIDEO_MODELS, VIDEO_SIZES,
-                      check_video_settings, resolve)
+                      check_video_settings, image_can, resolve, video_can)
 from .settings import IMAGE_DIR, NAME, PORT, STATIC, TEST_MODE, UPLOAD_DIR, VIDEO_DIR
 
 app = FastAPI(title=NAME)
@@ -215,7 +215,7 @@ def new_image(r: ImageReq):
         raise HTTPException(400, "Unknown image model.")
     if r.model != "flux":
         name = IMAGE_MODELS[r.model]
-        if r.refs or r.size == "ref" or r.edit_of:
+        if not image_can(r.model)["refs"] and (r.refs or r.size == "ref" or r.edit_of):
             raise HTTPException(400, f"{name} makes images from text only. Remove the reference images, or use FLUX Klein.")
         if not TEST_MODE and not model_installed(r.model):
             raise HTTPException(400, f"{name} is not installed on this Mac.")
@@ -238,16 +238,18 @@ def new_video(r: VideoReq):
     check_count(r.count)
     if r.model not in VIDEO_MODELS:
         raise HTTPException(400, "Unknown video model.")
+    name, can = VIDEO_MODELS[r.model], video_can(r.model)  # what this model takes and makes (presets.VIDEO_CAN)
+    if can["start"] == "required" and not r.image:
+        raise HTTPException(400, f"{name} animates a picture: add a start frame, or use Wan 2.2 5B or LTX-2.5.")
+    if r.image and not can["start"]:
+        raise HTTPException(400, f"{name} does not take a start frame. Remove it, or use another model.")
+    if r.end_image and not can["end"]:
+        raise HTTPException(400, f"{name} does not take an end frame. Remove it, or use Wan 2.2 or LTX-2.5.")
+    if r.look_image and not can["look"]:
+        raise HTTPException(400, f"{name} does not take a look reference. Remove it, or use LTX-2.5.")
+    if r.res not in can["sizes"] or (r.seconds != "auto" and float(r.seconds) > can["max_seconds"]):
+        raise HTTPException(400, f"{name} makes clips of up to {can['max_seconds']} seconds, at {' or '.join(can['sizes'])}.")
     if r.model != "ltx":
-        name = VIDEO_MODELS[r.model]
-        if r.model == "wan" and not r.image:
-            raise HTTPException(400, f"{name} animates a picture: add a start frame, or use Wan 2.2 5B or LTX-2.5.")
-        if r.model == "wan5b" and r.end_image:
-            raise HTTPException(400, f"{name} does not take an end frame. Remove it, or use Wan 2.2.")
-        if r.look_image:
-            raise HTTPException(400, f"{name} does not take a look reference. Remove it, or use LTX-2.5.")
-        if r.res == "1080p" or (r.seconds != "auto" and float(r.seconds) > wan.WAN_MAX_SECONDS):
-            raise HTTPException(400, f"{name} makes clips of up to {wan.WAN_MAX_SECONDS} seconds, at 720p or smaller.")
         if not TEST_MODE and not wan.installed(r.model):
             raise HTTPException(400, f"{name} is not installed on this Mac.")
     for f, label in ((r.image, "Start image"), (r.end_image, "End frame"), (r.look_image, "Look reference")):
@@ -573,10 +575,11 @@ def options():
     return {"name": NAME, "styles": list(STYLES), "genres": GENRES, "colors": list(COLORS), "tempos": list(TEMPOS), "cameras": list(CAMERAS),
             "languages": LANGUAGES, "aspects": ASPECTS, "video_sizes": VIDEO_SIZES,
             "image_sizes": {a: IMAGE_SIZES[a] for a in ASPECTS},
-            "video_models": [{"id": k, "name": v, "installed": ready["video"] if k == "ltx" else TEST_MODE or wan.installed(k)}
-                             for k, v in VIDEO_MODELS.items()],
-            "image_models": [{"id": k, "name": v, "installed": ready["image"] if k == "flux" else TEST_MODE or model_installed(k)}
-                             for k, v in IMAGE_MODELS.items()],
+            # each model with what it can take and make ("can"): the page shows only the controls that apply
+            "video_models": [{"id": k, "name": v, "installed": ready["video"] if k == "ltx" else TEST_MODE or wan.installed(k),
+                              "can": video_can(k)} for k, v in VIDEO_MODELS.items()],
+            "image_models": [{"id": k, "name": v, "installed": ready["image"] if k == "flux" else TEST_MODE or model_installed(k),
+                              "can": image_can(k)} for k, v in IMAGE_MODELS.items()],
             # which of setup's models are here, and for each mode that cannot run yet, the sentence that says how to get it
             "setup": ready}
 
