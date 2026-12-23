@@ -64,6 +64,12 @@ Updated 2026-12-23. Model setup, measured timings and commands below the app lay
 - For the live view the `workflow` field also takes `group` (the part of the workflow a Job belongs to) and `plan` (every step as `{"step", "group"}` in order; enough to send with one Job), so steps not queued yet show with their names in the right place. `/api/jobs` `workflows` entries add `steps` (`{"step", "group", "job"}` in plan order, `job` null until queued) and `groups` (per group `total`, `done`, `running`, `queued`, `failed`, `cancelled`).
 - `smoke_test.py` `workflow_checks`: an image, a video and a Director render in one workflow, grouped with done and remaining counts; a second workflow with groups and a plan.
 
+## Queue and memory (2026-12-23)
+- The worker keeps Jobs for the loaded model together (`studio/jobs.py` `next_job`, `engine`): when the first waiting Job needs a different model from the one in memory, the nearest waiting Job that can use the loaded model runs first. Nothing overtakes a plan, Enhance or outline, and a Job overtaken 6 times (`MAX_PASSED`) runs next. Still one Job at a time. Not measured on real models: the saving is the unload and reload that alternating Jobs caused. The Queue drawer still lists Jobs in the order queued, so the order they run in can differ from it.
+- `/api/jobs` adds `memory`: `{"swap_gb"}` when macOS reports memory pressure or 8 GB or more is in swap, else null (`studio/media.py` `memory_tight`, read at most every 10 s, null in test mode). The composer says so under the prompt in Video, Director and Film modes while nothing is developing.
+- The frozen-picture check on a finished video (`studio/pipeline.py` `note_freeze`) runs in its own thread, so the next Job starts at once; `result.freeze` appears a moment after the Job is done.
+- Not built: batching several images in one pass (needs a timing test of 4 at once against 4 singles first; gains on Apple GPUs are often small), assembly Jobs (ffmpeg only) running beside a model Job, and a second worker on another machine.
+
 ## Higgsfield
 - The full Higgsfield connector (`mcp.higgsfield.ai/mcp`) works in new and forked sessions. Paid generations need the owner's approval. Its `/anime-studio` reference guides are free to read with `get_preset_instructions` and were the source for the planner rewrite.
 - Taken from their model catalog into the planner prompt: genre-driven camera grammar (Cinema Studio genres), one move per shot, optional slow-motion beat at the payoff.

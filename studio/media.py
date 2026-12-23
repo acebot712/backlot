@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 from .errors import Refused
-from .settings import IMAGE_DIR
+from .settings import IMAGE_DIR, TEST_MODE
 
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")  # what can be uploaded and used as a reference
 
@@ -46,6 +46,27 @@ def freeze_check(video):
         ends.append(int(d.group(1)) * 3600 + int(d.group(2)) * 60 + float(d.group(3)))
     spans = [e - s for s, e in zip(starts, ends)]
     return {"longest": round(max(spans, default=0.0), 1), "total": round(sum(spans), 1)}
+
+
+_memory = {"at": 0.0, "value": None}
+
+
+def memory_tight():
+    """{"swap_gb"} when this Mac is short of memory (macOS reports memory pressure, or 8 GB or more is in swap), else
+    None. A large model loaded into a full Mac runs many times slower. Read at most every 10 seconds; None in test mode."""
+    if TEST_MODE:
+        return None
+    if time.time() - _memory["at"] > 10:
+        try:
+            out = subprocess.run(["sysctl", "-n", "kern.memorystatus_vm_pressure_level", "vm.swapusage"],
+                                 capture_output=True, text=True, timeout=5).stdout
+            level = int(out.split()[0])
+            swap = float(re.search(r"used = ([\d.]+)M", out).group(1)) / 1024
+            _memory["value"] = {"swap_gb": round(swap, 1)} if level >= 2 or swap >= 8 else None
+        except Exception:  # noqa: BLE001 - a notice only: never fail the job list over it
+            _memory["value"] = None
+        _memory["at"] = time.time()
+    return _memory["value"]
 
 
 def stamped(prefix, job, ext):

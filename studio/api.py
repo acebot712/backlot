@@ -572,7 +572,7 @@ def options():
 def list_jobs():
     with lock:
         data = sorted(jobs.values(), key=lambda j: j["created"], reverse=True)
-    return {"jobs": data, "workflows": workflows(), "comfy": comfy_up()}
+    return {"jobs": data, "workflows": workflows(), "comfy": comfy_up(), "memory": media.memory_tight()}
 
 
 @app.post("/api/jobs/{job_id}/cancel")

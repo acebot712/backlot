@@ -140,6 +140,10 @@ function drawHint() {
   const run = running(), waiting = waitingCount(), gap = notInstalled();
   $('dhint').classList.toggle('warn', !!gap);
   if (gap) { $('dhint').innerHTML = ic('alert', 'sm') + ' ' + esc(gap); return; }
+  if (mode !== 'image' && store.memory && !run) {  // a video model loaded into a full Mac runs many times slower
+    $('dhint').innerHTML = ic('alert', 'sm') + ' ' + esc(`This Mac is short of memory (${store.memory.swap_gb} GB in swap), so video will be slow. Quitting other apps first helps.`);
+    return;
+  }
   const t = run ? `Developing now, ready in ${approx(remaining(run))}${waiting ? ` · ${waiting} waiting` : ''}. Keep creating, new ideas wait in line.`
     : mode === 'director' ? 'Say who, where and what happens. Backlot plans the shot and you approve it before it renders.'
     : mode === 'video' ? 'Add a start frame to animate a picture, or just describe the clip.' : 'Everything is made on this Mac. Nothing is uploaded.';

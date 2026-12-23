@@ -15,6 +15,7 @@ export async function refresh() {
   let data;
   try { data = await api('/api/jobs'); } catch { return; }
   store.comfy = data.comfy;
+  store.memory = data.memory || null;
   setJobs(data.jobs);
   store.workflows = data.workflows || [];
   indexFrames();

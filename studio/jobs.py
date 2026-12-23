@@ -1,4 +1,5 @@
-"""The Job store: every Job by id, the queue, saving to jobs.json, and the worker loop that runs Jobs one at a time."""
+"""The Job store: every Job by id, the queue, saving to jobs.json, and the worker loop that runs Jobs one at a time.
+The worker keeps Jobs for the model that is already loaded together (next_job), so models are loaded less often."""
 import json
 import os
 import random
@@ -142,6 +143,44 @@ def keep_awake():
         return None
 
 
+MAX_PASSED = 6  # how many times a waiting Job may be overtaken before it runs next whatever is loaded
+last_engine = {"name": None}  # the model the last Job left in memory
+
+
+def engine(job):
+    """The model a Job needs in memory, as a name to compare; None for a Job that loads several or none (a Director
+    Shot, an assembly)."""
+    kind, p = job["type"], job["params"]
+    if kind == "image":
+        return f"image:{p.get('model') or 'flux'}:{'max' if p.get('quality') == 'max' else 'fast'}"
+    if kind == "video":
+        return f"video:{p.get('model') or 'ltx'}"
+    if kind == "extend":
+        return "video:ltx"
+    if kind in ("plan", "enhance", "outline"):
+        return "llm"
+    return None
+
+
+def next_job():
+    """Take the next Job off the queue (call with the lock held). Usually the first one. When the first needs a
+    different model from the one loaded, the nearest waiting Job that can use the loaded model goes first, so the model
+    is not unloaded and loaded again in between. Nothing overtakes a plan, Enhance or outline (the Creator is waiting on
+    it), and a Job overtaken MAX_PASSED times runs next."""
+    held = lambda j: engine(j) == "llm" or j.get("passed", 0) >= MAX_PASSED
+    pick, loaded = 0, last_engine["name"]
+    if loaded and engine(jobs[queue[0]]) != loaded and not held(jobs[queue[0]]):
+        for i, jid in enumerate(queue[1:], 1):
+            if engine(jobs[jid]) == loaded:
+                pick = i
+                break
+            if held(jobs[jid]):
+                break
+    for jid in queue[:pick]:
+        jobs[jid]["passed"] = jobs[jid].get("passed", 0) + 1
+    return queue.pop(pick)
+
+
 def worker(runners, after_done, after_stop=None):
     """Run queued Jobs one at a time, forever: runners maps a Job type to its runner, after_done(job, result) runs when
     a Job finished, after_stop(job) when it failed or was cancelled. Every failure is stored on the Job for the Creator
@@ -149,7 +188,7 @@ def worker(runners, after_done, after_stop=None):
     while True:
         wake.wait()
         with lock:
-            job_id = queue.pop(0) if queue else None
+            job_id = next_job() if queue else None
             if not queue:
                 wake.clear()
         if not job_id:
@@ -158,6 +197,7 @@ def worker(runners, after_done, after_stop=None):
         if job.get("cancel"):
             continue
         current["id"] = job_id
+        last_engine["name"] = engine(job)
         update(job_id, status="running", started=time.time(), stage="Starting", progress=0.0)
         awake = keep_awake()
         try:

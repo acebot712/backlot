@@ -21,6 +21,13 @@ RUNNERS = {
 }
 
 
+def note_freeze(job, file):
+    """Keep on a finished video Job how long its picture stands still. ffmpeg only, so it does not hold the queue."""
+    freeze = media.freeze_check(VIDEO_DIR / file)
+    if freeze:
+        update(job["id"], result=dict(job["result"], freeze=freeze))
+
+
 def after_done(job, result):
     """A finished Scene Shot or Scene Extend takes its place in its Scene; a finished Edit becomes a version of its image."""
     if job["type"] == "director" and job["params"].get("scene"):
@@ -28,10 +35,8 @@ def after_done(job, result):
     if job["type"] == "extend" and job["params"].get("scene_extend"):
         scenes.link_extend(job)
     edits.add_version(job, result)
-    if str(result.get("file", "")).endswith(".mp4"):  # every finished video: note where its picture stands still
-        freeze = media.freeze_check(VIDEO_DIR / result["file"])
-        if freeze:
-            update(job["id"], result=dict(job["result"], freeze=freeze))
+    if str(result.get("file", "")).endswith(".mp4"):  # every finished video: note where its picture stands still,
+        threading.Thread(target=note_freeze, args=(job, result["file"]), daemon=True).start()  # while the next Job starts
 
 
 def start_worker():

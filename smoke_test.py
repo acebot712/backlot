@@ -659,6 +659,42 @@ def scene_edit_checks(results, scene_id, shots, brief):
     return [d["id"], d2b["id"]], call(f"/api/scenes/{sid}")["assemblies"]
 
 
+def queue_order_checks():
+    """The worker keeps Jobs for the loaded model together. Runs jobs.next_job on a made-up queue in a test-mode Python
+    of its own; nothing is rendered or saved."""
+    code = """
+import json
+from studio import jobs
+def order(kinds, loaded):
+    jobs.jobs.clear(); jobs.queue.clear(); jobs.last_engine["name"] = loaded
+    for i, (t, p) in enumerate(kinds):
+        jobs.jobs[str(i)] = {"id": str(i), "type": t, "params": p}; jobs.queue.append(str(i))
+    out = []
+    while jobs.queue:
+        j = jobs.jobs[jobs.next_job()]; jobs.last_engine["name"] = jobs.engine(j); out.append(int(j["id"]))
+    return out
+img, vid, wan, plan, shot = ("image", {}), ("video", {}), ("video", {"model": "wan"}), ("plan", {}), ("director", {})
+print("RESULT " + json.dumps({
+    "grouped": order([img, vid, img, vid, img], None),
+    "loaded_first": order([vid, img, vid], "image:flux:fast"),
+    "models_apart": order([vid, wan, vid, wan], "video:wan"),
+    "plan_holds": order([vid, plan, img], "image:flux:fast"),
+    "shot_waits_its_turn": order([shot, img, shot], "image:flux:fast"),
+    "capped": order([vid] + [img] * 9, "image:flux:fast"),
+}))
+"""
+    r = subprocess.run([sys.executable, "-c", code], cwd=APP, capture_output=True, text=True, timeout=60,
+                       env=dict(os.environ, STUDIO_TEST="1"))
+    line = next((l for l in r.stdout.splitlines() if l.startswith("RESULT ")), "RESULT {}")
+    o = json.loads(line[7:])
+    return [check("the queue keeps Jobs for the loaded model together, so models are loaded less often",
+                  o.get("grouped") == [0, 2, 4, 1, 3] and o.get("loaded_first") == [1, 0, 2] and o.get("models_apart") == [1, 3, 0, 2],
+                  json.dumps(o) + r.stderr[-400:]),
+            check("nothing overtakes a plan, and a Job overtaken 6 times runs next",
+                  o.get("plan_holds") == [0, 1, 2] and o.get("shot_waits_its_turn") == [1, 0, 2]
+                  and o.get("capped") == [1, 2, 3, 4, 5, 6, 0, 7, 8, 9], json.dumps(o))]
+
+
 def installed_checks():
     """A Job whose model is not installed is refused in plain words before it is queued. Runs installed.py against
     temporary folders in a test-mode Python of its own, with the test-mode pass switched off."""
@@ -798,6 +834,7 @@ def main():
     results += install_test.run()
     results += stall_checks()
     results += installed_checks()
+    results += queue_order_checks()
     srv = start_server()
     try:
         test_cfg = APP / ".test" / "config.json"
@@ -919,6 +956,12 @@ def main():
                              dv.get("start_image") == str(files[0]) and dv.get("end_image") == str(files[1]), json.dumps(ri)[:400]))
         results.append(check("director final frame gets Element references only, never the start frame",
                              "refs" in ff and ff.get("refs") == sf.get("refs") and str(files[0]) not in ff["refs"], json.dumps(ri)[:400]))
+        for _ in range(40):  # noted just after the Job is done, off the queue
+            if r.get("freeze"):
+                break
+            time.sleep(0.25)
+            r = call("/api/jobs")["jobs"]
+            r = next(j for j in r if j["id"] == d["id"])["result"]
         results.append(check("a finished video is checked for frozen stretches: the stand-in Director video is one still image",
                              (r.get("freeze") or {}).get("longest", 0) >= 2.5 and r["freeze"]["total"] == r["freeze"]["longest"],
                              json.dumps(r.get("freeze"))))
