@@ -5,9 +5,10 @@ import threading
 import time
 from functools import partial
 
-from . import edits, flux, jobs, runners, scenes
+from . import edits, flux, jobs, media, runners, scenes
 from .director import run_director
 from .jobs import current, lock, queue, save_state, update
+from .settings import VIDEO_DIR
 
 RUNNERS = {
     "image": runners.run_image,
@@ -27,6 +28,10 @@ def after_done(job, result):
     if job["type"] == "extend" and job["params"].get("scene_extend"):
         scenes.link_extend(job)
     edits.add_version(job, result)
+    if str(result.get("file", "")).endswith(".mp4"):  # every finished video: note where its picture stands still
+        freeze = media.freeze_check(VIDEO_DIR / result["file"])
+        if freeze:
+            update(job["id"], result=dict(job["result"], freeze=freeze))
 
 
 def start_worker():

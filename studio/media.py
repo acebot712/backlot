@@ -19,6 +19,35 @@ def video_result(name):
     return {"kind": "video", "file": name, "url": f"/files/videos/{name}"}
 
 
+# A stretch counts as frozen when the picture changes by less than FREEZE_NOISE (mean difference between frames, 0 to 1)
+# for at least FREEZE_SECONDS. Measured on nine real renders: none has such a stretch even at 0.01, and good ones only
+# start to count at 0.02, so 0.005 flags a picture that has stopped without flagging slow motion.
+FREEZE_NOISE = 0.005
+FREEZE_SECONDS = 1.5
+
+
+def freeze_check(video):
+    """Where a finished video stands still: {"longest", "total"} in seconds over its frozen stretches (0 and 0 when it
+    keeps moving), or None when ffmpeg could not read it. A note for the Creator; it never fails a Job."""
+    try:
+        log = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(video), "-an",
+                              "-vf", f"freezedetect=n={FREEZE_NOISE}:d={FREEZE_SECONDS}", "-f", "null", "-"],
+                             capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if log.returncode != 0:
+        return None
+    starts = [float(x) for x in re.findall(r"freeze_start: ([0-9.]+)", log.stderr)]
+    ends = [float(x) for x in re.findall(r"freeze_end: ([0-9.]+)", log.stderr)]
+    if len(starts) > len(ends):  # frozen to the last frame: ffmpeg reports the start only, so the video's length ends it
+        d = re.search(r"Duration: (\d+):(\d+):([0-9.]+)", log.stderr)
+        if not d:
+            return None
+        ends.append(int(d.group(1)) * 3600 + int(d.group(2)) * 60 + float(d.group(3)))
+    spans = [e - s for s, e in zip(starts, ends)]
+    return {"longest": round(max(spans, default=0.0), 1), "total": round(sum(spans), 1)}
+
+
 def stamped(prefix, job, ext):
     """An output name with the time and the job: prefix_YYYYmmdd_HHMMSS_<job id start>.ext"""
     return f"{prefix}_{time.strftime('%Y%m%d_%H%M%S')}_{job['id'][:6]}.{ext}"

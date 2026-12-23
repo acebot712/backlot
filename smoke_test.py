@@ -649,6 +649,9 @@ def main():
                              dv.get("start_image") == str(files[0]) and dv.get("end_image") == str(files[1]), json.dumps(ri)[:400]))
         results.append(check("director final frame gets Element references only, never the start frame",
                              "refs" in ff and ff.get("refs") == sf.get("refs") and str(files[0]) not in ff["refs"], json.dumps(ri)[:400]))
+        results.append(check("a finished video is checked for frozen stretches: the stand-in Director video is one still image",
+                             (r.get("freeze") or {}).get("longest", 0) >= 2.5 and r["freeze"]["total"] == r["freeze"]["longest"],
+                             json.dumps(r.get("freeze"))))
         retry_checks(results, brief, pl, images)
         scene_id, assembly_id, scene_shots = scene_checks(results, brief, d)
         scene_entries, scene_assemblies = scene_edit_checks(results, scene_id, scene_shots, brief)
