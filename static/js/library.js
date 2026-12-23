@@ -1,22 +1,21 @@
-// The Library sheet: Elements (@Name), uploads, results, liked images and templates.
+// The Library sheet: Elements (@Name), Uploads, Generations, Liked and Templates.
+import { app, provide } from './app.js';
 import { api, post, del } from './api.js';
 import { store, loadElements } from './store.js';
 import { cap } from './catalog.js';
 import { $, esc, ic, toast, fail, ask, openPop, closePop, optList } from './ui.js';
-import { attach, insertAtEnd, loadTemplate, pickFile } from './composer.js';
-import { closeViewer } from './viewer.js';
 
 let libTab = 'elements', libCat = 'all', libNew = null, libQuery = '', libFor = null;
 export const libraryOpen = () => !!$('libWrap');
 
 // forSlot: when set (ref, start, end, look), choosing an image attaches it there directly.
-export async function openLib(t, forSlot = null) {
+async function openLib(t, forSlot = null) {
   closePop(); libTab = t; libNew = null; libQuery = ''; libFor = forSlot;
   closeLib();
   const w = document.createElement('div'); w.className = 'sheet-wrap'; w.id = 'libWrap';
   w.onclick = e => { if (e.target === w) closeLib(); };
   w.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-label="Library"><div class="sheet-top">
-    <nav class="views" id="ltabs">${[['elements', 'Elements'], ['uploads', 'Uploads'], ['generations', 'Results'], ['liked', 'Liked'], ['templates', 'Templates']]
+    <nav class="views" id="ltabs">${[['elements', 'Elements'], ['uploads', 'Uploads'], ['generations', 'Generations'], ['liked', 'Liked'], ['templates', 'Templates']]
       .map(([k, l]) => `<button data-t="${k}">${l}</button>`).join('')}</nav>
     <label class="search"><svg class="i"><use href="#i-search"/></svg><span class="sr">Search</span><input class="field" id="libSearch" type="search" placeholder="Search"></label>
     <button class="btn icon ghost" onclick="app.closeLib()" aria-label="Close">${ic('x')}</button></div><div class="sheet-body" id="libBody"></div></div>`;
@@ -35,11 +34,11 @@ async function drawLib() {
   if (libTab === 'elements') { body.innerHTML = await elementsView(); return; }
   const items = await imageItems();
   body.innerHTML = `<div class="lib">${libTab === 'uploads' ? `<button class="ltile new" onclick="app.pickFile('libupload')"><span class="circ">${ic('upload')}</span>Upload images</button>` : ''}` +
-    (items.length ? '' : `<div class="libhint">${libTab === 'liked' ? 'Like an image result to keep it here.' : libTab === 'generations' ? 'No images yet.' : ''}</div>`) +
+    (items.length ? '' : `<div class="libhint">${libTab === 'liked' ? 'Like an image to keep it here.' : libTab === 'generations' ? 'No images yet.' : ''}</div>`) +
     items.map((it, i) => `<button class="ltile" data-i="${i}"><img src="${it.url}" alt="" loading="lazy"><div>${esc(it.title)}</div></button>`).join('') + '</div>';
   body.querySelectorAll('.ltile[data-i]').forEach(t => t.onclick = () => {
     const it = items[t.dataset.i];
-    if (libFor) { attach(libFor, it.path, it.url); closeLib(); return; }
+    if (libFor) { app.attach(libFor, it.path, it.url); closeLib(); return; }
     usePop(t, it);
   });
 }
@@ -53,9 +52,9 @@ async function imageItems() {
   return libQuery ? items.filter(it => it.title.toLowerCase().includes(libQuery) || it.path.toLowerCase().includes(libQuery)) : items;
 }
 
-// ---------- using an image from the Library (or from a result)
+// ---------- using an image from the Library (or from a Generation)
 let using = null;
-export function usePop(el, it) {
+function usePop(el, it) {
   using = it;
   const as = slot => `app.useImageAs('${slot}')`;
   openPop(el, optList([{ h: 'Use this image' },
@@ -65,9 +64,9 @@ export function usePop(el, it) {
     { label: 'As video look reference', icon: 'eye', on: as('look') },
     { label: 'Save as element', icon: 'at', on: 'app.saveUsedAsElement()' }]));
 }
-function useImageAs(slot) { attach(slot, using.path, using.url); closePop(); closeLib(); closeViewer(); }
-function saveUsedAsElement() { const it = using; closePop(); closeViewer(); openLib('elements').then(() => startNewElement(it)); }
-export const onLibraryUpload = () => drawLib();
+function useImageAs(slot) { app.attach(slot, using.path, using.url); closePop(); closeLib(); app.closeViewer(); }
+function saveUsedAsElement() { const it = using; closePop(); app.closeViewer(); openLib('elements').then(() => startNewElement(it)); }
+const onLibraryUpload = () => drawLib();
 
 // ---------- Elements
 const CATS = [['all', 'All', 'at'], ['character', 'Characters', 'user'], ['location', 'Locations', 'pin'], ['prop', 'Props', 'cube']];
@@ -87,18 +86,18 @@ function elementPop(el, id) {
     { label: 'Insert @' + e.name + ' in the prompt', icon: 'at', on: `app.insertElement('${e.name}')` },
     { label: 'Delete element', icon: 'trash', on: `app.delElement('${id}')` }]));
 }
-function insertElement(name) { insertAtEnd('@' + name + ' '); closePop(); closeLib(); }
+function insertElement(name) { app.insertAtEnd('@' + name + ' '); closePop(); closeLib(); }
 async function delElement(id) {
   const e = store.elements.find(x => x.id === id); closePop();
   if (!await ask(`Delete @${e.name}?`, `Prompts that use @${e.name} will no longer find it. Images already made are not affected.`, 'Delete', true)) return;
   try { await del('/api/elements/' + id); drawLib(); } catch (err) { fail(err); }
 }
-export function startNewElement(img) {
+function startNewElement(img) {
   libTab = 'elements';
   libNew = { kind: libCat === 'all' ? 'character' : libCat, image: img ? { path: img.path, url: img.url } : null, name: '' };
   drawLib();
 }
-export function onElementImage(image) { libNew.image = image; drawLib(); }
+function onElementImage(image) { libNew.image = image; drawLib(); }
 function setNewElement(key, value) { libNew[key] = value; }
 function cancelNewElement() { libNew = null; drawLib(); }
 function newElementForm() {
@@ -138,9 +137,9 @@ function templatesView() {
   return `<div class="lib">` + list.map(x => `<button class="ltile tpl" onclick="app.useTemplate(${TEMPLATES.indexOf(x)})"><b>${esc(x.t)}</b>
     <span>${x.photo ? 'Uses your photo' : 'Text only'} · ${x.a}</span></button>`).join('') + '</div>';
 }
-function useTemplate(i) { closeLib(); loadTemplate(TEMPLATES[i]); }
+function useTemplate(i) { closeLib(); app.loadTemplate(TEMPLATES[i]); }
 
-export const actions = {
-  openLib, closeLib, useImageAs, saveUsedAsElement, setLibCat, elementPop, insertElement, delElement, startNewElement,
-  setNewElement, cancelNewElement, saveElement, useTemplate,
-};
+provide('library', {
+  openLib, closeLib, usePop, useImageAs, saveUsedAsElement, onLibraryUpload, onElementImage, setLibCat, elementPop, insertElement,
+  delElement, startNewElement, setNewElement, cancelNewElement, saveElement, useTemplate,
+});

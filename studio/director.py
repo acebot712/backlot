@@ -168,14 +168,14 @@ def approved_plan(raw):
     return plan
 
 
-def queue_render(params, plan, plan_id, seed, frames=None):
+def queue_render(params, plan, plan_id, seed, frames=None, workflow=None):
     """Queue the render of an approved Plan; the plan job (if any) remembers which render it became. frames (from
-    kept_frames) are a failed try's finished frames for this render to reuse."""
+    kept_frames) are a failed try's finished frames for this render to reuse. workflow marks it as a workflow step."""
     params["plan"] = plan
     if frames:
         params["frames"] = frames
     params["prompt"] = plan["title"] or plan["motion"][:80]
-    job = enqueue("director", params, seed)
+    job = enqueue("director", params, seed, workflow=workflow)
     if plan_id and plan_id in jobs:
         update(plan_id, rendered=job["id"])
     return job

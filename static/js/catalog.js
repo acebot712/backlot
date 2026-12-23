@@ -3,7 +3,7 @@
 export const cap = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 
 // sizes saved before aspect ratios existed
-export const LEGACY = { landscape: '16:9', portrait: '9:16', square: '1:1', photo: '4:3', 'photo-portrait': '3:4' };
+const LEGACY = { landscape: '16:9', portrait: '9:16', square: '1:1', photo: '4:3', 'photo-portrait': '3:4' };
 export const aspectName = size => LEGACY[size] || size;
 
 const LABEL = {
@@ -35,7 +35,23 @@ export const CAMS = [
 export const camLabel = k => (CAMS.find(c => c[0] === k) || [k, cap(k)])[1];
 export const lab = (k, v) => v === 'auto' ? 'Auto' : k === 'camera' ? camLabel(v) : (LABEL[k] && LABEL[k][v]) || cap(String(v).replace(/-/g, ' '));
 
-export const SHAPES = { '16:9': 'Wide', '9:16': 'Tall', '1:1': 'Square', '4:3': 'Classic', '3:4': 'Portrait', '21:9': 'Cinema', ref: 'Same as photo' };
+const SHAPES = { '16:9': 'Wide', '9:16': 'Tall', '1:1': 'Square', '4:3': 'Classic', '3:4': 'Portrait', '21:9': 'Cinema', ref: 'Same as photo' };
 export const shapeName = a => SHAPES[a] || a;
 export const SIZE_NAME = { '480p': 'Small', '720p': 'Medium', '1080p': 'Large' };
 export const PRESET_KEYS = ['style', 'genre', 'color', 'tempo', 'language', 'camera'];
+
+// whole ideas for Surprise me, and the first-run suggestions
+export const SURPRISE = {
+  image: ['A red fox asleep on a stack of old books in a lamplit library', 'A tiny greenhouse on a windowsill at sunrise, dew on the glass',
+          'A lighthouse keeper feeding cats during a storm', 'A paper boat sailing down a flooded city street at night, neon reflections',
+          'An astronaut picnicking on the moon with a checkered blanket', 'A bakery run by owls, warm bread on wooden shelves',
+          'A whale drifting through clouds above a quiet village', 'A girl reading under a giant mushroom in a glowing forest',
+          'A vintage train crossing a bridge of autumn trees', 'A robot gardener watering sunflowers on a rooftop'],
+  video: ['A paper lantern drifts up into a starry sky as music swells', 'Waves roll onto black sand at dusk, seabirds cry overhead',
+          'A cat leaps from a bookshelf and lands softly on a sunlit rug', 'Steam rises from a ramen bowl as chopsticks lift the noodles',
+          'Cherry blossom petals swirl around a girl on a quiet bridge', 'Rain streaks down a cafe window while a candle flickers inside'],
+  director: [['@Foxy, a small orange fox in a red scarf', 'a snowy pine forest at dusk hung with unlit paper lanterns', 'Foxy blows on one lantern and every lantern lights up gold'],
+             ['a young courier with a red scarf', 'a rain-soaked rooftop in neon Tokyo at night', 'she leaps the gap to the next roof as a train roars below'],
+             ['an old fisherman and his dog', 'a tiny wooden boat on a misty lake at dawn', 'a huge glowing fish rises beside the boat and the dog barks'],
+             ['two kids in yellow raincoats', 'a flooded street lined with lantern-lit shops', 'they launch a paper boat and it sails off into the night']],
+};

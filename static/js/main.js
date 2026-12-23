@@ -1,18 +1,25 @@
-// Backlot's page: wires the modules together, exposes the handlers the markup calls, and starts polling.
+// Backlot's page: the one module that knows every feature. It loads them (each provides its
+// handlers to the app registry), sets the order views redraw in after each refresh, handles the
+// keyboard and starts polling.
+//
+// Layers: core modules (app, api, store, catalog, ui, jobs, marks, poll) import only each other and
+// never a feature; feature modules import only core and reach each other through app.
+import { app, provide } from './app.js';
 import { post } from './api.js';
 import { store, loadOptions, loadElements } from './store.js';
 import { $, ask, closePop, pop, copyText, zoom } from './ui.js';
 import { isActive } from './jobs.js';
-import { refresh } from './poll.js';
+import { refresh, onRefresh } from './poll.js';
 import * as composer from './composer.js';
 import * as feed from './feed.js';
-import * as plans from './plans.js';
+import './plans.js';
 import * as viewer from './viewer.js';
-import * as actions from './actions.js';
+import './actions.js';
 import * as scenes from './scenes.js';
 import * as queue from './queue.js';
+import * as workflows from './workflows.js';
 import * as library from './library.js';
-import * as recipes from './recipes.js';
+import './recipes.js';
 
 async function quitStudio() {
   const busy = store.jobs.some(isActive);
@@ -20,13 +27,11 @@ async function quitStudio() {
   try { await post('/api/quit'); } catch { /* it is already stopping */ }
   document.body.innerHTML = '<div class="stopped"><img src="/static/icon.png" alt=""><b style="color:var(--text)">Backlot has stopped.</b><span>Run <code>backlot</code> in Terminal to start it again.</span></div>';
 }
+provide('main', { closePop, copyText, zoom, quitStudio });
 
-// The handlers inline markup calls, as app.name(...). Each module lists its own.
-window.app = {
-  ...composer.actions, ...feed.actions, ...plans.actions, ...viewer.actions, ...actions.actions,
-  ...scenes.actions, ...queue.actions, ...library.actions, ...recipes.actions,
-  openViewer: viewer.openViewer, closePop, copyText, zoom, quitStudio,
-};
+// After each refresh, in this order: the feed first, since the viewer steps through what it shows.
+onRefresh(queue.drawEngine, feed.drawCollFilter, feed.drawFeed, workflows.drawWorkflows, queue.drawQueueButton, queue.drawQueue,
+          composer.checkEnhance, composer.drawStatus, viewer.drawViewer, scenes.drawScenes);
 
 // ---------- keyboard
 addEventListener('keydown', e => {
@@ -36,14 +41,15 @@ addEventListener('keydown', e => {
     else if (library.libraryOpen()) library.closeLib();
     else if (queue.queueOpen()) queue.closeQueue();
     else if (scenes.scenesOpen()) scenes.closeScenes();
+    else if (workflows.runOpen() && !viewer.currentId()) workflows.closeRun();
     else viewer.escape();
     return;
   }
   const vid = viewer.currentId();
   if (vid && !typing) {
-    if (e.key === 'ArrowRight') viewer.stepViewer(1);
-    else if (e.key === 'ArrowLeft') viewer.stepViewer(-1);
-    else if (e.key.toLowerCase() === 'l') actions.likeJob(vid);
+    if (e.key === 'ArrowRight') app.stepViewer(1);
+    else if (e.key === 'ArrowLeft') app.stepViewer(-1);
+    else if (e.key.toLowerCase() === 'l') app.likeJob(vid);
     else if (e.key.toLowerCase() === 'e' && store.byId[vid].type === 'image') { e.preventDefault(); viewer.editWholePicture(); }
     return;
   }

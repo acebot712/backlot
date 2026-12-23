@@ -7,13 +7,13 @@ from pathlib import Path
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import director, edits, elements, library, media, pipeline, recipes, scenes
 from .errors import Refused
 from .extend import extend_estimate, extend_params
 from .flux import comfy_up
-from .jobs import enqueue, jobs, lock, update
+from .jobs import enqueue, jobs, lock, update, workflows
 from .llm import ENHANCE_SYSTEM
 from .presets import (ASPECTS, CAMERAS, COLORS, GENRES, IMAGE_SIZES, LANGUAGES, STYLES, TEMPOS, VIDEO_SIZES,
                       check_video_settings, resolve)
@@ -39,6 +39,22 @@ class Presets(BaseModel):
     camera: str = "auto"  # a CAMERAS key, video only
 
 
+class PlannedStep(BaseModel):
+    step: str = Field(max_length=80)
+    group: str = Field("", max_length=80)
+
+
+class Workflow(BaseModel):
+    """Marks a Job as one step of a workflow: several Jobs queued as one piece of work, shown together in the queue."""
+    id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.-]+$")  # the same on every Job of the workflow
+    name: str = Field("", max_length=80)  # shown to the Creator
+    step: str = Field("", max_length=80)  # this Job's label within the workflow
+    group: str = Field("", max_length=80)  # the part of the workflow this Job belongs to ("views", "background"), if any
+    total: int | None = Field(None, ge=1, le=200)  # how many steps the workflow will have, when not all are queued at once
+    # every step of the workflow in order, so steps not queued yet show with their names; enough to send with one Job
+    plan: list[PlannedStep] | None = Field(None, max_length=200)
+
+
 class ImageReq(Presets):
     prompt: str
     size: str = "1:1"  # an aspect ratio, or "ref": match the first reference image
@@ -47,6 +63,7 @@ class ImageReq(Presets):
     seed: int = -1
     refs: list[str] = []  # absolute paths of reference images, up to 10
     edit_of: str | None = None  # job id of the image being edited (its current version is ref 0)
+    workflow: Workflow | None = None
 
 
 class VideoReq(Presets):
@@ -61,6 +78,7 @@ class VideoReq(Presets):
     image: str | None = None  # absolute path of a start image (first frame)
     end_image: str | None = None  # last frame the video should arrive at
     look_image: str | None = None  # look/identity reference, guides without being shown
+    workflow: Workflow | None = None
 
 
 class DirectorReq(Presets):
@@ -78,6 +96,7 @@ class DirectorReq(Presets):
 class RenderReq(DirectorReq):
     plan_id: str | None = None
     plan: dict
+    workflow: Workflow | None = None
     retry_of: str | None = None  # a failed or cancelled director job: frames it finished are reused when still valid
 
 
@@ -150,10 +169,12 @@ def check_count(count):
         raise HTTPException(400, "Count must be 1 to 4.")
 
 
-def queue_copies(kind, params, seed, count):
-    """Queue count Generations of one request; a fixed seed counts up from the given one."""
+def queue_copies(kind, r):
+    """Queue r.count Generations of one image or video request; a fixed seed counts up from the given one."""
+    params = r.model_dump(exclude={"count", "workflow"})
     run = resolve(kind, params)
-    return [enqueue(kind, params, seed + i if seed >= 0 else -1, run) for i in range(count)]
+    workflow = r.workflow.model_dump() if r.workflow else None
+    return [enqueue(kind, params, r.seed + i if r.seed >= 0 else -1, run, workflow=workflow) for i in range(r.count)]
 
 
 # ---------------------------------------------------------------- making images, videos and Director Shots
@@ -172,7 +193,7 @@ def new_image(r: ImageReq):
         if not Path(f).is_file():
             raise HTTPException(400, f"Reference image not found: {f}")
     check_count(r.count)
-    return queue_copies("image", r.model_dump(exclude={"count"}), r.seed, r.count)
+    return queue_copies("image", r)
 
 
 @app.post("/api/video")
@@ -184,7 +205,7 @@ def new_video(r: VideoReq):
     for f, label in ((r.image, "Start image"), (r.end_image, "End frame"), (r.look_image, "Look reference")):
         if f and not Path(f).is_file():
             raise HTTPException(400, f"{label} not found.")
-    return queue_copies("video", r.model_dump(exclude={"count"}), r.seed, r.count)
+    return queue_copies("video", r)
 
 
 @app.post("/api/director/plan")
@@ -209,9 +230,10 @@ def director_render(r: RenderReq):
     """Render an approved (and possibly edited) plan: start frame, final frame, then the video."""
     check_video_settings(r.model_dump())
     plan = director.approved_plan(r.plan)
-    params = r.model_dump(exclude={"plan", "retry_of"})
+    params = r.model_dump(exclude={"plan", "retry_of", "workflow"})
     scenes.render_settings(params, plan, jobs.get(r.plan_id) if r.plan_id else None)
-    return director.queue_render(params, plan, r.plan_id, r.seed, director.kept_frames(r.retry_of))
+    return director.queue_render(params, plan, r.plan_id, r.seed, director.kept_frames(r.retry_of),
+                                 r.workflow.model_dump() if r.workflow else None)
 
 
 @app.post("/api/enhance")
@@ -457,7 +479,7 @@ def options():
 def list_jobs():
     with lock:
         data = sorted(jobs.values(), key=lambda j: j["created"], reverse=True)
-    return {"jobs": data, "comfy": comfy_up()}
+    return {"jobs": data, "workflows": workflows(), "comfy": comfy_up()}
 
 
 @app.post("/api/jobs/{job_id}/cancel")

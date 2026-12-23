@@ -1,18 +1,17 @@
 // The composer docked at the bottom: mode, prompt, settings, idea sparks, attachments, @mentions,
 // Enhance and Create. It owns the form's state; other modules fill it through the load* functions.
+import { app, provide } from './app.js';
 import { api, post, del, fileUrl } from './api.js';
 import { store } from './store.js';
-import { CAMS, COLOR_SW, DESC, TEMPO_DESC, SIZE_NAME, PRESET_KEYS, cap, lab, camLabel, shapeName, aspectName } from './catalog.js';
+import { CAMS, COLOR_SW, DESC, TEMPO_DESC, SIZE_NAME, PRESET_KEYS, SURPRISE, cap, lab, camLabel, shapeName, aspectName } from './catalog.js';
 import { $, esc, ic, toast, fail, openPop, closePop, optList, pop, approx, askText } from './ui.js';
 import { estimateFor, remaining, running, waitingCount } from './jobs.js';
 import { refresh } from './poll.js';
-import { openLib, onLibraryUpload, onElementImage } from './library.js';
-import { isRecipe, pasteRecipe } from './recipes.js';
 
 // ---------- form state
 let mode = 'image';                       // image | video | director
-export const kind = () => mode === 'image' ? 'image' : 'video';
-export const director = () => mode === 'director';
+const kind = () => mode === 'image' ? 'image' : 'video';
+const director = () => mode === 'director';
 const S = {
   image: { aspect: '1:1', quality: 'fast', count: 1 },
   video: { aspect: '16:9', res: '720p', quality: 'draft', seconds: '4', fps: 24, count: 1 },
@@ -35,7 +34,7 @@ export function setMode(m) {
 }
 document.querySelectorAll('#modes button').forEach(b => b.onclick = () => setMode(b.dataset.m));
 
-export function drawComposer() { drawSlots(); drawSparks(); drawBar(); drawHint(); autoGrow(); refreshDirectorEstimate(); }
+function drawComposer() { drawSlots(); drawSparks(); drawBar(); drawHint(); autoGrow(); refreshDirectorEstimate(); }
 function setPrompt(t) { $('prompt').value = t; autoGrow(); }
 
 // ---------- idea sparks: tap a phrase to add it; Surprise me fills a whole idea
@@ -46,20 +45,6 @@ const SPARKS = {
   video: ['the camera slowly pushes in', 'wind moves through the scene', 'rain starts to fall', 'they turn and smile at the camera', 'a light flickers on',
           'snow drifts down', 'soft footsteps and birdsong', 'a door creaks open', 'leaves swirl past', 'they laugh, then look up', 'distant thunder rolls',
           'everything slows to slow motion'],
-};
-export const SURPRISE = {
-  image: ['A red fox asleep on a stack of old books in a lamplit library', 'A tiny greenhouse on a windowsill at sunrise, dew on the glass',
-          'A lighthouse keeper feeding cats during a storm', 'A paper boat sailing down a flooded city street at night, neon reflections',
-          'An astronaut picnicking on the moon with a checkered blanket', 'A bakery run by owls, warm bread on wooden shelves',
-          'A whale drifting through clouds above a quiet village', 'A girl reading under a giant mushroom in a glowing forest',
-          'A vintage train crossing a bridge of autumn trees', 'A robot gardener watering sunflowers on a rooftop'],
-  video: ['A paper lantern drifts up into a starry sky as music swells', 'Waves roll onto black sand at dusk, seabirds cry overhead',
-          'A cat leaps from a bookshelf and lands softly on a sunlit rug', 'Steam rises from a ramen bowl as chopsticks lift the noodles',
-          'Cherry blossom petals swirl around a girl on a quiet bridge', 'Rain streaks down a cafe window while a candle flickers inside'],
-  director: [['@Foxy, a small orange fox in a red scarf', 'a snowy pine forest at dusk hung with unlit paper lanterns', 'Foxy blows on one lantern and every lantern lights up gold'],
-             ['a young courier with a red scarf', 'a rain-soaked rooftop in neon Tokyo at night', 'she leaps the gap to the next roof as a train roars below'],
-             ['an old fisherman and his dog', 'a tiny wooden boat on a misty lake at dawn', 'a huge glowing fish rises beside the boat and the dog barks'],
-             ['two kids in yellow raincoats', 'a flooded street lined with lantern-lit shops', 'they launch a paper boat and it sails off into the night']],
 };
 let sparkSeed = Math.floor(Math.random() * 100);
 function drawSparks() {
@@ -77,7 +62,7 @@ function addSpark(t) {
   ta.value = v ? v.replace(/[.\s]*$/, '') + ', ' + t : cap(t);
   autoGrow(); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
 }
-export function surprise() {
+function surprise() {
   if (director()) {
     const [w, h, x] = SURPRISE.director[Math.floor(Math.random() * SURPRISE.director.length)];
     $('dWho').value = store.elements.some(e => w.startsWith('@' + e.name)) || !w.startsWith('@') ? w : w.replace(/^@/, '');
@@ -131,12 +116,17 @@ function drawBar() {
   h += `<button class="go" id="go" onclick="app.submitJob()">${goLabel()}</button></div>`;
   $('dbar').innerHTML = h;
 }
-export function goLabel() {
+function goLabel() {
   if (director()) return `Plan the shot${dirEst ? ` <small>then ${approx(dirEst)}</small>` : ''}`;
   const n = S[kind()].count;
   return `Create${n > 1 ? ' ' + n : ''} <small>${approx(estimateFor(kind(), currentParams()) * n)}</small>`;
 }
-export function drawHint() {
+// Each refresh: the hint line and the Create button's time follow the queue.
+export function drawStatus() {
+  drawHint();
+  const g = $('go'); if (g && !g.disabled) g.innerHTML = goLabel();
+}
+function drawHint() {
   const run = running(), waiting = waitingCount();
   const t = run ? `Developing now, ready in ${approx(remaining(run))}${waiting ? ` · ${waiting} waiting` : ''}. Keep creating, new ideas wait in line.`
     : mode === 'director' ? 'Say who, where and what happens. Backlot plans the shot and you approve it before it renders.'
@@ -151,7 +141,7 @@ function setCount(d) { const s = S[kind()]; s.count = Math.min(4, Math.max(1, s.
 // One setter for every picker choice: group is image, video or kind (the current one).
 function setSetting(group, key, value) { S[group === 'kind' ? kind() : group][key] = value; drawComposer(); closePop(); }
 function randomSeed() { S.seed = -1; $('seedIn').value = -1; drawBar(); }
-export function autoGrow() {
+function autoGrow() {
   const ta = $('prompt'); ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, innerHeight * .3) + 'px';
   requestAnimationFrame(() => document.documentElement.style.setProperty('--dock-h', $('dock').offsetHeight + 'px'));
 }
@@ -232,7 +222,7 @@ function advPop(el) {
 
 // ---------- attachments: upload, drop, paste
 let pendingPick = null;
-export function pickFile(which) { closePop(); pendingPick = which; $('picker').multiple = which === 'ref' || which === 'libupload'; $('picker').click(); }
+function pickFile(which) { closePop(); pendingPick = which; $('picker').multiple = which === 'ref' || which === 'libupload'; $('picker').click(); }
 $('picker').onchange = async e => { const files = [...e.target.files]; e.target.value = ''; for (const f of files) await uploadFile(f, pendingPick); };
 async function uploadFile(f, which) {
   if (!/^image\/(png|jpeg|webp)$/.test(f.type)) { toast('Use a PNG, JPG or WebP image.', 'bad'); return; }
@@ -240,9 +230,9 @@ async function uploadFile(f, which) {
   try { const r = await api('/api/upload', { method: 'POST', body: fd }); attach(which, r.path, URL.createObjectURL(f)); } catch (err) { fail(err); }
 }
 // which: ref | start | end | look (the composer), libupload | newelement (the Library)
-export function attach(which, path, url) {
-  if (which === 'libupload') { onLibraryUpload(); return; }
-  if (which === 'newelement') { onElementImage({ path, url }); return; }
+function attach(which, path, url) {
+  if (which === 'libupload') { app.onLibraryUpload(); return; }
+  if (which === 'newelement') { app.onElementImage({ path, url }); return; }
   if (which === 'ref') {
     if (refs.some(r => r.path === path)) return;
     if (refs.length >= 10) { toast('Use at most 10 reference images.', 'bad'); return; }
@@ -259,7 +249,7 @@ function addPop(el, which) {
   const what = which === 'ref' ? 'reference images' : which === 'look' ? 'a look reference' : `the ${which} frame`;
   openPop(el, `<h4>Add ${what}</h4>` + optList([
     { label: 'Upload from this Mac', icon: 'upload', on: `app.pickFile('${which}')` },
-    { label: 'From your results', icon: 'image', on: `app.openLib('generations','${which}')` },
+    { label: 'From your Generations', icon: 'image', on: `app.openLib('generations','${which}')` },
     { label: 'From uploads', icon: 'folder', on: `app.openLib('uploads','${which}')` },
     { note: 'You can also drop images on this box or paste them.' }]), true);
 }
@@ -276,7 +266,7 @@ addEventListener('drop', async e => {
 });
 addEventListener('paste', async e => {
   const text = e.clipboardData?.getData('text/plain');
-  if (isRecipe(text) && !e.target.closest?.('.dialog')) { e.preventDefault(); pasteRecipe(text); return; }
+  if (app.isRecipe(text) && !e.target.closest?.('.dialog')) { e.preventDefault(); app.pasteRecipe(text); return; }
   const files = [...(e.clipboardData?.files || [])].filter(f => f.type.startsWith('image/'));
   if (!files.length || director()) return;
   e.preventDefault();
@@ -316,7 +306,7 @@ function insertMention(name) {
   const before = ta.value.slice(0, pos).replace(/@([A-Za-z0-9_]*)$/, '@' + name + ' ');
   ta.value = before + ta.value.slice(pos); ta.focus(); ta.selectionStart = ta.selectionEnd = before.length; closePop(); autoGrow();
 }
-export function insertAtEnd(s) {
+function insertAtEnd(s) {
   const ta = director() ? (mentionTa.closest('#dfields') ? mentionTa : $('dWho')) : $('prompt');
   ta.value = (ta.value && !ta.value.endsWith(' ') ? ta.value + ' ' : ta.value) + s; ta.focus(); autoGrow();
 }
@@ -346,7 +336,7 @@ async function submitPlan() {
   const s = S.video;
   try {
     await post('/api/director/plan', { who, where, what, size: s.aspect, res: s.res, quality: s.quality, seconds: s.seconds, fps: s.fps, seed: S.seed, ...S.preset });
-    toast('Planning the shot. The plan appears in your results for review.', 'ok'); scrollTo({ top: 0, behavior: 'smooth' }); refresh();
+    toast('Planning the shot. The plan appears in your Library for review.', 'ok'); scrollTo({ top: 0, behavior: 'smooth' }); refresh();
   } catch (e) { fail(e); }
 }
 let dirEst = 0, dirKey = '';
@@ -386,9 +376,9 @@ export function checkEnhance() {
 }
 
 // ---------- loading the composer from elsewhere
-export function usePrompt(t) { setMode('image'); setPrompt(t); $('prompt').focus(); }
+function usePrompt(t) { setMode('image'); setPrompt(t); $('prompt').focus(); }
 // Reuse a Generation's prompt, settings and seed.
-export function loadFromJob(job) {
+function loadFromJob(job) {
   const p = job.params;
   S.seed = job.seed;
   for (const k of PRESET_KEYS) S.preset[k] = p[k] || 'auto';
@@ -410,21 +400,21 @@ export function loadFromJob(job) {
   toast('Prompt, settings and seed loaded into the composer.');
 }
 // An image becomes the start frame of a new video.
-export function loadAsStartFrame(job, path) {
+function loadAsStartFrame(job, path) {
   slots.start = { path, url: job.result.url };
   if (!$('prompt').value.trim()) $('prompt').value = job.params.instruction || job.params.prompt;
   const a = aspectName(job.params.size);
   S.video.aspect = store.opt.aspects.includes(a) ? a : '16:9';
   setMode('video'); toast('Set as the start frame. Describe the motion and generate.');
 }
-export function loadTemplate(x) {
+function loadTemplate(x) {
   setMode('image');
   $('prompt').value = x.p; S.image.aspect = x.a;
   if (x.photo) { refs = []; toast('This template uses your photo as reference 0. Pick one.'); pickFile('ref'); }
   drawComposer(); $('prompt').focus();
 }
 // A parsed Recipe request fills the composer for its kind.
-export function loadRecipe(kindName, q) {
+function loadRecipe(kindName, q) {
   for (const k of PRESET_KEYS) if (q[k] !== undefined) S.preset[k] = q[k] || 'auto';
   if (q.seed !== undefined) S.seed = q.seed;
   if (kindName === 'image') {
@@ -439,8 +429,8 @@ export function loadRecipe(kindName, q) {
   }
 }
 
-// Handlers the composer's markup calls through the app registry.
-export const actions = {
+provide('composer', {
   setMode, surprise, moreSparks, addSpark, detach, addPop, pickFile, insertMention, setCount, setSetting, setPreset, randomSeed,
   aspectPop, qualityPop, durationPop, cameraPop, stylePop, tempoPop, languagePop, advPop, enhance, submitJob, usePrompt,
-};
+  attach, insertAtEnd, loadFromJob, loadAsStartFrame, loadTemplate, loadRecipe,
+});
