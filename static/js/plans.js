@@ -1,25 +1,26 @@
 // Director shot plans: a compact card in the feed that opens into an editor, then renders.
+import { provide } from './app.js';
 import { post } from './api.js';
 import { store } from './store.js';
 import { esc, ic, toast, fail, approx } from './ui.js';
 import { refresh } from './poll.js';
-import { invalidate } from './feed.js';
 
 const PLAN_FIELDS = [['camera_move', 'Camera move', 'input'], ['start_frame', 'Start frame', 'ta'], ['final_frame', 'Final frame, the payoff', 'ta'], ['motion', 'Motion and sound', 'ta']];
 const openPlans = new Set();
-export const isPlanOpen = id => openPlans.has(id);
-export function openPlan(id) { openPlans.add(id); invalidate(id); }
-function togglePlan(id) { openPlans.has(id) ? openPlans.delete(id) : openPlans.add(id); invalidate(id); refresh(); }
+const isPlanOpen = id => openPlans.has(id);
+function openPlan(id) { openPlans.add(id); }
+function togglePlan(id) { openPlans.has(id) ? openPlans.delete(id) : openPlans.add(id); refresh(); }
 
 function sceneTag(p) {
   if (!p.scene) return '';
   const sc = store.scenesById[p.scene.id];
   return ` · ${esc(sc ? sc.name : 'Scene')}, ${p.scene.join === 'continue' ? 'carries on' : 'new angle'}`;
 }
-export function planBox(job) {
+// A plan card: a summary, or the editor once the Creator opens it.
+const planBox = job => openPlans.has(job.id) ? planEditor(job) : planSummary(job);
+function planSummary(job) {
   const pl = job.result.plan, p = job.params, e = job.result.estimate || {};
-  const cont = p.scene && p.scene.join === 'continue' && p.previous && p.previous.final;
-  if (!openPlans.has(job.id)) return `<div class="plan" data-plan-sum="${job.id}">
+  return `<div class="plan" data-plan-sum="${job.id}">
     <div class="ph">${ic(p.scene ? 'film' : 'clap', 'sm')}${job.rendered ? 'Shot plan · rendered' : 'Shot plan · ready for review'}${sceneTag(p)}</div>
     <div style="font-size:15px;font-weight:650">${esc(pl.title || 'Untitled shot')}</div>
     ${pl.camera_move ? `<div class="cm">${ic('camera', 'sm')}${esc(pl.camera_move)}</div>` : ''}
@@ -27,6 +28,10 @@ export function planBox(job) {
     <div class="pacts"><button class="btn ${job.rendered ? '' : 'primary'}" onclick="app.togglePlan('${job.id}')">${ic('eye', 'sm')}Review${job.rendered ? '' : ' and render'}</button>
       <span class="est num" style="align-self:center">Render ${approx(e.total || 0)}</span>
       <button class="btn ghost" style="margin-left:auto" onclick="app.removeJob('${job.id}')">Remove</button></div></div>`;
+}
+function planEditor(job) {
+  const pl = job.result.plan, p = job.params, e = job.result.estimate || {};
+  const cont = p.scene && p.scene.join === 'continue' && p.previous && p.previous.final;
   const sel = (k, vals, cur) => `<select class="field" data-k="${k}" onchange="app.planEstimate('${job.id}')">${vals.map(([v, l]) => `<option value="${v}" ${v === cur ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   return `<div class="plan" data-plan="${job.id}">
     <div class="ph">${ic(p.scene ? 'film' : 'clap', 'sm')}Shot plan · review, edit, then render${sceneTag(p)}</div>
@@ -63,4 +68,4 @@ async function renderPlan(id) {
 }
 async function replan(id) { try { await post('/api/director/plan', { ...store.byId[id].params, seed: -1 }); refresh(); } catch (e) { fail(e); } }
 
-export const actions = { togglePlan, planEstimate, renderPlan, replan };
+provide('plans', { planBox, isPlanOpen, openPlan, togglePlan, planEstimate, renderPlan, replan });

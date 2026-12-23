@@ -24,6 +24,10 @@ _Avoid_: Asset, output, render (as a noun), media
 A request waiting for or running on the machine. Jobs run one at a time, in order, because they share the GPU.
 _Avoid_: Task, run
 
+**Workflow**:
+Several Jobs queued as one piece of work, such as the images of a Character sheet. Each Job is one step, and steps can be gathered into named groups; the studio shows them together, live: the step it is on, each result as it finishes, how long each step took and the time left for all of them.
+_Avoid_: Batch, pipeline, run
+
 **Shot**:
 One continuous take with one camera move, the unit Director plans and renders.
 _Avoid_: Clip (for a planned shot), scene

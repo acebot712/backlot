@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "pulsing-dot",
+        "value": "*",
+        "files": [
+          "static/index.html"
+        ],
+        "createdAt": "2026-12-23T00:05:20.608Z",
+        "reason": "agent decided: DESIGN.md (Developing Tile) specifies a pulsing amber dot for the one developing job; the workflow dot pulses only while one of its steps is developing, so it reflects live data"
+      }
+    ]
+  }
+}
