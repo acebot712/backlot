@@ -189,7 +189,8 @@ function drawGrid(grid, items, edits) {
     let el = $('c_' + job.id); const ej = edits[job.id], key = tileKey(job, ej);
     if (el && el.parentNode !== grid) el = null;
     if (!el || rendered[job.id] !== key) {
-      if (el && el.contains(document.activeElement) && job.type === 'plan') { rendered[job.id] = key; }   // never clobber a plan being edited
+      // never clobber a plan being edited: a field has focus (a clicked button also has focus, and must still redraw)
+      if (el && job.type === 'plan' && el.contains(document.activeElement) && document.activeElement.matches('input, textarea, select')) { rendered[job.id] = key; }
       else {
         const tmp = document.createElement('div'); tmp.innerHTML = tile(job, ej).trim();
         const fresh = tmp.firstElementChild;
