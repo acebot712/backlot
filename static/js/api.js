@@ -20,7 +20,14 @@ export async function api(path, opts = {}) {
   return r.json();
 }
 
-const send = method => (path, body) => api(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+// One hook on every JSON request the page sends: before(method, path, body) may return a changed body. The Collections
+// sidebar uses it to file whatever is made into the open Collection, wherever in the page it was started.
+export const outgoing = { before: null };
+const send = method => (path, body) => {
+  body = body || {};
+  if (outgoing.before) body = outgoing.before(method, path, body) || body;
+  return api(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+};
 export const post = send('POST');
 export const patch = send('PATCH');
 export const del = path => api(path, { method: 'DELETE' });

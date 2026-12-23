@@ -18,26 +18,64 @@ document.querySelectorAll('#views button').forEach(b => b.onclick = () => setVie
 $('q').addEventListener('input', e => { query = e.target.value.toLowerCase().trim(); refresh(); });
 $('sortSel').onchange = e => { sortBy = e.target.value; $('days').innerHTML = ''; refresh(); };
 $('collFilter').onchange = e => { collFilter = e.target.value; refresh(); };
+// A Collection exists on the server only while something is in it. One the Creator has just made is remembered here
+// (in this browser) until its first Generation arrives, so it can be opened and worked in while still empty.
+const EMPTY_KEY = 'backlot.emptyCollections';
+const emptyOnes = new Set((() => { try { return JSON.parse(localStorage.getItem(EMPTY_KEY)) || []; } catch { return []; } })());
+const saveEmpty = () => { try { localStorage.setItem(EMPTY_KEY, JSON.stringify([...emptyOnes])); } catch { /* private window */ } };
+const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+export function collectionNames() {
+  const used = allCollections();
+  let changed = false;
+  emptyOnes.forEach(n => { if (used.some(u => same(u, n))) { emptyOnes.delete(n); changed = true; } });   // it has its first Generation
+  if (changed) saveEmpty();
+  return [...used, ...emptyOnes].sort((a, b) => a.localeCompare(b));
+}
+export const currentCollection = () => collFilter;
+export function openCollection(name) { collFilter = name || ''; $('collFilter').dataset.key = ''; refresh(); }
+export function addCollection(name) {
+  name = name.trim().slice(0, 40);
+  if (!name) return '';
+  const have = collectionNames().find(n => same(n, name));
+  if (!have) { emptyOnes.add(name); saveEmpty(); }
+  openCollection(have || name);
+  return have || name;
+}
 // Rename or remove the Collection the feed is filtered to (the button sits beside the filter while one is chosen).
-function collectionPop(el) {
-  openPop(el, optList([{ h: collFilter },
+let popFor = '';   // the Collection the open menu is about
+export function collectionPop(el, name = collFilter) {
+  popFor = name;
+  openPop(el, optList([{ h: name },
     { label: 'Rename', icon: 'wand', on: 'app.renameCollection()' },
     { label: 'Remove collection', icon: 'trash', on: 'app.removeCollection()' }]));
 }
-async function collectionsChanged(to) { collFilter = to; $('collFilter').dataset.key = ''; await loadScenes(); await refresh(); $('collFilter').value = to; }
+// After a rename or a removal: the feed follows only when it was showing that Collection.
+async function collectionsChanged(from, to) {
+  if (same(collFilter, from)) collFilter = to;
+  $('collFilter').dataset.key = ''; await loadScenes(); await refresh(); $('collFilter').value = collFilter;
+}
 async function renameCollection() {
-  const from = collFilter; closePop();
+  const from = popFor || collFilter; closePop();
   const to = await askText('Rename collection', from, 'Rename', false, from);
   if (!to || to === from) return;
-  try { const r = await post('/api/collections/rename', { name: from, to }); await collectionsChanged(r.name); toast(`Renamed to ${r.name}.`, 'ok'); } catch (e) { fail(e); }
+  try {
+    let name = to.trim().slice(0, 40);
+    if (emptyOnes.has(from)) { emptyOnes.delete(from); if (!allCollections().some(u => same(u, name))) emptyOnes.add(name); saveEmpty(); }
+    else name = (await post('/api/collections/rename', { name: from, to })).name;
+    await collectionsChanged(from, name); toast(`Renamed to ${name}.`, 'ok');
+  } catch (e) { fail(e); }
 }
 async function removeCollection() {
-  const name = collFilter; closePop();
+  const name = popFor || collFilter; closePop();
   if (!await ask(`Remove the collection ${name}?`, 'Everything in it stays in your Library; only the collection goes.', 'Remove', true)) return;
-  try { await del('/api/collections?name=' + encodeURIComponent(name)); await collectionsChanged(''); toast('Collection removed.'); } catch (e) { fail(e); }
+  try {
+    if (emptyOnes.has(name)) { emptyOnes.delete(name); saveEmpty(); }
+    else await del('/api/collections?name=' + encodeURIComponent(name));
+    await collectionsChanged(name, ''); toast('Collection removed.');
+  } catch (e) { fail(e); }
 }
 export function drawCollFilter() {
-  const names = allCollections(), sel = $('collFilter'), key = names.join('|');
+  const names = collectionNames(), sel = $('collFilter'), key = names.join('|') + '>' + collFilter;
   sel.classList.toggle('hidden', !names.length);
   let more = $('collMore');
   if (!more) {
@@ -230,7 +268,9 @@ function drawGrid(grid, items, edits) {
 function drawEmpty(on) {
   const e = $('empty'); e.classList.toggle('hidden', !on);
   if (!on) return;
-  e.innerHTML = filtersActive()
+  e.innerHTML = collFilter && !query && view === 'all'
+    ? `${ic('folder', 'lg')}<h3>${esc(collFilter)} is empty</h3><p>Whatever you make while this collection is open goes into it. You can also drag a frame onto it from Everything.</p>`
+    : filtersActive()
     ? `${ic('search', 'lg')}<h3>Nothing matches</h3><p>No results for these filters. Clear the search or pick another view.</p>
        <div class="sugg"><button class="btn" onclick="app.clearFilters()">Clear filters</button></div>`
     : ((store.opt || {}).setup || {}).image === false
@@ -276,4 +316,5 @@ function morePop(el, id) {
     { label: 'Delete', icon: 'trash', on: `app.closePop();app.deleteJob('${id}')` }].filter(Boolean)));
 }
 
-provide('feed', { fitFrame, toggleSlips, clearFilters, tileKey, visibleMedia, renameCollection, removeCollection });
+provide('feed', { fitFrame, toggleSlips, clearFilters, tileKey, visibleMedia, renameCollection, removeCollection,
+  collectionNames, currentCollection, openCollection, addCollection, collectionPop });

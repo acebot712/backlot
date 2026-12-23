@@ -41,6 +41,7 @@ curl -s -X POST http://127.0.0.1:8765/api/image -H 'content-type: application/js
 | `seed` | a number to repeat a result, or -1 for a new one | -1 |
 | `refs` | up to 10 absolute paths of reference images | none |
 | `style`, `genre`, `color` | names from `GET /api/options`, or `auto` | `auto` |
+| `collections` | names of Collections to put the result in (also on `/api/video` and `/api/director/render`) | none |
 
 The answer is a list of Jobs. To send a picture of your own as a reference, upload it first:
 `curl -s -F file=@photo.jpg http://127.0.0.1:8765/api/upload` answers `{"path": "..."}`; put that path in `refs`.

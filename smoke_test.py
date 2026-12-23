@@ -820,6 +820,18 @@ def manage_checks(results):
                          and http_error(lambda: call("/api/collections/rename", {"name": "Nope", "to": "  "}))[0] == 400, str(gone)))
     call(f"/api/jobs/{img['id']}/collections", {"names": before})
 
+    born = call("/api/image", {"prompt": "filed as it is queued", "count": 2, "collections": ["Shorts", " shorts ", ""]})
+    vid = wait(call("/api/video", {"prompt": "a filed clip", "seconds": "2", "collections": ["Shorts"]})[0]["id"])
+    longer = call(f"/api/jobs/{vid['id']}/extend", {"seconds": 2})
+    plain = call("/api/image", {"prompt": "not filed"})[0]
+    results.append(check("a new Generation can be queued straight into Collections, an Extend joins its source's, and params stay clean",
+                         [j.get("collections") for j in born] == [["Shorts"], ["Shorts"]] and vid.get("collections") == ["Shorts"]
+                         and longer.get("collections") == ["Shorts"] and "collections" not in plain
+                         and not any("collections" in j["params"] for j in born + [vid, plain]), str([j.get("collections") for j in born])))
+    for j in born + [longer, plain]:
+        wait(j["id"])
+    call_delete("/api/collections?name=Shorts")
+
 
 def main():
     os.environ["STUDIO_TEST"] = "1"  # this process imports studio modules too: they must read the test config, not write the real one

@@ -20,6 +20,7 @@ import * as queue from './queue.js';
 import * as workflows from './workflows.js';
 import * as library from './library.js';
 import './recipes.js';
+import './sidebar.js';
 
 async function quitStudio() {
   const busy = store.jobs.some(isActive);

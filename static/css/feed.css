@@ -113,3 +113,25 @@
 .empty p { margin: 0 auto; max-width: 440px; }
 .empty .sugg { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 18px; }
 .plan .pacts { scroll-margin-bottom: calc(var(--dock-h) + 28px); }   /* scrolled into view above the composer */
+
+/* The Collections sidebar: beside the feed on wide windows (sidebar.js adds .has-side to the body while it shows) */
+.side { display: none; position: fixed; left: 0; top: 56px; bottom: 0; width: 216px; z-index: 11; padding: 12px 8px 16px; overflow-y: auto;
+  flex-direction: column; gap: 2px; background: var(--bg); border-right: 1px solid var(--line); }
+body.has-side .side { display: flex; }
+body.has-side .feed { margin-left: 216px; max-width: none; }
+body.has-side .dock { left: calc(50% + 108px); width: min(940px, calc(100vw - 216px - 28px)); }
+body.has-side #collFilter, body.has-side #collMore { display: none; }
+.side .sh { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px 8px 8px; color: var(--text-2); font-size: 12px; letter-spacing: .02em; }
+.srow { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 0 4px 0 8px; border: 0; border-radius: 8px; background: none; color: var(--text-2);
+  font: inherit; text-align: left; cursor: pointer; }
+.srow:hover, .srow:focus-visible { background: var(--cream-soft); color: var(--text); outline: none; }
+.srow:focus-visible { box-shadow: 0 0 0 2px var(--accent-line); }
+.srow.active { background: var(--accent-soft); color: var(--text); }
+.srow.over { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); }
+.srow .sn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srow .num { color: var(--text-3); font-size: 12px; }
+.srow [data-more] { opacity: 0; width: 26px; height: 26px; }
+.srow:hover [data-more], .srow.active [data-more], .srow [data-more]:focus-visible { opacity: 1; }
+.srow.new { color: var(--text-3); margin-top: 6px; }
+.side .sidenote { display: block; margin: 12px 8px 0; color: var(--text-3); font-size: 12px; line-height: 1.45; }
+.side .sidenote b { color: var(--text-2); font-weight: 600; }

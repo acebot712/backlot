@@ -65,6 +65,7 @@ class ImageReq(Presets):
     refs: list[str] = []  # absolute paths of reference images, up to 10
     edit_of: str | None = None  # job id of the image being edited (its current version is ref 0)
     workflow: Workflow | None = None
+    collections: list[str] = []  # Collections the new Generation goes into as it is queued
 
 
 class VideoReq(Presets):
@@ -81,6 +82,7 @@ class VideoReq(Presets):
     end_image: str | None = None  # last frame the video should arrive at
     look_image: str | None = None  # look/identity reference, guides without being shown
     workflow: Workflow | None = None
+    collections: list[str] = []  # Collections the new Generation goes into as it is queued
 
 
 class DirectorReq(Presets):
@@ -99,6 +101,7 @@ class RenderReq(DirectorReq):
     plan_id: str | None = None
     plan: dict
     workflow: Workflow | None = None
+    collections: list[str] = []  # Collections the new Generation goes into as it is queued
     retry_of: str | None = None  # a failed or cancelled director job: frames it finished are reused when still valid
 
 
@@ -185,10 +188,19 @@ def check_count(count):
 
 def queue_copies(kind, r):
     """Queue r.count Generations of one image or video request; a fixed seed counts up from the given one."""
-    params = r.model_dump(exclude={"count", "workflow"})
+    params = r.model_dump(exclude={"count", "workflow", "collections"})
     run = resolve(kind, params)
     workflow = r.workflow.model_dump() if r.workflow else None
-    return [enqueue(kind, params, r.seed + i if r.seed >= 0 else -1, run, workflow=workflow) for i in range(r.count)]
+    return [filed(enqueue(kind, params, r.seed + i if r.seed >= 0 else -1, run, workflow=workflow), r.collections)
+            for i in range(r.count)]
+
+
+def filed(job, names):
+    """Put a Job just queued into Collections (none: left as it is); returns the Job."""
+    names = library.collection_names(names or [])
+    if names:
+        update(job["id"], collections=names)
+    return job
 
 
 # ---------------------------------------------------------------- making images, videos and Director Shots
@@ -266,10 +278,10 @@ def director_render(r: RenderReq):
     """Render an approved (and possibly edited) plan: start frame, final frame, then the video."""
     check_video_settings(r.model_dump())
     plan = director.approved_plan(r.plan)
-    params = r.model_dump(exclude={"plan", "retry_of", "workflow"})
+    params = r.model_dump(exclude={"plan", "retry_of", "workflow", "collections"})
     scenes.render_settings(params, plan, jobs.get(r.plan_id) if r.plan_id else None)
-    return director.queue_render(params, plan, r.plan_id, r.seed, director.kept_frames(r.retry_of),
-                                 r.workflow.model_dump() if r.workflow else None)
+    return filed(director.queue_render(params, plan, r.plan_id, r.seed, director.kept_frames(r.retry_of),
+                                       r.workflow.model_dump() if r.workflow else None), r.collections)
 
 
 @app.post("/api/enhance")
@@ -438,8 +450,9 @@ def extend_estimate_api(job_id: str, r: ExtendReq):
 
 @app.post("/api/jobs/{job_id}/extend")
 def extend(job_id: str, r: ExtendReq):
-    """Queue an Extend of a finished video. The result is a new Generation; the source is not changed."""
-    return enqueue("extend", extend_params(job_id, r.seconds, r.prompt), r.seed)
+    """Queue an Extend of a finished video. The result is a new Generation in the source's Collections; the source is
+    not changed."""
+    return filed(enqueue("extend", extend_params(job_id, r.seconds, r.prompt), r.seed), (jobs.get(job_id) or {}).get("collections"))
 
 
 # ---------------------------------------------------------------- the Library: Uploads, Elements, likes, Collections
