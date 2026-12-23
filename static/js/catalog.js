@@ -37,7 +37,7 @@ export const lab = (k, v) => v === 'auto' ? 'Auto' : k === 'camera' ? camLabel(v
 
 const SHAPES = { '16:9': 'Wide', '9:16': 'Tall', '1:1': 'Square', '4:3': 'Classic', '3:4': 'Portrait', '21:9': 'Cinema', ref: 'Same as photo' };
 export const shapeName = a => SHAPES[a] || a;
-export const SIZE_NAME = { '480p': 'Small', '720p': 'Medium', '1080p': 'Large' };
+export const SIZE_NAME = { '320p': 'Draft', '480p': 'Small', '720p': 'Medium', '1080p': 'Large' };
 export const PRESET_KEYS = ['style', 'genre', 'color', 'tempo', 'language', 'camera'];
 
 // whole ideas for Surprise me, and the first-run suggestions

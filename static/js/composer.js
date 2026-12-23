@@ -12,9 +12,13 @@ import { refresh } from './poll.js';
 let mode = 'image';                       // image | video | director
 const kind = () => mode === 'image' ? 'image' : 'video';
 const director = () => mode === 'director';
+const IMG_QUALITY = { draft: 'Draft', fast: 'Quick', max: 'Best detail' };
+// image models this Mac has installed; the chip shows only when there is a choice
+const models = () => ((mode === 'image' ? store.opt.image_models : store.opt.video_models) || []).filter(m => m.installed);
+const modelName = id => (models().find(m => m.id === id) || models()[0] || {}).name || '';
 const S = {
-  image: { aspect: '1:1', quality: 'fast', count: 1 },
-  video: { aspect: '16:9', res: '720p', quality: 'draft', seconds: '4', fps: 24, count: 1 },
+  image: { aspect: '1:1', quality: 'fast', model: 'flux', count: 1 },
+  video: { aspect: '16:9', res: '720p', quality: 'draft', model: 'ltx', seconds: '4', fps: 24, count: 1 },
   preset: { style: 'auto', genre: 'auto', color: 'auto', tempo: 'auto', language: 'auto', camera: 'auto' },
   seed: -1,
 };
@@ -92,12 +96,16 @@ function chip(on, iconName, text, set = false, title = '') {
   return `<button class="chip ${set ? 'set' : ''}" onclick="app.${on}" title="${esc(title)}">${iconName ? ic(iconName) : ''}<span class="lbl">${text}</span></button>`;
 }
 const arIcon = a => { if (a === 'ref') a = '1:1'; const [w, h] = a.split(':').map(Number); const s = 12 / Math.max(w, h); return `<i class="ar" style="width:${Math.round(w * s)}px;height:${Math.round(h * s)}px"></i>`; };
+// The Draft video size is for Wan 2.2 only.
+const draftSizeOk = () => !director() && S.video.model === 'wan';
 function drawBar() {
+  if (S.video.res === '320p' && !draftSizeOk()) S.video.res = '480p';
   const p = S.preset, s = S[kind()];
   const look = [p.style, p.genre, p.color].filter(v => v !== 'auto');
   let h = `<button class="chip ic" title="Saved elements (type @)" onclick="app.openLib('elements')">${ic('at')}</button><span class="sep"></span>`;
   h += `<button class="chip" onclick="app.aspectPop(this)" title="Shape: ${s.aspect}">${arIcon(s.aspect)}<span class="lbl">${shapeName(s.aspect)}</span></button>`;
-  if (mode === 'image') h += chip('qualityPop(this)', 'gauge', S.image.quality === 'max' ? 'Best detail' : 'Quick', S.image.quality === 'max', 'Quality');
+  if (mode === 'image') h += chip('qualityPop(this)', 'gauge', IMG_QUALITY[S.image.quality] || 'Quick', S.image.quality !== 'fast', 'Quality');
+  if (!director() && models().length > 1) h += chip('modelPop(this)', 'layers', modelName(s.model), !['flux', 'ltx'].includes(s.model), 'Model');
   else {
     h += chip('qualityPop(this)', 'gauge', `${SIZE_NAME[s.res]} · ${s.quality === 'final' ? 'Final' : 'Preview'}`, s.quality === 'final' || s.res !== '720p', 'Size and quality');
     h += chip('durationPop(this)', 'clock', s.seconds === 'auto' ? 'Auto length' : s.seconds + ' s', false, 'Length');
@@ -135,7 +143,7 @@ function drawHint() {
 }
 function currentParams() {
   const s = S[kind()], p = S.preset;
-  return kind() === 'image' ? { quality: s.quality, size: s.aspect } : { quality: s.quality, res: s.res, size: s.aspect, seconds: s.seconds, fps: s.fps, ...p };
+  return kind() === 'image' ? { quality: s.quality, size: s.aspect, model: s.model } : { quality: s.quality, model: director() ? 'ltx' : s.model, res: s.res, size: s.aspect, seconds: s.seconds, fps: s.fps, ...p };
 }
 function setCount(d) { const s = S[kind()]; s.count = Math.min(4, Math.max(1, s.count + d)); drawBar(); }
 // One setter for every picker choice: group is image, video or kind (the current one).
@@ -157,15 +165,22 @@ function aspectPop(el) {
   if (mode === 'image') html += optList([{ label: 'Same shape as my first photo', on: set('image', 'aspect', 'ref'), active: cur === 'ref' }]);
   openPop(el, html);
 }
+const MODEL_SUB = { flux: 'follows sentences, Elements and reference images', noobai: 'anime, works best with comma-separated tags, text only',
+  ltx: 'from text or frames, with sound', wan: 'cleaner motion, needs a start frame, up to 5 s, slow, no sound' };
+function modelPop(el) {
+  openPop(el, '<h4>Model</h4>' + optList(models().map(m =>
+    ({ label: m.name, sub: MODEL_SUB[m.id] || '', on: set('kind', 'model', m.id), active: S[kind()].model === m.id }))));
+}
 function qualityPop(el) {
   if (mode === 'image') {
     openPop(el, '<h4>Quality</h4>' + optList([
-      { label: 'Quick', sub: `great for trying ideas, ${approx(estimateFor('image', { quality: 'fast' }))}`, on: set('image', 'quality', 'fast'), active: S.image.quality === 'fast' },
-      { label: 'Best detail', sub: `slower, finer detail, ${approx(estimateFor('image', { quality: 'max' }))}`, on: set('image', 'quality', 'max'), active: S.image.quality === 'max' }]));
+      { label: 'Draft', sub: `rough and small, for storyboards, ${approx(estimateFor('image', { quality: 'draft', model: S.image.model }))}`, on: set('image', 'quality', 'draft'), active: S.image.quality === 'draft' },
+      { label: 'Quick', sub: `great for trying ideas, ${approx(estimateFor('image', { quality: 'fast', model: S.image.model }))}`, on: set('image', 'quality', 'fast'), active: S.image.quality === 'fast' },
+      { label: 'Best detail', sub: `slower, finer detail, ${approx(estimateFor('image', { quality: 'max', model: S.image.model }))}`, on: set('image', 'quality', 'max'), active: S.image.quality === 'max' }]));
     return;
   }
   const v = S.video, e = (res, q) => approx(estimateFor('video', { ...v, res, quality: q }));
-  openPop(el, '<h4>Size</h4>' + optList(['480p', '720p', '1080p'].map(r =>
+  openPop(el, '<h4>Size</h4>' + optList([...(draftSizeOk() ? ['320p'] : []), '480p', '720p', ...(director() || S.video.model === 'ltx' ? ['1080p'] : [])].map(r =>
       ({ label: SIZE_NAME[r], sub: `${r}, ${e(r, v.quality)}`, on: set('video', 'res', r), active: v.res === r }))) +
     '<h4>Quality</h4>' + optList([
       { label: 'Preview', sub: 'fast, to try the idea', on: set('video', 'quality', 'draft'), active: v.quality === 'draft' },
@@ -319,8 +334,8 @@ async function submitJob() {
   if (!prompt) { $('prompt').focus(); toast('Write a prompt first.'); return; }
   const s = S[kind()], p = S.preset;
   const body = kind() === 'image'
-    ? { prompt, size: s.aspect, quality: s.quality, count: s.count, seed: S.seed, refs: refs.map(r => r.path), style: p.style, genre: p.genre, color: p.color }
-    : { prompt, size: s.aspect, res: s.res, quality: s.quality, seconds: s.seconds, fps: s.fps, count: s.count, seed: S.seed, ...p,
+    ? { prompt, size: s.aspect, quality: s.quality, model: s.model, count: s.count, seed: S.seed, refs: refs.map(r => r.path), style: p.style, genre: p.genre, color: p.color }
+    : { prompt, size: s.aspect, res: s.res, quality: s.quality, model: s.model, seconds: s.seconds, fps: s.fps, count: s.count, seed: S.seed, ...p,
         image: slots.start && slots.start.path, end_image: slots.end && slots.end.path, look_image: slots.look && slots.look.path };
   $('go').disabled = true;
   try {
@@ -390,10 +405,10 @@ function loadFromJob(job) {
   $('prompt').value = p.edit_of ? p.instruction : p.prompt;
   if (job.type === 'image') {
     const a = aspectName(p.size);
-    S.image.aspect = a === 'ref' || store.opt.aspects.includes(a) ? a : '1:1'; S.image.quality = p.quality || 'fast';
+    S.image.aspect = a === 'ref' || store.opt.aspects.includes(a) ? a : '1:1'; S.image.quality = p.quality || 'fast'; S.image.model = p.model || 'flux';
     refs = (p.refs || []).filter(() => !p.edit_of).map(x => ({ path: x, url: fileUrl(x) }));
   } else {
-    Object.assign(S.video, { aspect: aspectName(p.size), res: p.res || '720p', quality: p.quality, seconds: p.seconds, fps: p.fps || 24 });
+    Object.assign(S.video, { aspect: aspectName(p.size), res: p.res || '720p', quality: p.quality, model: p.model || 'ltx', seconds: p.seconds, fps: p.fps || 24 });
     for (const [slot, key] of [['start', 'image'], ['end', 'end_image'], ['look', 'look_image']]) slots[slot] = p[key] ? { path: p[key], url: fileUrl(p[key]) } : null;
   }
   setMode(job.type);
@@ -418,10 +433,10 @@ function loadRecipe(kindName, q) {
   for (const k of PRESET_KEYS) if (q[k] !== undefined) S.preset[k] = q[k] || 'auto';
   if (q.seed !== undefined) S.seed = q.seed;
   if (kindName === 'image') {
-    Object.assign(S.image, { aspect: q.size || '1:1', quality: q.quality || 'fast', count: 1 }); refs = [];
+    Object.assign(S.image, { aspect: q.size || '1:1', quality: q.quality || 'fast', model: q.model || 'flux', count: 1 }); refs = [];
     $('prompt').value = q.prompt; setMode('image');
   } else if (kindName === 'video') {
-    Object.assign(S.video, { aspect: q.size, res: q.res, quality: q.quality, seconds: String(q.seconds), fps: q.fps, count: 1 });
+    Object.assign(S.video, { aspect: q.size, res: q.res, quality: q.quality, model: q.model || 'ltx', seconds: String(q.seconds), fps: q.fps, count: 1 });
     slots.start = slots.end = slots.look = null; $('prompt').value = q.prompt; setMode('video');
   } else {
     Object.assign(S.video, { aspect: q.size, res: q.res, quality: q.quality, seconds: String(q.seconds), fps: q.fps });
@@ -431,6 +446,6 @@ function loadRecipe(kindName, q) {
 
 provide('composer', {
   setMode, surprise, moreSparks, addSpark, detach, addPop, pickFile, insertMention, setCount, setSetting, setPreset, randomSeed,
-  aspectPop, qualityPop, durationPop, cameraPop, stylePop, tempoPop, languagePop, advPop, enhance, submitJob, usePrompt,
+  aspectPop, qualityPop, modelPop, durationPop, cameraPop, stylePop, tempoPop, languagePop, advPop, enhance, submitJob, usePrompt,
   attach, insertAtEnd, loadFromJob, loadAsStartFrame, loadTemplate, loadRecipe,
 });

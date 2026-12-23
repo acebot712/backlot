@@ -11,9 +11,15 @@ IMAGE_SIZES = {
     "square": (1024, 1024), "landscape": (1344, 768), "portrait": (768, 1344),
     "photo": (1152, 896), "photo-portrait": (896, 1152),
 }
+# Image models, id -> name. FLUX Klein reads reference images; NoobAI-XL (an SDXL anime checkpoint) reads text only.
+IMAGE_MODELS = {"flux": "FLUX Klein", "noobai": "NoobAI-XL"}
+# Video models. LTX-2.5 makes clips from text or frames, with sound; Wan 2.2 animates a start frame, silent.
+VIDEO_MODELS = {"ltx": "LTX-2.5", "wan": "Wan 2.2"}
 ASPECTS = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]
 # LTX-2.5 sizes, multiples of 32
 VIDEO_SIZES = {
+    # a draft size for Wan 2.2 only: LTX-2.5 has not been run this small
+    "320p": {"16:9": (576, 320), "9:16": (320, 576), "1:1": (448, 448), "4:3": (512, 384), "3:4": (384, 512), "21:9": (736, 320)},
     "480p": {"16:9": (864, 480), "9:16": (480, 864), "1:1": (512, 512), "4:3": (640, 480), "3:4": (480, 640), "21:9": (1120, 480)},
     "720p": {"16:9": (1280, 704), "9:16": (704, 1280), "1:1": (960, 960), "4:3": (960, 736), "3:4": (736, 960), "21:9": (1664, 704)},
     "1080p": {"16:9": (1920, 1088), "9:16": (1088, 1920), "1:1": (1440, 1440), "4:3": (1440, 1088), "3:4": (1088, 1440), "21:9": (2528, 1088)},
@@ -117,6 +123,8 @@ def check_video_settings(p):
     """Refuse video settings (size, res, quality, fps, seconds) that the studio does not make."""
     if LEGACY_VIDEO.get(p["size"], p["size"]) not in ASPECTS or p["res"] not in VIDEO_SIZES or p["quality"] not in ("draft", "final"):
         raise Refused(400, "Unknown aspect ratio, resolution or quality.")
+    if p["res"] == "320p" and p.get("model", "ltx") != "wan":
+        raise Refused(400, "The Draft size is for Wan 2.2. LTX-2.5 starts at 480p.")
     if p["fps"] not in (24, 25, 30):
         raise Refused(400, "Frame rate must be 24, 25 or 30.")
     if p["seconds"] != "auto":
@@ -134,6 +142,10 @@ def resolve(kind, p):
     if prompt and prompt[-1] not in ".!?" and preset_text(p, kind):
         prompt += "."
     mention = mentioned(prompt)
+    if kind == "image" and p.get("model", "flux") != "flux":  # a text-only model: an @mention is just the name
+        for e in mention:
+            prompt = re.sub(rf"@{re.escape(e['name'])}\b", e["name"], prompt, flags=re.I)
+        return {"prompt": prompt + preset_text(p, kind), "refs": []}
     if kind == "image":
         refs = list(p.get("refs") or [])
         for e in mention:

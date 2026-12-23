@@ -1,6 +1,6 @@
 # Backlot handoff
 
-Updated 2026-12-21. Model setup, measured timings and commands below the app layer: `tools/legacy/model-setup-notes.md` (local only, not in git: historical notes from the first manual setup; paths in it predate the move into this folder).
+Updated 2026-12-23. Model setup, measured timings and commands below the app layer: `tools/legacy/model-setup-notes.md` (local only, not in git: historical notes from the first manual setup; paths in it predate the move into this folder).
 
 ## Where things are
 - Repo: `~/Projects/backlot`, pushed to the public GitHub repo `acebot712/backlot`.
@@ -9,7 +9,7 @@ Updated 2026-12-21. Model setup, measured timings and commands below the app lay
   - `settings.py` config, test mode, port, folders; `errors.py` `Refused` (a refused request, answered as an HTTP error); `storage.py` atomic JSON saves; `media.py` result dicts, output names, ffprobe/sips, the Trash.
   - `elements.py` Elements and @mentions; `presets.py` sizes, Presets, `preset_text`, `resolve`, `check_video_settings`.
   - `jobs.py` Job store, queue, `jobs.json`, `update`/`enqueue`/`record_inputs`, worker loop.
-  - Runners: `flux.py` (images via ComfyUI), `ltx.py` (video, Extend), `llm.py` (planner, Enhance), `assembly.py` (ffmpeg). `standins.py` holds every test-mode fake; `runners.py` picks real or stand-in once.
+  - Runners: `flux.py` (images via ComfyUI: FLUX Klein, or NoobAI-XL), `ltx.py` (video, Extend), `wan.py` (Wan 2.2 video via ComfyUI), `llm.py` (planner, Enhance), `assembly.py` (ffmpeg). `standins.py` holds every test-mode fake; `runners.py` picks real or stand-in once.
   - Domain: `director.py`, `extend.py`, `edits.py` (versions, undo/redo), `library.py` (uploads, masks, Collections, delete/Trash), `scenes.py`, `recipes.py`.
   - `pipeline.py` runner table, after-done hooks, Cancel, Quit; `api.py` the FastAPI app and thin routes.
 - `static/index.html` (single-page UI, vanilla JS), `planner.py` + `director_system.txt` (shot planner), `backlot.py` (the `backlot` command: `uv run backlot`, `uv run backlot stop`, `uv run backlot status`, or `bin/backlot` from anywhere; the old `start.sh` / `stop.sh` wrappers are gone). The hand-built Dock app was removed on 2026-12-21: Backlot runs from the command line (see the v1 spec).
@@ -18,6 +18,15 @@ Updated 2026-12-21. Model setup, measured timings and commands below the app lay
 - ComfyUI (images): Backlot runs its own ComfyUI headless (`comfyui.py`), started when the first image job needs it and stopped on Quit or `backlot stop` (through the server's shutdown); Comfy Desktop is not opened, quit or changed. Config keys `comfyui` (the ComfyUI code), `comfyui_python` and `comfyui_port` (8190, so it never collides with Comfy Desktop's 8188). An existing install runs Comfy Desktop's ComfyUI code with its `.venv` Python, read-only. Everything ComfyUI writes goes to Backlot's folders: images to the config's `images`, its input, temp, user settings, database, log and the extra model paths file to `.comfyui/` in the Library. Models are read from the config's `models` (ComfyUI folder names: `diffusion_models/`, `text_encoders/`, `vae/`, ...) as well as ComfyUI's own `models/`. `uv run python comfyui_check.py` starts it once on a spare port, checks that it answers and lists the FLUX files, and stops it (no weights loaded). Test mode never starts it.
 - Restart only when the queue is idle: `curl -s http://127.0.0.1:8765/api/jobs` (count queued/running), then `bin/backlot stop` and `bin/backlot` (stop quits through `/api/quit` and falls back to killing only this folder's server process).
 - Install for a new Creator: `curl -fsSL https://raw.githubusercontent.com/acebot712/backlot/master/install.sh | bash` (install.sh: Apple Silicon check, code tarball into ~/Backlot, pinned uv from `setup/uv.pin`, then `bin/backlot setup`, which ends with the self-check in `setup/finish.py`). `backlot setup [--profile full]`, `backlot update` and `backlot uninstall` are handled by `bin/backlot`. install.sh refuses a git checkout, so this repo is never overwritten by an update; here use `git pull` and `bin/backlot setup`.
+
+## Models a Creator can pick (added 2026-12-23)
+- Image and video Jobs carry a `model`; the composer shows a Model chip when more than one is installed (`/api/options` lists `image_models` and `video_models` with `installed`). The default stays FLUX Klein and LTX-2.5, and Director Shots always use those two. Nothing is chosen automatically.
+- Image quality `draft` (FLUX Klein): two thirds the size (896x512 at 16:9), 8 steps, references at 0.5 megapixels. Measured about 100 s with three references, against about 530 s at `fast`. For storyboards.
+- NoobAI-XL (`model: "noobai"`): an SDXL anime checkpoint, unfiltered, `models/checkpoints/NoobAI-XL-v1.1.safetensors` (7.1 GB, `Laxhar/noobai-XL-1.1` on Hugging Face). Text only: reference images, area edits and `size: "ref"` are refused, and an @mention becomes the plain name. Wants comma-separated tags; Backlot adds the model card's quality tags and negative prompt, plus tags that keep characters adult. About 80 s an image including load. Its licence forbids commercial use.
+- Wan 2.2 (`model: "wan"`): the 14B image-to-video model through ComfyUI, unfiltered. Six files from `Comfy-Org/Wan_2.2_ComfyUI_Repackaged` (about 38 GB): the two `wan2.2_i2v_*_noise_14B_fp8_scaled` models, `umt5_xxl_fp8_e4m3fn_scaled`, `wan_2.1_vae`, and the two `lightx2v_4steps` LoRAs. Needs a start frame; an end frame is optional; no look reference. Silent (a silent track is added so clips join with LTX's), 16 frames a second, up to 5 s, 720p or smaller. Preview is 4 steps with the LoRAs, Final is 20 steps without them (Final has not been run).
+- Video size `320p` ("Draft", 576x320 at 16:9) is for Wan 2.2 only. Measured on one 2 s Shot: 248 s at Draft, 660 s at 480p (first run, about 3 minutes of it loading); LTX-2.5 preview at 480p took about 100 s for the same Shot but smeared the middle, where Wan stayed clean.
+- Tried and removed: Wan 2.2 5B. With no speed LoRA it took 319 s at 480p, drifted off-model, and fell apart at the Draft size.
+- Not done: loading community Wan LoRAs, a tag mode for the planner and Enhance, and the model chip has not been clicked through in the browser (the smoke test covers the API).
 
 ## Director mode (built and tested end to end)
 - Director mode in the composer: Who / Where / What fields (`@elements` work), presets, aspect, resolution, length, quality.

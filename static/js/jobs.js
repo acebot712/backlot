@@ -16,16 +16,22 @@ export const searchText = j => [j.params.prompt, j.params.instruction, j.params.
   j.params.plan && j.params.plan.title, (j.collections || []).join(' ')].filter(Boolean).join(' ').toLowerCase();
 export const shotThumb = j => j && j.result ? (j.result.final || j.result.start || {}).url : '';
 
+// The name of a Job's model when it is not the default one for its kind.
+function modelLabel(p, type) {
+  const list = ((store.opt || {})[type + '_models'] || []), m = list.find(x => x.id === p.model);
+  return m && m !== list[0] && m.name;
+}
 export function describe(job) {
   const p = job.params;
   const look = ['style', 'genre', 'color'].filter(k => p[k] && p[k] !== 'auto').map(k => lab(k, p[k]));
   const vlook = [p.camera && p.camera !== 'auto' && camLabel(p.camera), p.tempo && p.tempo !== 'auto' && lab('tempo', p.tempo), p.language && p.language !== 'auto' && p.language];
   if (job.type === 'image') {
     const n = (p.refs || []).length;
-    return [p.quality === 'max' ? 'Base model' : 'Standard', p.size === 'ref' ? 'Match ref' : aspectName(p.size), n && `${n} ref${n > 1 ? 's' : ''}`, p.mask && 'Region edit', ...look].filter(Boolean);
+    const model = modelLabel(p, 'image');
+    return [model, p.quality === 'max' ? 'Base model' : p.quality === 'draft' ? 'Draft' : 'Standard', p.size === 'ref' ? 'Match ref' : aspectName(p.size), n && `${n} ref${n > 1 ? 's' : ''}`, p.mask && 'Region edit', ...look].filter(Boolean);
   }
   if (job.type === 'plan' || job.type === 'director')
-    return [cap(p.quality), p.res, p.size, p.seconds === 'auto' ? 'Auto length' : p.seconds + ' s', p.plan && p.plan.camera_move, ...look, ...vlook].filter(Boolean);
+    return [modelLabel(p, 'video'), cap(p.quality), p.res, p.size, p.seconds === 'auto' ? 'Auto length' : p.seconds + ' s', p.plan && p.plan.camera_move, ...look, ...vlook].filter(Boolean);
   const imgs = ['image', 'end_image', 'look_image'].filter(k => p[k]).length;
   return [cap(p.quality), p.res || '720p', aspectName(p.size), p.seconds === 'auto' ? 'Auto length' : p.seconds + ' s',
           p.fps && p.fps !== 24 ? p.fps + ' fps' : '', imgs && `${imgs} frame${imgs > 1 ? 's' : ''}`, ...look, ...vlook].filter(Boolean);
@@ -49,11 +55,11 @@ function vidWork(p) {
 export function estimateFor(type, p) {
   const runs = store.jobs.filter(j => j.status === 'done' && j.type === type && j.started && j.finished);
   if (type === 'image') {
-    const m = median(runs.filter(j => (j.params.quality || 'fast') === (p.quality || 'fast')).map(took));
-    return m || (p.quality === 'max' ? 600 : 90);
+    const m = median(runs.filter(j => (j.params.quality || 'fast') === (p.quality || 'fast') && (j.params.model || 'flux') === (p.model || 'flux')).map(took));
+    return m || (p.model === 'noobai' ? 60 : p.quality === 'max' ? 600 : p.quality === 'draft' ? 40 : 90);
   }
   if (type === 'video') {
-    const unit = median(runs.filter(j => j.params.quality === p.quality).map(j => took(j) / vidWork(j.params)));
+    const unit = median(runs.filter(j => j.params.quality === p.quality && (j.params.model || 'ltx') === (p.model || 'ltx')).map(j => took(j) / vidWork(j.params)));
     return unit ? unit * vidWork(p) : 30 + (p.quality === 'final' ? 1260 : 192) * vidWork(p) / (1280 * 704 * 97);
   }
   if (type === 'enhance' || type === 'plan') return 25;

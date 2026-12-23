@@ -643,6 +643,44 @@ def main():
         images, videos = cfg["images"], cfg["videos"]
         img = wait(call("/api/image", {"prompt": "a test cube", "size": "16:9"})[0]["id"])
         results.append(check("image job", img["status"] == "done", img.get("error", "")))
+        from studio.flux import image_graph
+        dg = image_graph({"size": "16:9", "quality": "draft", "prompt": "x"}, 1, ["a.png"])
+        fg = image_graph({"size": "16:9", "quality": "fast", "prompt": "x"}, 1, ["a.png"])
+        results.append(check("Draft image quality: smaller, fewer steps, half-size references",
+                             (dg["106"]["inputs"]["width"], dg["106"]["inputs"]["height"], dg["107"]["inputs"]["steps"],
+                              dg["17"]["inputs"]["resolution.megapixels"]) == (896, 512, 8, 0.5)
+                             and (fg["106"]["inputs"]["width"], fg["107"]["inputs"]["steps"], fg["17"]["inputs"]["resolution.megapixels"]) == (1344, 16, 1.0)
+                             and wait(call("/api/image", {"prompt": "a test cube", "quality": "draft"})[0]["id"])["params"]["quality"] == "draft"
+                             and http_error(lambda: call("/api/image", {"prompt": "a test cube", "quality": "tiny"}))[0] == 400))
+        ng = image_graph({"size": "16:9", "quality": "fast", "model": "noobai", "prompt": "1girl, solo"}, 1, ["a.png"])
+        nj = wait(call("/api/image", {"prompt": "@Foxy on a hill", "model": "noobai"})[0]["id"])
+        results.append(check("NoobAI-XL image model: its own text-only graph, and reference images are refused",
+                             ng["101"]["class_type"] == "CheckpointLoaderSimple" and "17" not in ng and ng["107"]["inputs"]["steps"] == 28
+                             and ng["104"]["inputs"]["text"].startswith("masterpiece") and (ng["106"]["inputs"]["width"], ng["106"]["inputs"]["height"]) == (1344, 768)
+                             and nj["status"] == "done" and nj["params"]["model"] == "noobai" and nj["run"]["refs"] == [] and "<ref_image" not in nj["run"]["prompt"]
+                             and http_error(lambda: call("/api/image", {"prompt": "x", "model": "noobai", "refs": [__file__]}))[0] == 400
+                             and http_error(lambda: call("/api/image", {"prompt": "x", "model": "other"}))[0] == 400
+                             and any(m["id"] == "noobai" for m in call("/api/options")["image_models"]), json.dumps(nj.get("run"))))
+        from studio.wan import wan_frames, wan_graph
+        wstart = str(images / img["result"]["file"])
+        wp = {"size": "16:9", "res": "480p", "quality": "draft", "seconds": "2"}
+        wd, wf = wan_graph(wp, 1, "x", "a.png", "b.png"), wan_graph(dict(wp, quality="final"), 1, "x", "a.png")
+        wj = wait(call("/api/video", {"prompt": "a test clip", "seconds": "2", "model": "wan", "image": wstart})[0]["id"])
+        results.append(check("Wan 2.2 video model: start frame required, 4-step preview and full final graphs",
+                             (wan_frames("2"), wan_frames("auto"), wan_frames("5")) == (33, 81, 81)
+                             and wd["i2v"]["class_type"] == "WanFirstLastFrameToVideo" and wd["i2v"]["inputs"]["length"] == 33
+                             and wd["h"]["inputs"]["steps"] == 4 and wd["h"]["inputs"]["end_at_step"] == 2 and "lh" in wd
+                             and wf["i2v"]["class_type"] == "WanImageToVideo" and wf["h"]["inputs"]["steps"] == 20 and "lh" not in wf
+                             and wj["status"] == "done" and wj["params"]["model"] == "wan"
+                             and http_error(lambda: call("/api/video", {"prompt": "x", "model": "wan"}))[0] == 400
+                             and http_error(lambda: call("/api/video", {"prompt": "x", "model": "wan", "image": wstart, "seconds": "8"}))[0] == 400
+                             and http_error(lambda: call("/api/video", {"prompt": "x", "model": "other"}))[0] == 400
+                             and any(m["id"] == "wan" for m in call("/api/options")["video_models"]), wj.get("error", "")))
+        wdj = wait(call("/api/video", {"prompt": "a test clip", "seconds": "2", "model": "wan", "res": "320p", "image": wstart})[0]["id"])
+        results.append(check("Draft video size: Wan 2.2 only",
+                             wan_graph(dict(wp, res="320p"), 1, "x", "a.png")["i2v"]["inputs"]["width"] == 576
+                             and wdj["status"] == "done" and wdj["params"]["res"] == "320p"
+                             and http_error(lambda: call("/api/video", {"prompt": "x", "res": "320p"}))[0] == 400, wdj.get("error", "")))
         vid = wait(call("/api/video", {"prompt": "a test clip", "seconds": "2"})[0]["id"])
         results.append(check("video job", vid["status"] == "done", vid.get("error", "")))
         vin = (vid.get("runner_inputs") or {}).get("video") or {}

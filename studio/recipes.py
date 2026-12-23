@@ -9,7 +9,7 @@ import re
 from .director import PLAN_KEYS
 from .elements import MENTION_RE, elements
 from .errors import Refused
-from .presets import CAMERAS, COLORS, GENRES, IMAGE_SIZES, LANGUAGES, LEGACY_VIDEO, STYLES, TEMPOS, check_video_settings
+from .presets import CAMERAS, COLORS, GENRES, IMAGE_MODELS, IMAGE_SIZES, LANGUAGES, LEGACY_VIDEO, STYLES, TEMPOS, VIDEO_MODELS, check_video_settings
 
 RECIPE_VERSION = 1
 RECIPE_HEADER_RE = re.compile(r"Backlot Recipe v(\S+)", re.I)
@@ -23,10 +23,10 @@ PRESET_CHOICES = {"style": list(STYLES), "genre": GENRES, "color": list(COLORS),
                   "camera": list(CAMERAS), "language": LANGUAGES}
 # field label -> request key, per kind, in the order they are written
 RECIPE_FIELDS = {
-    "image": [("Prompt", "prompt"), ("Aspect ratio", "size"), ("Quality", "quality"), ("Seed", "seed"),
+    "image": [("Prompt", "prompt"), ("Aspect ratio", "size"), ("Quality", "quality"), ("Model", "model"), ("Seed", "seed"),
               *((k.capitalize(), k) for k in IMAGE_PRESETS), ("References", "refs"), ("Painted area", "mask"), ("Elements", "elements")],
     "video": [("Prompt", "prompt"), ("Aspect ratio", "size"), ("Resolution", "res"), ("Frame rate", "fps"), ("Seconds", "seconds"),
-              ("Quality", "quality"), ("Seed", "seed"), *((k.capitalize(), k) for k in VIDEO_PRESETS),
+              ("Quality", "quality"), ("Model", "model"), ("Seed", "seed"), *((k.capitalize(), k) for k in VIDEO_PRESETS),
               ("Start image", "image"), ("End image", "end_image"), ("Look image", "look_image"), ("Elements", "elements")],
     "director": [("Who", "who"), ("Where", "where"), ("What", "what"), ("Aspect ratio", "size"), ("Resolution", "res"),
                  ("Frame rate", "fps"), ("Seconds", "seconds"), ("Quality", "quality"), ("Seed", "seed"),
@@ -69,6 +69,8 @@ def recipe_text(job):
             v = YOUR_IMAGE
         elif key in IMAGE_SLOTS:
             v = YOUR_IMAGE if v else "none"
+        elif key == "model":
+            v = IMAGE_MODELS.get(v or "flux", v) if kind == "image" else VIDEO_MODELS.get(v or "ltx", v)
         elif key == "size" and v == "ref":
             v = "match first reference"
         elif key == "size":
@@ -133,12 +135,12 @@ def recipe_parse(text):
     warnings, reattach = [], []
 
     if kind == "image":
-        req = {"prompt": "", "size": "1:1", "quality": "fast", "seed": -1, "refs": []}
+        req = {"prompt": "", "size": "1:1", "quality": "fast", "model": "flux", "seed": -1, "refs": []}
         presets = IMAGE_PRESETS
     else:
         req = {"size": "16:9", "res": "720p", "fps": 24, "quality": "draft", "seconds": "5" if kind == "director" else "4", "seed": -1}
         req.update({"who": "", "where": "", "what": ""} if kind == "director" else
-                   {"prompt": "", "image": None, "end_image": None, "look_image": None})
+                   {"prompt": "", "model": "ltx", "image": None, "end_image": None, "look_image": None})
         presets = VIDEO_PRESETS
     req.update({k: "auto" for k in presets})
 
@@ -151,6 +153,11 @@ def recipe_parse(text):
         req["size"] = "ref" if vals["size"].lower() == "match first reference" else vals["size"]
     if "quality" in vals:
         req["quality"] = vals["quality"].lower()
+    if "model" in vals:
+        m = vals["model"].strip().lower()
+        req["model"] = next((k for k, name in (IMAGE_MODELS if kind == "image" else VIDEO_MODELS).items() if m in (k, name.lower())), None)
+        if req["model"] is None:
+            recipe_fail(f"the Model \"{vals['model']}\" is not one this Backlot knows.")
     if "res" in vals:
         req["res"] = vals["res"].lower()
     if "seconds" in vals:
@@ -180,7 +187,7 @@ def recipe_parse(text):
 
     # settings must be ones the studio accepts, same rules as making the Generation
     if kind == "image":
-        if (req["size"] not in IMAGE_SIZES and req["size"] != "ref") or req["quality"] not in ("fast", "max"):
+        if (req["size"] not in IMAGE_SIZES and req["size"] != "ref") or req["quality"] not in ("draft", "fast", "max"):
             recipe_fail("the Aspect ratio or Quality is not one Backlot knows.")
     else:
         try:

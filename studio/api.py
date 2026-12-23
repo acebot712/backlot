@@ -9,13 +9,13 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import director, edits, elements, library, media, pipeline, recipes, scenes
+from . import director, edits, elements, library, media, pipeline, recipes, scenes, wan
 from .errors import Refused
 from .extend import extend_estimate, extend_params
-from .flux import comfy_up
+from .flux import comfy_up, model_installed
 from .jobs import enqueue, jobs, lock, update, workflows
 from .llm import ENHANCE_SYSTEM
-from .presets import (ASPECTS, CAMERAS, COLORS, GENRES, IMAGE_SIZES, LANGUAGES, STYLES, TEMPOS, VIDEO_SIZES,
+from .presets import (ASPECTS, CAMERAS, COLORS, GENRES, IMAGE_MODELS, IMAGE_SIZES, LANGUAGES, STYLES, TEMPOS, VIDEO_MODELS, VIDEO_SIZES,
                       check_video_settings, resolve)
 from .settings import IMAGE_DIR, NAME, PORT, STATIC, TEST_MODE, UPLOAD_DIR, VIDEO_DIR
 
@@ -59,7 +59,8 @@ class ImageReq(Presets):
     prompt: str
     size: str = "1:1"  # an aspect ratio, or "ref": match the first reference image
     count: int = 1
-    quality: str = "fast"  # fast = distilled, max = base
+    quality: str = "fast"  # draft = distilled at storyboard speed, fast = distilled, max = base
+    model: str = "flux"  # an IMAGE_MODELS id; only FLUX Klein reads reference images
     seed: int = -1
     refs: list[str] = []  # absolute paths of reference images, up to 10
     edit_of: str | None = None  # job id of the image being edited (its current version is ref 0)
@@ -74,6 +75,7 @@ class VideoReq(Presets):
     count: int = 1
     quality: str = "draft"  # draft = distilled, final = two-stage
     seconds: str = "4"  # 1 to 20, or "auto"
+    model: str = "ltx"  # a VIDEO_MODELS id; Wan 2.2 needs a start image
     seed: int = -1
     image: str | None = None  # absolute path of a start image (first frame)
     end_image: str | None = None  # last frame the video should arrive at
@@ -183,8 +185,16 @@ def queue_copies(kind, r):
 def new_image(r: ImageReq):
     if not r.prompt.strip():
         raise HTTPException(400, "Prompt is empty.")
-    if (r.size not in IMAGE_SIZES and r.size != "ref") or r.quality not in ("fast", "max"):
+    if (r.size not in IMAGE_SIZES and r.size != "ref") or r.quality not in ("draft", "fast", "max"):
         raise HTTPException(400, "Unknown size or quality.")
+    if r.model not in IMAGE_MODELS:
+        raise HTTPException(400, "Unknown image model.")
+    if r.model != "flux":
+        name = IMAGE_MODELS[r.model]
+        if r.refs or r.size == "ref" or r.edit_of:
+            raise HTTPException(400, f"{name} makes images from text only. Remove the reference images, or use FLUX Klein.")
+        if not TEST_MODE and not model_installed(r.model):
+            raise HTTPException(400, f"{name} is not installed on this Mac.")
     if r.size == "ref" and not r.refs:
         raise HTTPException(400, "\"Match first reference\" needs at least one reference image.")
     if len(r.refs) > 10:
@@ -202,6 +212,18 @@ def new_video(r: VideoReq):
         raise HTTPException(400, "Prompt is empty.")
     check_video_settings(r.model_dump())
     check_count(r.count)
+    if r.model not in VIDEO_MODELS:
+        raise HTTPException(400, "Unknown video model.")
+    if r.model != "ltx":
+        name = VIDEO_MODELS[r.model]
+        if not r.image:
+            raise HTTPException(400, f"{name} animates a picture: add a start frame, or use LTX-2.5.")
+        if r.look_image:
+            raise HTTPException(400, f"{name} does not take a look reference. Remove it, or use LTX-2.5.")
+        if r.res == "1080p" or (r.seconds != "auto" and float(r.seconds) > wan.WAN_MAX_SECONDS):
+            raise HTTPException(400, f"{name} makes clips of up to {wan.WAN_MAX_SECONDS} seconds, at 720p or smaller.")
+        if not TEST_MODE and not wan.installed():
+            raise HTTPException(400, f"{name} is not installed on this Mac.")
     for f, label in ((r.image, "Start image"), (r.end_image, "End frame"), (r.look_image, "Look reference")):
         if f and not Path(f).is_file():
             raise HTTPException(400, f"{label} not found.")
@@ -472,7 +494,9 @@ def health():
 def options():
     return {"name": NAME, "styles": list(STYLES), "genres": GENRES, "colors": list(COLORS), "tempos": list(TEMPOS), "cameras": list(CAMERAS),
             "languages": LANGUAGES, "aspects": ASPECTS, "video_sizes": VIDEO_SIZES,
-            "image_sizes": {a: IMAGE_SIZES[a] for a in ASPECTS}}
+            "image_sizes": {a: IMAGE_SIZES[a] for a in ASPECTS},
+            "video_models": [{"id": k, "name": v, "installed": TEST_MODE or k == "ltx" or wan.installed()} for k, v in VIDEO_MODELS.items()],
+            "image_models": [{"id": k, "name": v, "installed": TEST_MODE or model_installed(k)} for k, v in IMAGE_MODELS.items()]}
 
 
 @app.get("/api/jobs")

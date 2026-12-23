@@ -39,7 +39,7 @@ def start_worker():
 
 
 def cancel(job):
-    """Cancel a queued Job, or stop the running one (ComfyUI for an image, else its subprocess)."""
+    """Cancel a queued Job, or stop the running one (its subprocess, else what ComfyUI is making)."""
     job["cancel"] = True
     if job["status"] == "queued":
         with lock:
@@ -47,10 +47,10 @@ def cancel(job):
                 queue.remove(job["id"])
         update(job["id"], status="cancelled", stage="Cancelled")
     elif job["status"] == "running" and current["id"] == job["id"]:
-        if job["type"] == "image":
-            flux.interrupt()
-        elif current["proc"]:
+        if current["proc"]:
             os.killpg(current["proc"].pid, signal.SIGTERM)
+        else:  # no subprocess: the Job is in ComfyUI (an image, or a Wan video)
+            flux.interrupt()
 
 
 def shutdown():

@@ -1,4 +1,4 @@
-"""The image runner: FLUX 3 Klein through Backlot's own headless ComfyUI."""
+"""The image runner: FLUX 3 Klein, or NoobAI-XL, through Backlot's own headless ComfyUI."""
 import atexit
 import json
 import math
@@ -59,9 +59,49 @@ def comfy_upload(path: str) -> str:
     return f"{res['subfolder']}/{res['name']}" if res.get("subfolder") else res["name"]
 
 
+NOOBAI_FILE = "NoobAI-XL-v1.1.safetensors"
+# NoobAI-XL's own recommended tags (its model card), without "safe" and "nsfw" so the prompt decides the content
+NOOBAI_QUALITY = "masterpiece, best quality, newest, absurdres, highres, "
+NOOBAI_NEGATIVE = ("worst quality, old, early, low quality, lowres, signature, username, logo, bad hands, mutated hands, "
+                   "mammal, anthro, furry, ambiguous form, feral, semi-anthro, "
+                   "loli, shota, child, toddler, aged down")  # an unfiltered model: characters are always adults
+
+
+def model_installed(model):
+    """Whether the files of an image model are in model storage. FLUX Klein is the model Backlot is set up with."""
+    if model != "noobai":
+        return True
+    return any((COMFYUI.models / folder / NOOBAI_FILE).is_file() for folder in comfyui.MODEL_FOLDERS["checkpoints"])
+
+
+def noobai_graph(p, seed, prompt=None):
+    """NoobAI-XL: an SDXL checkpoint, text only, Euler a at cfg 5.5 as its model card recommends."""
+    W, H = IMAGE_SIZES.get(p["size"], IMAGE_SIZES["1:1"])
+    text = prompt or p["prompt"]
+    if "masterpiece" not in text.lower():
+        text = NOOBAI_QUALITY + text
+    return {
+        "101": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": NOOBAI_FILE}},
+        "104": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["101", 1], "text": text}},
+        "105": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["101", 1], "text": NOOBAI_NEGATIVE}},
+        "106": {"class_type": "EmptyLatentImage", "inputs": {"width": W, "height": H, "batch_size": 1}},
+        "107": {"class_type": "KSampler", "inputs": {
+            "model": ["101", 0], "positive": ["104", 0], "negative": ["105", 0], "latent_image": ["106", 0],
+            "seed": seed, "steps": {"draft": 18, "max": 40}.get(p["quality"], 28), "cfg": 5.5,
+            "sampler_name": "euler_ancestral", "scheduler": "normal", "denoise": 1.0}},
+        "108": {"class_type": "VAEDecode", "inputs": {"samples": ["107", 0], "vae": ["101", 2]}},
+        "9": {"class_type": "SaveImage", "inputs": {"images": ["108", 0], "filename_prefix": "studio"}},
+    }
+
+
 def image_graph(p, seed, ref_names=(), prompt=None, mask_name=None, orig_size=None):
+    if p.get("model", "flux") == "noobai":
+        return noobai_graph(p, seed, prompt)
     W, H = IMAGE_SIZES.get(p["size"], IMAGE_SIZES["1:1"])
     base = p["quality"] == "max"
+    draft = p["quality"] == "draft"  # storyboard speed: two thirds the size, half the steps, half-size references
+    if draft:
+        W, H = (round(v * 2 / 3 / 16) * 16 for v in (W, H))
     shift = math.log(16.0)
     g = {
         "101": {"class_type": "UNETLoader", "inputs": {
@@ -75,7 +115,7 @@ def image_graph(p, seed, ref_names=(), prompt=None, mask_name=None, orig_size=No
         "106": {"class_type": "EmptyFlux2LatentImage", "inputs": {"width": W, "height": H, "batch_size": 1}},
         "107": {"class_type": "KSampler", "inputs": {
             "model": ["132", 0], "positive": ["104", 0], "negative": ["105", 0], "latent_image": ["106", 0],
-            "seed": seed, "steps": 50 if base else 16, "cfg": 4.0 if base else 1.0,
+            "seed": seed, "steps": 50 if base else 8 if draft else 16, "cfg": 4.0 if base else 1.0,
             "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0}},
         "108": {"class_type": "VAEDecode", "inputs": {"samples": ["107", 0], "vae": ["103", 0]}},
         "9": {"class_type": "SaveImage", "inputs": {"images": ["108", 0], "filename_prefix": "studio"}},
@@ -83,7 +123,7 @@ def image_graph(p, seed, ref_names=(), prompt=None, mask_name=None, orig_size=No
     if ref_names:
         # FLUX 3 Klein references: the prompt can name them <ref_image_0>, <ref_image_1>, ...
         ref = {"positive": ["104", 0], "negative": ["105", 0], "vae": ["103", 0],
-               "resolution": "resize", "resolution.megapixels": 1.0}
+               "resolution": "resize", "resolution.megapixels": 0.5 if draft else 1.0}
         for i, name in enumerate(ref_names):
             g[f"r{i}"] = {"class_type": "LoadImage", "inputs": {"image": name}}
             ref[f"images.image{i}"] = [f"r{i}", 0]
@@ -109,23 +149,12 @@ def ensure_comfy(job):
     COMFYUI.ensure(on_stage=lambda stage: update(job["id"], stage=stage))
 
 
-def run_image(job, p=None, run=None, label="", span=(0.0, 1.0)):
-    """Render one FLUX image. Director jobs pass their own params, prompt, stage label and progress span."""
-    p = p or job["params"]
-    ensure_comfy(job)
-    lo, hi = span
+def comfy_wait(job, graph, on_progress, label=""):
+    """Queue a graph on Backlot's ComfyUI and wait for it to finish; returns its history entry.
+    on_progress(node, value, top) is called for every sampler step."""
     client = uuid.uuid4().hex
     with ws_connect(f"{COMFYUI.ws_url}?clientId={client}", open_timeout=10) as ws:
-        run = run or job_run(job, p, "image")
-        refs = run["refs"]
-        if refs:
-            update(job["id"], stage=f"{label}Uploading {len(refs)} reference image(s)")
-        ref_names = [comfy_upload(r) for r in refs]
-        mask_name = orig_size = None
-        if p.get("mask") and refs:  # area edit: the mask matches the original (ref 0) pixel for pixel
-            mask_name, orig_size = comfy_upload(p["mask"]), media.image_size(refs[0])
-        res = comfy("/prompt", {"prompt": image_graph(p, job["seed"], ref_names, run["prompt"], mask_name, orig_size),
-                                "client_id": client})
+        res = comfy("/prompt", {"prompt": graph, "client_id": client})
         pid = res["prompt_id"]
         update(job["id"], comfy_prompt_id=pid, stage=f"{label}Loading models")
         while True:
@@ -138,8 +167,7 @@ def run_image(job, p=None, run=None, label="", span=(0.0, 1.0)):
                 m = json.loads(msg)
                 d = m.get("data", {})
                 if m["type"] == "progress" and d.get("prompt_id") == pid:
-                    update(job["id"], progress=lo + (hi - lo) * d["value"] / d["max"],
-                           stage=f"{label}Generating, step {d['value']}/{d['max']}")
+                    on_progress(d.get("node"), d["value"], d["max"])
                 elif m["type"] == "execution_error" and d.get("prompt_id") == pid:
                     raise RuntimeError(d.get("exception_message", "ComfyUI error").strip())
                 elif m["type"] == "executing" and d.get("prompt_id") == pid and d.get("node") is None:
@@ -149,7 +177,26 @@ def run_image(job, p=None, run=None, label="", span=(0.0, 1.0)):
                 break
     h = comfy(f"/history/{pid}")[pid]
     if h.get("status", {}).get("status_str") == "error":
-        raise RuntimeError("ComfyUI reported an error for this image.")
+        raise RuntimeError("ComfyUI reported an error for this Job.")
+    return h
+
+
+def run_image(job, p=None, run=None, label="", span=(0.0, 1.0)):
+    """Render one image. Director jobs pass their own params, prompt, stage label and progress span."""
+    p = p or job["params"]
+    ensure_comfy(job)
+    lo, hi = span
+    run = run or job_run(job, p, "image")
+    refs = run["refs"]
+    if refs:
+        update(job["id"], stage=f"{label}Uploading {len(refs)} reference image(s)")
+    ref_names = [comfy_upload(r) for r in refs]
+    mask_name = orig_size = None
+    if p.get("mask") and refs:  # area edit: the mask matches the original (ref 0) pixel for pixel
+        mask_name, orig_size = comfy_upload(p["mask"]), media.image_size(refs[0])
+    h = comfy_wait(job, image_graph(p, job["seed"], ref_names, run["prompt"], mask_name, orig_size),
+                   lambda node, value, top: update(job["id"], progress=lo + (hi - lo) * value / top,
+                                                   stage=f"{label}Generating, step {value}/{top}"), label)
     for out in h["outputs"].values():
         for im in out.get("images", []):
             return media.image_result(im["filename"])
