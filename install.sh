@@ -5,7 +5,7 @@
 #
 # Options go after `bash -s --` when piped (for example `| bash -s -- --profile images`):
 #   --dir PATH            Backlot's folder (default ~/Backlot, or BACKLOT_DIR)
-#   anything else         passed to setup: --profile images|full, --models-dir PATH, --skip-image-check
+#   anything else         passed to setup: --profile images|full, --models-dir PATH, --dry-run, --yes, --skip-image-check
 #
 # Steps: check for an Apple Silicon Mac; download Backlot's code (the master branch as a tarball, so no git) into the
 # folder; fetch the uv release pinned in setup/uv.pin into tools/bin and check its SHA-256; run setup with that uv
@@ -152,7 +152,11 @@ main() {
     case "$1" in
       --dir) [ $# -ge 2 ] || fail "--dir needs a folder." "Write it as --dir PATH."; dir=$2; shift 2 ;;
       --dir=*) dir=${1#--dir=}; shift ;;
-      -h | --help) say "Usage: install.sh [--dir PATH] [--profile images|full] [--models-dir PATH] [--skip-image-check]"; return 0 ;;
+      -h | --help)
+        say "Usage: install.sh [--dir PATH] [--profile images|full] [--models-dir PATH] [--dry-run] [--yes] [--skip-image-check]"
+        say "  --dry-run   get Backlot's code and show the full install plan; no tools or models are downloaded"
+        say "  --yes       do not ask before starting the downloads"
+        return 0 ;;
       *) args+=("$1"); shift ;;
     esac
   done

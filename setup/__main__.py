@@ -1,6 +1,6 @@
 """Backlot setup from the command line.
 
-  uv run python -m setup [--dry-run] [--profile images|full] [--models-dir PATH] [--skip-image-check] [--json] [--offline]
+  uv run python -m setup [--dry-run] [--profile images|full] [--models-dir PATH] [--skip-image-check] [--json] [--offline] [--yes]
   (or bin/backlot setup ..., which runs it with Backlot's own uv)
 
 --dry-run checks this Mac and prints the install plan, tools and models; nothing is downloaded or changed, and
@@ -10,7 +10,9 @@ config.json is read but never written. Model storage comes from config.json unle
 The profile is remembered in config.json ("profile"), so running setup again without --profile keeps what was
 installed (an images install stays images even on a Mac that could run full), and --profile full adds video later.
 
-Without --dry-run, setup installs the tools (setup/tools.py: uv, ffmpeg and ffprobe, Backlot's Python environment,
+Without --dry-run, setup first prints what it is about to do (the download, the disk it needs, the Hugging Face account
+the licenses ask for) and, in a terminal, asks before starting; --yes skips the question, and so does running without
+a terminal. Then it installs the tools (setup/tools.py: uv, ffmpeg and ffprobe, Backlot's Python environment,
 headless ComfyUI and the LTX runner with their environments) into Backlot's folder, skipping what is already there,
 then gets the profile's models (setup/models.py): license pages and Hugging Face sign-in where needed, then each
 model from the Hugging Face cache or with Hugging Face's downloader, resuming partial files. --models-dir on a real
@@ -24,6 +26,7 @@ Exit code: 0 when the install could go ahead (dry run) or everything is in place
 """
 import argparse
 import json
+import shlex
 import sys
 from pathlib import Path
 
@@ -31,7 +34,7 @@ APP = Path(__file__).resolve().parent.parent
 
 from . import machine, manifest  # noqa: E402
 from . import finish as finishing, models, tools  # noqa: E402
-from .plan import HubAccessChecker, build_plan, render  # noqa: E402
+from .plan import HubAccessChecker, build_plan, render, summary  # noqa: E402
 
 
 def _config(app_dir):
@@ -71,7 +74,7 @@ def save_profile(app_dir, profile):
 
 
 def main(argv=None, facts=None, check_access=None, hf_cache=None, app_dir=None, fetch=None, run=None, base_env=None,
-         download=None, sign_in=None, open_page=None, sleep=None, clock=None, finish=None):
+         download=None, sign_in=None, open_page=None, sleep=None, clock=None, finish=None, confirm=None):
     ap = argparse.ArgumentParser(prog="python -m setup", description="Check this Mac and plan Backlot's install.")
     ap.add_argument("--dry-run", action="store_true", help="check and print the plan; change nothing")
     ap.add_argument("--profile", choices=sorted(manifest.PROFILES), help="install profile (default: recommended for this Mac)")
@@ -79,6 +82,7 @@ def main(argv=None, facts=None, check_access=None, hf_cache=None, app_dir=None, 
     ap.add_argument("--skip-image-check", action="store_true", help="finish without making one real image")
     ap.add_argument("--json", action="store_true", help="print the plan as JSON")
     ap.add_argument("--offline", action="store_true", help="do not ask Hugging Face about license access")
+    ap.add_argument("--yes", "-y", action="store_true", help="do not ask before starting the downloads")
     args = ap.parse_args(argv)
     app_dir = Path(app_dir or APP).resolve()
     cfg = locations(app_dir)
@@ -100,12 +104,33 @@ def main(argv=None, facts=None, check_access=None, hf_cache=None, app_dir=None, 
         if not args.dry_run:
             print("Nothing was installed.", file=sys.stderr)
         return 0 if plan.ready else 1
+    print(summary(plan))
+    print()
+    if not args.yes and (confirm or _ask_to_continue)() is False:
+        print("Nothing was installed. Run setup again when you are ready.", file=sys.stderr)
+        return 1
     if finish is None:
         def finish(app, done_plan, locs, say):
             finishing.finish(app, done_plan, locs, skip_image_check=args.skip_image_check, say=say)
     return install(app_dir, plan, models_dir=Path(args.models_dir).expanduser().resolve() if args.models_dir else None,
                    fetch=fetch, run=run, base_env=base_env, check_access=check_access, download=download,
                    sign_in=sign_in, open_page=open_page, sleep=sleep, clock=clock, finish=finish)
+
+
+def _ask_to_continue():
+    """Ask before the downloads start, when someone is there to answer. Without a terminal (a script, an agent) the
+    install goes ahead: None. False only when the Creator says no."""
+    if not sys.stdin.isatty():
+        return None
+    try:
+        return input("Continue? [Y/n] ").strip().lower() not in ("n", "no")
+    except EOFError:
+        return None
+
+
+def resume_command(app_dir):
+    """The command that carries setup on, by its full path: `backlot` is only on PATH once setup has finished."""
+    return f"{shlex.quote(str(Path(app_dir) / 'bin' / 'backlot'))} setup"
 
 
 def install(app_dir, plan, models_dir=None, fetch=None, run=None, base_env=None, finish=None, **model_kw):
@@ -130,25 +155,28 @@ def install(app_dir, plan, models_dir=None, fetch=None, run=None, base_env=None,
         if finish:
             finish(app_dir, plan, cfg, out.say)
     except tools.SetupFailed as e:
-        _stopped(out, e.step.what, e.message, e.fix, log=False)  # the tool steps keep their own logs
+        _stopped(out, e.step.what, e.message, e.fix, log=False, resume=resume_command(app_dir))  # the tool steps keep their own logs
         return 1
     except models.Stop as e:
-        _stopped(out, e.what, e.message, e.fix)
+        _stopped(out, e.what, e.message, e.fix, resume=resume_command(app_dir))
         return 1
     except KeyboardInterrupt:
         out.say()
         out.say("Setup cancelled. Nothing is lost: finished downloads stay, and running setup again picks up where "
                 "this one stopped (partial downloads resume).")
+        out.say(f"To carry on: {resume_command(app_dir)}")
         return 1
     return 0
 
 
-def _stopped(out, what, message, fix, log=True):
+def _stopped(out, what, message, fix, log=True, resume=None):
     err = out.on_stream(sys.stderr, log=log)
     err.say()
     err.say(f"Setup stopped at: {what}")
     err.say(message)
     err.say(f"What to try: {fix}")
+    if resume:
+        err.say(f"To carry on: {resume}   (what is already installed is kept)")
 
 
 if __name__ == "__main__":

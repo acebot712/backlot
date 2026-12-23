@@ -326,7 +326,15 @@ class ModelInstaller:
         self.say("    paste in (make one at https://huggingface.co/settings/tokens, type Read). Hugging Face keeps the")
         self.say("    token in its own settings folder; Backlot never sees, prints or stores it.")
         self.say()
-        self.sign_in()  # its return value is ignored on purpose: whatever it hands back stays unread
+        try:
+            self.sign_in()  # its return value is ignored on purpose: whatever it hands back stays unread
+        except Stop as e:  # nobody at a terminal: say everything a person has to do, once, so one visit covers it
+            pages = "; ".join(dict.fromkeys(st.url for st in self.plan.steps if st.action == "accept_license" and st.url))
+            raise Stop(e.what, e.message,
+                       "This part needs a person, once. 1. Make a free account at https://huggingface.co/join if you have "
+                       f'none. 2. Signed in there, open each license page and click "Agree and access repository": {pages}. '
+                       f"3. Sign in on this Mac with: {' '.join(hf_command())} auth login   (or set HF_TOKEN to a Read "
+                       "access token from https://huggingface.co/settings/tokens for this run). 4. Run setup again.") from None
         self.signed_in_here = True
         self.say()
 

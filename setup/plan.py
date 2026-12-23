@@ -315,9 +315,32 @@ _ACCESS_TEXT = {
 }
 
 
+JOIN_URL = "https://huggingface.co/join"
+
+
+def summary(plan):
+    """What a real install is about to do, in a few lines: shown before anything is downloaded (render() is the long
+    form, for --dry-run). Says what is fetched, the room it needs, and the account the model licenses ask for."""
+    f = plan.machine
+    models = sum(m.download_bytes for m in plan.models)
+    out = [f"Backlot will install the {plan.profile} profile: {manifest.PROFILE_SUMMARY[plan.profile]}.",
+           f"  Download     {gb(plan.download_bytes)} (models {gb(models)}, tools {gb(plan.tools_download_bytes)})",
+           f"  Disk needed  {gb(plan.disk_needed_bytes)} of {gb(f.free_bytes)} free",
+           f"  Models go    {plan.models_dir}"]
+    if plan.licenses_needed:
+        n = len({m.model.repo for m in plan.licenses_needed})
+        out.append(f"  Account      a free Hugging Face account, to accept {n} model license{'s' if n != 1 else ''}. Setup walks you")
+        out.append(f"               through it after the tools. No account yet? Make one now at {JOIN_URL}")
+    else:
+        out.append("  Account      none needed: the model licenses are already accepted, or the models are here")
+    if plan.download_bytes == 0:
+        out.append("  Everything is already downloaded; setup only checks it.")
+    return "\n".join(out)
+
+
 def render(plan, dry_run=True):
     f = plan.machine
-    head = "Backlot setup. Dry run: nothing is downloaded or changed." if dry_run else "Backlot setup."
+    head = "Backlot setup. Dry run: setup downloads and changes nothing." if dry_run else "Backlot setup."
     out = [head, "", "This Mac",
            f"  Chip       {machine.describe_chip(f)}",
            f"  Memory     {f.memory_gb} GB",

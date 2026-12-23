@@ -361,6 +361,7 @@ def tools_fail_then_resume(rig):
     code, out, err = rig.cli([], fetch=net, run=uv, download=FakeHub())
     results.append(check("setup tools: a failed step stops setup with a message and a fix", code == 1
                          and "Setup stopped at: ComfyUI's Python environment" in err and "What to try:" in err
+                         and f"To carry on: {app / 'bin' / 'backlot'} setup" in err
                          and "internet connection" in err and "Failed to download" in err, err))
     results.append(check("setup tools: steps before the failure stay, later ones do not run",
                          (app / "tools/bin/uv").exists() and (app / "tools/ComfyUI/main.py").exists()
@@ -399,6 +400,24 @@ def tools_fail_then_resume(rig):
     results.append(check("setup tools: nothing is written outside Backlot's folder", rig.outside() == before_out
                          and not any(rig.home.iterdir()), str(set(rig.outside()) ^ set(before_out))))
     return results
+
+
+def start_summary_and_question(rig):
+    """A real install says what it is about to do before anything is fetched, and a no stops it there."""
+    net, uv = FakeNet(rig.served), FakeUv()
+    before = snapshot(rig.tmp)
+    code, out, err = rig.cli([], fetch=net, run=uv, download=FakeHub(), confirm=lambda: False,
+                             check_access=FakeChecker({FLUX_REPO: "not_signed_in"}))
+    asked = []
+    code2, out2, _ = rig.cli(["--yes", "--dry-run", "--offline"], fetch=net, run=uv, download=FakeHub(), confirm=lambda: asked.append(1))
+    return [check("setup start: the download, the disk needed and the Hugging Face account are stated before anything is fetched",
+                  "Backlot will install the full profile" in out and "Download     " in out and "Disk needed  " in out
+                  and "free Hugging Face account" in out and "https://huggingface.co/join" in out, out[:700]),
+            check("setup start: answering no installs nothing and says so",
+                  code == 1 and net.urls == [] and uv.calls == [] and snapshot(rig.tmp) == before
+                  and "Nothing was installed" in err, err[-300:]),
+            check("setup start: a dry run never asks", code2 == 0 and asked == [] and "Dry run: setup downloads and changes nothing" in out2,
+                  out2[:200])]
 
 
 def tools_second_run_changes_nothing(rig):
@@ -517,7 +536,7 @@ def tools_pins():
     ]
 
 
-TOOL_SCENARIOS = (tools_dry_run, tools_fail_then_resume, tools_second_run_changes_nothing, models_cli_failed_download,
+TOOL_SCENARIOS = (tools_dry_run, start_summary_and_question, tools_fail_then_resume, tools_second_run_changes_nothing, models_cli_failed_download,
                   models_cli_cancel, models_cli_models_dir, tools_existing_detected, tools_download_problems,
                   tools_folder_in_the_way)
 
@@ -689,6 +708,19 @@ def models_sign_in(rig):
     ]
 
 
+def models_sign_in_without_a_terminal(rig):
+    """Nobody at a terminal (a script, an agent): the stop lists everything a person has to do, in one go."""
+    def no_terminal():  # what models.hub_sign_in does when stdin is not a terminal
+        raise models.Stop("signing in to Hugging Face", "Setup is not running in a terminal, so it cannot ask you to sign in.", "")
+    r = rig.install(rig.tmp / "m3c", FlipChecker({FLUX_REPO: ["not_signed_in"]}), sign_in=no_terminal)
+    fix = getattr(r["stop"], "fix", "")
+    return [check("setup models: without a terminal the sign-in stop names the account page, every license page, the "
+                  "sign-in command and HF_TOKEN",
+                  isinstance(r["stop"], models.Stop) and "not running in a terminal" in r["stop"].message
+                  and "https://huggingface.co/join" in fix and manifest.MODELS["flux-klein"].license_url in fix
+                  and "auth login" in fix and "HF_TOKEN" in fix and "Run setup again" in fix, fix)]
+
+
 def models_present_and_cached(rig):
     """Nothing at its destination or in the Hugging Face cache is downloaded again; a cache file is linked on the same
     drive and copied onto another one."""
@@ -806,7 +838,7 @@ def models_progress_bridge():
                   seen == [40, 65, 100], str(seen))]
 
 
-MODEL_SCENARIOS = (models_license_wait, models_license_cancel, models_sign_in, models_present_and_cached,
+MODEL_SCENARIOS = (models_license_wait, models_license_cancel, models_sign_in, models_sign_in_without_a_terminal, models_present_and_cached,
                    models_external_storage, models_resume, models_token_redaction)
 
 
