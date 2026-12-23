@@ -16,7 +16,7 @@ from .flux import comfy_up, model_installed
 from .jobs import enqueue, jobs, lock, update, workflows
 from .llm import ENHANCE_SYSTEM
 from .presets import (ASPECTS, CAMERAS, COLORS, GENRES, IMAGE_MODELS, IMAGE_SIZES, LANGUAGES, STYLES, TEMPOS, VIDEO_MODELS, VIDEO_SIZES,
-                      check_video_settings, image_can, resolve, video_can)
+                      check_video_settings, image_can, look_ok, resolve, video_can)
 from .settings import IMAGE_DIR, NAME, PORT, STATIC, TEST_MODE, UPLOAD_DIR, VIDEO_DIR
 
 app = FastAPI(title=NAME)
@@ -219,6 +219,10 @@ def new_image(r: ImageReq):
             raise HTTPException(400, f"{name} makes images from text only. Remove the reference images, or use FLUX Klein.")
         if not TEST_MODE and not model_installed(r.model):
             raise HTTPException(400, f"{name} is not installed on this Mac.")
+    if not look_ok(r.model, r.style):
+        can = image_can(r.model)
+        raise HTTPException(400, f"{IMAGE_MODELS[r.model]} draws {can.get('draws', 'its own look')} only, so it cannot make the Look "
+                                 f"\"{r.style}\". Choose Auto or one of: {', '.join(can['looks']) or 'none'}. FLUX Klein draws every Look.")
     if r.size == "ref" and not r.refs:
         raise HTTPException(400, "\"Match first reference\" needs at least one reference image.")
     if len(r.refs) > 10:

@@ -886,6 +886,26 @@ def main():
                              and "photorealistic" in rj["run"]["prompt"]
                              and http_error(lambda: call("/api/image", {"prompt": "x", "model": "realvis", "refs": [__file__]}))[0] == 400
                              and any(m["id"] == "realvis" for m in call("/api/options")["image_models"]), json.dumps(rj.get("run"))))
+        # Looks: a plain Photo, and each image model offered (and held to) the Looks it can draw
+        looks = {m["id"]: m["can"]["looks"] for m in call("/api/options")["image_models"]}
+        pj = wait(call("/api/image", {"prompt": "a hiker on a trail", "style": "photo"})[0]["id"])
+        back = call("/api/recipe/parse", {"text": call(f"/api/jobs/{pj['id']}/recipe")["recipe"]})
+        results.append(check("the Photo Look: first in the list, in FLUX Klein's prompt as a sentence, and kept by a Recipe",
+                             call("/api/options")["styles"][:2] == ["photo", "cinematic"] and pj["status"] == "done"
+                             and " Style: Photograph, photorealistic" in pj["run"]["prompt"]
+                             and (back.get("request") or back).get("style") == "photo", json.dumps(pj.get("run")) + json.dumps(back)[:300]))
+        aj = wait(call("/api/image", {"prompt": "a hiker on a trail.", "model": "noobai", "style": "shounen", "color": "warm"})[0]["id"])
+        rp = wait(call("/api/image", {"prompt": "a hiker on a trail", "model": "realvis", "style": "photo"})[0]["id"])
+        code, why = http_error(lambda: call("/api/image", {"prompt": "x", "model": "noobai", "style": "cinematic"}))
+        results.append(check("each image model says which Looks it draws, takes them as tags, and refuses the others by name",
+                             looks["flux"] is None and "shounen" in looks["noobai"] and "photo" not in looks["noobai"]
+                             and looks["realvis"] == ["photo", "cinematic"]
+                             and aj["run"]["prompt"].startswith("a hiker on a trail, shounen action anime style") and "Style:" not in aj["run"]["prompt"]
+                             and rp["run"]["prompt"].startswith("a hiker on a trail, photograph, photorealistic")
+                             and code == 400 and "NoobAI-XL draws anime only" in why and "modern-anime" in why
+                             and http_error(lambda: call("/api/image", {"prompt": "x", "model": "realvis", "style": "pixel-art"}))[0] == 400
+                             and call("/api/image", {"prompt": "x", "model": "noobai", "style": "auto"})[0]["type"] == "image",
+                             f"{aj['run']['prompt']} | {rp['run']['prompt']} | {why}"))
         from studio.wan import wan_frames, wan_graph
         wstart = str(images / img["result"]["file"])
         wp = {"size": "16:9", "res": "480p", "quality": "draft", "seconds": "2"}

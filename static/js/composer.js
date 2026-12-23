@@ -36,6 +36,9 @@ function fit() {
   }
   if (mode === 'image' && refs.length > ci.refs) { refs = refs.slice(0, ci.refs); dropped.push(ci.refs ? `kept the first ${ci.refs} reference images` : 'reference images taken off, it reads text only'); }
   if (mode === 'image' && !ci.refs && S.image.aspect === 'ref') S.image.aspect = '1:1';
+  if (mode === 'image' && ci.looks && S.preset.style !== 'auto' && !ci.looks.includes(S.preset.style)) {
+    dropped.push(`Look set back to Auto, it draws ${ci.draws || 'its own look'} only`); S.preset.style = 'auto';
+  }
   return dropped;
 }
 const S = {
@@ -176,7 +179,8 @@ function drawHint() {
   }
   const t = run ? `Developing now, ready in ${approx(remaining(run))}${waiting ? ` · ${waiting} waiting` : ''}. Keep creating, new ideas wait in line.`
     : mode === 'director' ? 'Say who, where and what happens. Backlot plans the shot and you approve it before it renders.'
-    : mode === 'video' ? videoHint() : can().refs ? 'Everything is made on this Mac. Nothing is uploaded.' : `${picked('image').name} draws from text only: no reference images, and an @Name adds only the name.`;
+    : mode === 'video' ? videoHint() : can().refs ? 'Everything is made on this Mac. Nothing is uploaded.'
+    : `${picked('image').name} draws ${can().draws ? can().draws + ', ' : ''}from text only: no reference images, and an @Name adds only the name.`;
   $('dhint').innerHTML = (run ? ic('clock', 'sm') + ' ' : '') + esc(t);
 }
 // One line on what the chosen video model takes and makes, so nothing on screen promises more.
@@ -259,7 +263,10 @@ function stylePop(el) {
   const p = S.preset, on = (k, v) => `app.setPreset('${k}','${v}',true)`;
   const col = (key, title, vals, sw) => `<div><h4>${title}</h4>` + optList([{ label: 'Auto', on: on(key, 'auto'), active: p[key] === 'auto' },
     ...vals.map(v => ({ html: (sw ? `<span class="swatch" style="background:${COLOR_SW[v] || '#555'}"></span>` : '') + (DESC[key] && DESC[key][v] ? twoLine(lab(key, v), DESC[key][v]) : esc(lab(key, v))), on: on(key, v), active: p[key] === v }))]) + '</div>';
-  openPop(el, `<div class="styles">${col('style', 'Look', store.opt.styles)}${col('genre', 'Mood', store.opt.genres)}${col('color', 'Colors', store.opt.colors, true)}</div>`);
+  // an image model that draws only some Looks is offered only those, and says why
+  const mine = mode === 'image' ? can().looks : null, looks = mine ? store.opt.styles.filter(v => mine.includes(v)) : store.opt.styles;
+  const why = mine ? `<div class="note">${esc(picked('image').name)} draws ${esc(can().draws || 'its own look')} only. FLUX Klein draws every Look.</div>` : '';
+  openPop(el, `<div class="styles">${col('style', 'Look', looks)}${col('genre', 'Mood', store.opt.genres)}${col('color', 'Colors', store.opt.colors, true)}</div>${why}`);
 }
 function tempoPop(el) {
   openPop(el, '<h4>Pacing and speed</h4>' + optList([{ label: 'Auto', on: "app.setPreset('tempo','auto')", active: S.preset.tempo === 'auto' },

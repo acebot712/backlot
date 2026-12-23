@@ -43,7 +43,9 @@ function variationPop(el, id) {
 }
 function restylePop(el, id) {
   const job = store.byId[id];
-  openPop(el, '<h4>Try another look</h4>' + optList(store.opt.styles.filter(v => v !== job.params.style)
+  // an image made by a model that draws only some Looks is offered only those
+  const mine = job.type === 'image' ? ((store.opt.image_models.find(m => m.id === (job.params.model || 'flux')) || {}).can || {}).looks : null;
+  openPop(el, '<h4>Try another look</h4>' + optList(store.opt.styles.filter(v => v !== job.params.style && (!mine || mine.includes(v)))
     .map(v => ({ html: `${esc(lab('style', v))}<small>${esc(STYLE_DESC[v] || '')}</small>`, on: `app.restyle('${id}','${v}')` }))));
 }
 async function restyle(id, v) {

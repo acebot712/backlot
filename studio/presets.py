@@ -19,8 +19,13 @@ VIDEO_MODELS = {"ltx": "LTX-2.5", "wan": "Wan 2.2", "wan5b": "Wan 2.2 5B"}
 # What each model can take and make. The API refuses what a model cannot do with these, and the page shows only the
 # controls they allow (GET /api/options sends them as each model's "can"), so the two cannot drift apart.
 #   refs: reference images it reads (0: text only); elements: an @Name brings its picture, not just its name
-IMAGE_CAN = {"flux": {"refs": 10, "elements": True},
-             "noobai": {"refs": 0, "elements": False}}
+#   looks: the Looks (STYLES keys) it can draw; None: every Look. An anime checkpoint stays anime whatever it is asked,
+#   and a photo checkpoint stays a photo, so each is offered only the Looks it follows.
+ANIME_LOOKS = ["modern-anime", "retro-cel", "shoujo", "shounen", "dark-sakuga", "dark-fantasy"]
+PHOTO_LOOKS = ["photo", "cinematic"]
+IMAGE_CAN = {"flux": {"refs": 10, "elements": True, "looks": None},
+             "noobai": {"refs": 0, "elements": False, "looks": ANIME_LOOKS, "draws": "anime"},
+             "realvis": {"refs": 0, "elements": False, "looks": PHOTO_LOOKS, "draws": "photos"}}
 #   start: a start frame is "required", "optional" or not taken (False); end, look: an end frame, a look reference
 #   sound: the clip has sound (dialogue, effects); sizes: the res values it makes; max_seconds: its longest clip
 #   fps: the frame rates to choose from (one value: fixed)
@@ -31,7 +36,7 @@ VIDEO_CAN = {"ltx": {"start": "optional", "end": True, "look": True, "sound": Tr
              "wan5b": {"start": "optional", "end": False, "look": False, "sound": False, "sizes": ["320p", "480p", "720p"],
                        "max_seconds": 5, "fps": [24]}}
 # A model with no entry yet is given the least: text only, short and silent. The page then promises nothing it may not do.
-CAN_LEAST = {"image": {"refs": 0, "elements": False},
+CAN_LEAST = {"image": {"refs": 0, "elements": False, "looks": []},
              "video": {"start": "optional", "end": False, "look": False, "sound": False, "sizes": ["480p", "720p"], "max_seconds": 5,
                        "fps": [24]}}
 
@@ -42,6 +47,12 @@ def image_can(model):
 
 def video_can(model):
     return VIDEO_CAN.get(model, CAN_LEAST["video"])
+
+
+def look_ok(model, style):
+    """Whether an image model can draw a Look. Auto (or a name that is not a Look) asks for nothing, so it always is."""
+    looks = image_can(model)["looks"]
+    return style not in STYLES or looks is None or style in looks
 ASPECTS = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]
 # LTX-2.5 sizes, multiples of 32
 VIDEO_SIZES = {
@@ -55,6 +66,7 @@ LEGACY_VIDEO = {"landscape": "16:9", "portrait": "9:16", "square": "1:1"}
 
 # Prompt presets (the Style / Genre / Color, Tempo / Frame rate and Language pickers)
 STYLES = {
+    "photo": "photograph, photorealistic, natural light, true-to-life colors, sharp realistic detail",
     "cinematic": "cinematic film still, photorealistic, natural film lighting",
     "modern-anime": "modern TV anime style, clean cel shading, crisp line art, vivid backgrounds",
     "retro-cel": "1990s retro cel anime style, hand-painted backgrounds, soft film grain",
@@ -124,6 +136,18 @@ def preset_text(p, kind):
 
 
 
+def preset_tags(p):
+    """The image presets as comma-separated tags, for the checkpoints that read tags rather than sentences."""
+    parts = []
+    if p.get("style") in STYLES:
+        parts.append(STYLES[p["style"]])
+    if p.get("genre") in GENRES:
+        parts.append(f"{p['genre']} mood")
+    if p.get("color") in COLORS:
+        parts.append(COLORS[p["color"]])
+    return ", ".join(parts)
+
+
 def video_dims(p):
     aspect = LEGACY_VIDEO.get(p["size"], p["size"])
     return VIDEO_SIZES[p.get("res") or "720p"][aspect]
@@ -170,9 +194,11 @@ def resolve(kind, p):
         prompt += "."
     mention = mentioned(prompt)
     if kind == "image" and p.get("model", "flux") != "flux":  # a text-only model: an @mention is just the name
+        prompt = p["prompt"].strip()
         for e in mention:
             prompt = re.sub(rf"@{re.escape(e['name'])}\b", e["name"], prompt, flags=re.I)
-        return {"prompt": prompt + preset_text(p, kind), "refs": []}
+        tags = preset_tags(p)  # these checkpoints read tags: the Look joins the prompt as tags, not as a sentence
+        return {"prompt": prompt.rstrip(" .,") + ", " + tags if tags else prompt, "refs": []}
     if kind == "image":
         refs = list(p.get("refs") or [])
         for e in mention:

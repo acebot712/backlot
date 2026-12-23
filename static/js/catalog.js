@@ -7,12 +7,12 @@ const LEGACY = { landscape: '16:9', portrait: '9:16', square: '1:1', photo: '4:3
 export const aspectName = size => LEGACY[size] || size;
 
 const LABEL = {
-  style: { 'cinematic': 'Cinematic photo', 'modern-anime': 'Modern TV anime', 'retro-cel': '1990s retro cel', 'shoujo': 'Shoujo', 'shounen': 'Shounen action',
+  style: { 'photo': 'Photo', 'cinematic': 'Cinematic photo', 'modern-anime': 'Modern TV anime', 'retro-cel': '1990s retro cel', 'shoujo': 'Shoujo', 'shounen': 'Shounen action',
            'dark-sakuga': 'Dark sakuga', 'dark-fantasy': 'Dark fantasy', '3d-animation': '3D animation', 'watercolor': 'Watercolor', 'oil-painting': 'Oil painting',
            'comic': 'Comic book', 'pixel-art': 'Pixel art' },
   tempo: { slow: 'Slow and calm', moderate: 'Moderate', fast: 'Fast-paced', slowmo: 'Slow motion', 'speed-ramp': 'Speed ramp', timelapse: 'Timelapse' },
 };
-export const STYLE_DESC = { 'cinematic': 'real film look, natural light', 'modern-anime': 'clean lines, bright TV anime', 'retro-cel': '90s anime, painted backdrops',
+export const STYLE_DESC = { 'photo': 'a real photograph, as the eye sees it', 'cinematic': 'film still, moody light', 'modern-anime': 'clean lines, bright TV anime', 'retro-cel': '90s anime, painted backdrops',
   'shoujo': 'soft sparkle, delicate faces', 'shounen': 'bold action, speed lines', 'dark-sakuga': 'high contrast, intense', 'dark-fantasy': 'gothic and moody',
   '3d-animation': 'feature film 3D', 'watercolor': 'soft washes on paper', 'oil-painting': 'thick brushstrokes', 'comic': 'ink outlines, halftone', 'pixel-art': 'retro game pixels' };
 const GENRE_DESC = { action: 'big movement, high stakes', romance: 'tender, close and warm', family: 'gentle and heartfelt', thriller: 'tense, something is wrong',
