@@ -451,6 +451,51 @@ except RuntimeError as e:
             check("a video process that keeps printing is not taken as stalled", "exit 3" in chatty, r.stdout + r.stderr[-400:])]
 
 
+def workflow_checks(results, brief, pl):
+    """Jobs queued with one workflow id are reported as one group by the jobs list, with done and remaining counts."""
+    wf = {"id": "smoke-sheet-1", "name": "Smoke sheet", "total": 4}  # four steps announced, three queued: one still to come
+    ids = [call("/api/image", {"prompt": "a test cube", "workflow": dict(wf, step="design")})[0]["id"],
+           call("/api/video", {"prompt": "a test clip", "seconds": "2", "workflow": dict(wf, step="turnaround")})[0]["id"],
+           call("/api/director/render", dict(brief, plan=pl, workflow=dict(wf, step="intro shot")))["id"]]
+    group = next((w for w in call("/api/jobs")["workflows"] if w["id"] == wf["id"]), {})
+    results.append(check("workflow jobs are grouped as soon as they are queued", group.get("jobs") == ids and group.get("total") == 4
+                         and group.get("done", 0) + group.get("running", 0) + group.get("queued", 0) == 3
+                         and group.get("remaining") == 4 - group.get("done", 0), json.dumps(group)))
+    done = [wait(i) for i in ids]
+    listed = call("/api/jobs")
+    group = next((w for w in listed["workflows"] if w["id"] == wf["id"]), {})
+    results.append(check("a workflow reports its done and remaining steps",
+                         all(j["status"] == "done" for j in done) and group.get("name") == "Smoke sheet" and group.get("jobs") == ids
+                         and (group.get("done"), group.get("remaining"), group.get("total")) == (3, 1, 4)
+                         and (group.get("running"), group.get("queued"), group.get("failed"), group.get("cancelled")) == (0, 0, 0, 0),
+                         json.dumps(group)))
+    steps = [(j.get("workflow") or {}).get("step") for j in done]
+    loose = [j for j in listed["jobs"] if j["id"] not in ids]
+    results.append(check("workflow steps keep their labels, stay out of params, and other jobs are not grouped",
+                         steps == ["design", "turnaround", "intro shot"] and not any("workflow" in j["params"] for j in done)
+                         and loose and not any("workflow" in j for j in loose) and len(listed["workflows"]) == 1
+                         and group.get("groups") == [] and [s["job"] for s in group.get("steps", [])] == ids, str(steps)))
+    # groups and a plan: steps nest under their group, in the plan's order, and a planned step shows before it is queued
+    plan = [{"step": "design", "group": "anchor"}, {"step": "side", "group": "views"}, {"step": "back", "group": "views"},
+            {"step": "intro", "group": "clips"}]
+    gw = {"id": "smoke-sheet-2", "name": "Grouped sheet"}
+    back = call("/api/image", {"prompt": "a test cube", "workflow": dict(gw, step="back", group="views", plan=plan)})[0]["id"]
+    design = call("/api/image", {"prompt": "a test cube", "workflow": dict(gw, step="design", group="anchor")})[0]["id"]
+    intro = call("/api/video", {"prompt": "a test clip", "seconds": "2", "workflow": dict(gw, step="intro", group="clips")})[0]["id"]
+    for i in (back, design, intro):
+        wait(i)
+    group = next((w for w in call("/api/jobs")["workflows"] if w["id"] == gw["id"]), {})
+    results.append(check("workflow steps follow the plan, with the step not queued yet in its place",
+                         [(s["group"], s["step"], s["job"]) for s in group.get("steps", [])]
+                         == [("anchor", "design", design), ("views", "side", None), ("views", "back", back), ("clips", "intro", intro)]
+                         and (group.get("total"), group.get("done"), group.get("remaining")) == (4, 3, 1), json.dumps(group)))
+    results.append(check("workflow groups report their own done and total",
+                         [(g["name"], g["done"], g["total"]) for g in group.get("groups", [])]
+                         == [("anchor", 1, 1), ("views", 1, 2), ("clips", 1, 1)], json.dumps(group.get("groups"))))
+    code, _ = http_error(lambda: call("/api/image", {"prompt": "a test cube", "workflow": {"id": "not ok!", "name": "x"}}))
+    results.append(check("a workflow id with other characters is refused", code == 422, str(code)))
+
+
 def http_error(fn):
     """Run a call expected to fail: (status code, parsed detail), or (None, None) if it succeeded."""
     try:
@@ -660,6 +705,7 @@ def main():
         results.append(check("collections dedupe", c["collections"] == ["Tests", "Picks"], str(c)))
         e = call("/api/director/estimate", brief)
         results.append(check("estimate", e["total"] > 0, str(e)))
+        workflow_checks(results, brief, pl)
 
         # the server reports the name Backlot
         opts = call("/api/options")

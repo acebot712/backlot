@@ -1,33 +1,33 @@
-// The viewer: one Generation large, with "What next?", edits (whole picture or a painted area),
+// The viewer: one Generation large, with "What next?", Edits (the whole picture or a Region edit),
 // versions, details and tools.
+import { app, provide } from './app.js';
 import { post } from './api.js';
 import { store } from './store.js';
 import { $, esc, ic, toast, fail, fmtTime, copyText } from './ui.js';
-import { isActive, describe, took, canExtend } from './jobs.js';
+import { isActive, describe, took, canExtend, sceneOf } from './jobs.js';
+import { frameNo, markSeen } from './marks.js';
 import { refresh } from './poll.js';
-import { frameNo, tileKey, markSeen, visibleMedia } from './feed.js';
-import { sceneOf } from './scenes.js';
 
 let vid = null;          // the Generation on show
-let editMode = null;     // null | 'area' | 'all'
-let brush = false;       // painting an area
+let editMode = null;     // null | 'region' | 'all'
+let brush = false;       // painting a region
 export const currentId = () => vid;
 
-export function openViewer(id) {
+function openViewer(id) {
   vid = id; brush = false; editMode = null; document.body.classList.add('viewing'); markSeen(id);
   let v = $('viewer');
   if (!v) { v = document.createElement('div'); v.id = 'viewer'; v.className = 'viewer'; v.setAttribute('role', 'dialog'); v.setAttribute('aria-modal', 'true'); document.body.appendChild(v); }
   drawViewer(true);
 }
-export function closeViewer() { $('viewer')?.remove(); vid = null; brush = false; editMode = null; document.body.classList.remove('viewing'); }
-export function stepViewer(d) {
-  const list = visibleMedia(), n = list[list.findIndex(j => j.id === vid) + d];
+function closeViewer() { $('viewer')?.remove(); vid = null; brush = false; editMode = null; document.body.classList.remove('viewing'); }
+function stepViewer(d) {
+  const list = app.visibleMedia(), n = list[list.findIndex(j => j.id === vid) + d];
   if (n) { vid = n.id; brush = false; editMode = null; markSeen(n.id); drawViewer(true); }
 }
 // After a deletion: show the next frame, or close.
-export function afterDelete(id) {
+function afterDelete(id) {
   if (vid !== id) return;
-  const list = visibleMedia(), i = list.findIndex(x => x.id === id), nx = list[i + 1] || list[i - 1];
+  const list = app.visibleMedia(), i = list.findIndex(x => x.id === id), nx = list[i + 1] || list[i - 1];
   if (nx) vid = nx.id; else closeViewer();
 }
 // Escape steps out of editing first, then closes. Returns false when the viewer is not open.
@@ -44,7 +44,7 @@ const editingOverlay = ej => `<div class="editing">${ej.status === 'queued' ? 'E
 function nextSteps(job) {
   const id = job.id, isVideoLike = ['video', 'director'].includes(job.type);
   if (job.type === 'image') return nx('play', 'Bring it to life', 'Turn this picture into a video', `app.closeViewer();app.animateJob('${id}')`) +
-    nx('brush', 'Change one part', 'Paint over it, say what to change', `app.openEdit(true)`, editMode === 'area' ? 'on mark' : '') +
+    nx('brush', 'Change one part', 'Paint over it, say what to change', `app.openEdit(true)`, editMode === 'region' ? 'on mark' : '') +
     nx('wand', 'Change the whole picture', 'Describe it, keep the rest', `app.openEdit(false)`, editMode === 'all' ? 'on' : '') +
     nx('palette', 'Try another look', 'Same idea in a new style', `app.restylePop(this,'${id}')`) +
     nx('shuffle', 'More like this', 'Same idea, a new take', `app.variationPop(this,'${id}')`) +
@@ -67,69 +67,87 @@ function editBox(ej, instr) {
       <button class="btn ghost" style="margin-left:auto" onclick="app.closeEdit()">Cancel</button><button class="btn primary" onclick="app.applyEdit()" ${ej ? 'disabled' : ''}>Change it</button></div>
     <div class="tip">${ej ? 'A change is developing on this picture.' : brush ? 'Paint over something, then say what goes there, or press Remove it to erase it. Everything outside stays exactly as it is.' : 'Your change becomes a new version. You can always step back.'}</div></div>`;
 }
-function panel(job, ej, instr) {
-  const id = job.id, isImg = job.type === 'image', r = job.result || {};
-  const when = new Date(job.created * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-  let ph = `<div class="phead"><span class="fno num">${frameNo(job)}</span><b>${KIND_LABEL[job.type]}</b><span class="muted">${esc(when)}</span>
+function panelHead(job) {
+  const id = job.id, when = new Date(job.created * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return `<div class="phead"><span class="fno num">${frameNo(job)}</span><b>${KIND_LABEL[job.type]}</b><span class="muted">${esc(when)}</span>
     <button class="btn icon ghost pickbtn ${job.liked ? 'on' : ''}" onclick="app.likeJob('${id}')" title="${job.liked ? 'Liked. Click to unlike (L)' : 'Like this one (L)'}" aria-label="${job.liked ? 'Unlike' : 'Like'}">${ic(job.liked ? 'heartf' : 'heart')}</button>
     <button class="btn icon ghost" onclick="app.closeViewer()" aria-label="Close" style="margin-left:0">${ic('x')}</button></div>`;
-  ph += `<div class="psec"><h3>What next?</h3><div class="nexts">${nextSteps(job)}</div></div>`;
-  if (isImg && (editMode || ej)) ph += editBox(ej, instr);
-  if (job.versions && job.versions.length > 1) {
-    const vi = job.vidx, n = job.versions.length, ins = job.versions[vi].instruction;
-    ph += `<div class="psec"><h3>Versions</h3><div class="vers"><button class="btn icon" ${vi === 0 ? 'disabled' : ''} onclick="app.stepVersion('${id}','undo')" title="Step back">${ic('undo')}</button>
-      <span title="${esc(ins || 'original')}"><span class="num">${vi + 1} of ${n}</span> · ${ins ? esc(ins) : 'the original'}</span>
-      <button class="btn icon" ${vi === n - 1 ? 'disabled' : ''} onclick="app.stepVersion('${id}','redo')" title="Step forward">${ic('redo')}</button></div></div>`;
-  }
-  ph += `<div class="psec"><h3>${job.params.instruction ? 'Last change' : job.type === 'director' ? 'The shot' : 'The idea'}<button class="btn ghost" onclick="app.copyPrompt('${id}')">${ic('copy', 'sm')}Copy</button></h3>
+}
+function versionsSection(job) {
+  if (!job.versions || job.versions.length < 2) return '';
+  const id = job.id, vi = job.vidx, n = job.versions.length, ins = job.versions[vi].instruction;
+  return `<div class="psec"><h3>Versions</h3><div class="vers"><button class="btn icon" ${vi === 0 ? 'disabled' : ''} onclick="app.stepVersion('${id}','undo')" title="Step back">${ic('undo')}</button>
+    <span title="${esc(ins || 'original')}"><span class="num">${vi + 1} of ${n}</span> · ${ins ? esc(ins) : 'the original'}</span>
+    <button class="btn icon" ${vi === n - 1 ? 'disabled' : ''} onclick="app.stepVersion('${id}','redo')" title="Step forward">${ic('redo')}</button></div></div>`;
+}
+function ideaSection(job) {
+  return `<div class="psec"><h3>${job.params.instruction ? 'Last change' : job.type === 'director' ? 'The shot' : 'The idea'}<button class="btn ghost" onclick="app.copyPrompt('${job.id}')">${ic('copy', 'sm')}Copy</button></h3>
     <p class="prompt">${esc(job.params.instruction || job.params.prompt)}</p></div>`;
-  if (job.type === 'director') {
-    const f = (x, l) => x ? `<figure><img src="${x.url}" alt="${l}" onclick="app.zoom('${x.url}')"><figcaption>${l}</figcaption></figure>` : '';
-    ph += `<div class="psec"><h3>From and to</h3><div class="frames">${f(r.start, 'Start frame')}${f(r.final, 'Final frame')}</div>
-      ${job.params.plan ? `<p class="prompt" style="margin-top:10px;font-size:12.5px;color:var(--text-2)">${esc(job.params.plan.motion)}</p>` : ''}</div>`;
-  }
-  ph += `<details class="psec"><summary>Details</summary><div class="specs" style="margin-top:10px">${describe(job).map(s => `<span>${esc(s)}</span>`).join('')}
+}
+function framesSection(job) {
+  if (job.type !== 'director') return '';
+  const r = job.result || {}, f = (x, l) => x ? `<figure><img src="${x.url}" alt="${l}" onclick="app.zoom('${x.url}')"><figcaption>${l}</figcaption></figure>` : '';
+  return `<div class="psec"><h3>From and to</h3><div class="frames">${f(r.start, 'Start frame')}${f(r.final, 'Final frame')}</div>
+    ${job.params.plan ? `<p class="prompt" style="margin-top:10px;font-size:12.5px;color:var(--text-2)">${esc(job.params.plan.motion)}</p>` : ''}</div>`;
+}
+function detailsSection(job) {
+  return `<details class="psec"><summary>Details</summary><div class="specs" style="margin-top:10px">${describe(job).map(s => `<span>${esc(s)}</span>`).join('')}
     <button onclick="app.copyText('${job.seed}')" title="The seed repeats a result when reused with the same idea">seed <span class="num">${job.seed}</span></button>${took(job) ? `<span class="num">took ${fmtTime(took(job))}</span>` : ''}</div></details>`;
-  ph += `<div class="psec"><div class="tools">
+}
+function toolsSection(job) {
+  const id = job.id;
+  return `<div class="psec"><div class="tools">
     <button class="btn" onclick="app.collectPop(this,'${id}')">${ic('book', 'sm')}${(job.collections || []).length ? esc(job.collections.join(', ')) : 'Add to collection'}</button>
-    ${isImg ? `<button class="btn" onclick="app.useResult('${id}',this)">${ic('image', 'sm')}Use in a new one</button>` : ''}
+    ${job.type === 'image' ? `<button class="btn" onclick="app.useResult('${id}',this)">${ic('image', 'sm')}Use in a new one</button>` : ''}
     ${['image', 'video', 'director'].includes(job.type) ? `<button class="btn" onclick="app.copyRecipe('${id}')" title="How this was made, as text you can keep or share, then paste back to make it again">${ic('copy', 'sm')}Copy recipe</button>` : ''}
     <button class="btn icon" onclick="app.downloadJob('${id}')" title="Download">${ic('down', 'sm')}</button>
     <button class="btn icon" onclick="app.reveal('${id}')" title="Show in Finder">${ic('folder', 'sm')}</button>
     <button class="btn icon danger" onclick="app.deleteJob('${id}')" title="Move to Trash">${ic('trash', 'sm')}</button></div></div>`;
-  return ph;
+}
+function panel(job, ej, instr) {
+  return panelHead(job) +
+    `<div class="psec"><h3>What next?</h3><div class="nexts">${nextSteps(job)}</div></div>` +
+    (job.type === 'image' && (editMode || ej) ? editBox(ej, instr) : '') +
+    versionsSection(job) + ideaSection(job) + framesSection(job) + detailsSection(job) + toolsSection(job);
+}
+function stageHtml(job, ej, list, i) {
+  const r = job.result || {};
+  const media = job.type === 'image' ? `<img id="vimg" src="${r.url}" alt="">` : `<video src="${r.url}" controls autoplay loop playsinline></video>`;
+  return `<div class="stage"><div class="vtop"><span class="num">${i >= 0 ? `${i + 1} of ${list.length}` : ''}</span><span class="faint">← → to browse · L to like · Esc to close</span></div>
+    ${i > 0 ? `<button class="nav prev" onclick="app.stepViewer(-1)" aria-label="Previous">${ic('left')}</button>` : ''}
+    <div class="wrap">${media}${brush ? '<canvas id="maskCv"></canvas><div class="brushcur hidden" id="bcur"></div>' : ''}${ej ? editingOverlay(ej) : ''}</div>
+    ${i >= 0 && i < list.length - 1 ? `<button class="nav next" onclick="app.stepViewer(1)" aria-label="Next">${ic('right')}</button>` : ''}</div>`;
+}
+// Enter sends the Edit; whatever the Creator was typing survives a redraw.
+function wireEditBox(v, instr) {
+  const ta = v.querySelector('#editIn'); if (!ta) return;
+  ta.onkeydown = e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || !e.shiftKey)) { e.preventDefault(); applyEdit(); } };
+  if (instr) { ta.focus(); ta.setSelectionRange(instr.length, instr.length); }
 }
 export function drawViewer(force = false) {
   const v = $('viewer'); if (!v || !vid) return;
   const job = store.byId[vid];
   if (!job) { closeViewer(); return; }
   const ej = Object.values(store.byId).find(j => j.params.edit_of === vid && isActive(j));
-  const key = tileKey(job, ej) + (brush ? 'b' : '');
+  const key = app.tileKey(job, ej) + (brush ? 'b' : '');
   if (!force && key === viewerKey) return;
-  const instr = v.querySelector('#editIn') ? v.querySelector('#editIn').value : '';   // keep what the person is typing
+  const instr = v.querySelector('#editIn') ? v.querySelector('#editIn').value : '';
   viewerKey = key;
-  const list = visibleMedia(), i = list.findIndex(j => j.id === vid);
-  const isImg = job.type === 'image', r = job.result || {};
   const ph = panel(job, ej, instr);
-  if (!isImg && v.querySelector('.stage video') && v.dataset.vid === vid) { v.querySelector('.panel').innerHTML = ph; }   // keep the video playing
+  if (job.type !== 'image' && v.querySelector('.stage video') && v.dataset.vid === vid) v.querySelector('.panel').innerHTML = ph;   // keep the video playing
   else {
-    const media = isImg ? `<img id="vimg" src="${r.url}" alt="">` : `<video src="${r.url}" controls autoplay loop playsinline></video>`;
+    const list = app.visibleMedia();
     v.dataset.vid = vid;
-    v.innerHTML = `<div class="stage"><div class="vtop"><span class="num">${i >= 0 ? `${i + 1} of ${list.length}` : ''}</span><span class="faint">← → to browse · L to like · Esc to close</span></div>
-      ${i > 0 ? `<button class="nav prev" onclick="app.stepViewer(-1)" aria-label="Previous">${ic('left')}</button>` : ''}
-      <div class="wrap">${media}${brush ? '<canvas id="maskCv"></canvas><div class="brushcur hidden" id="bcur"></div>' : ''}${ej ? editingOverlay(ej) : ''}</div>
-      ${i >= 0 && i < list.length - 1 ? `<button class="nav next" onclick="app.stepViewer(1)" aria-label="Next">${ic('right')}</button>` : ''}</div>
-      <aside class="panel">${ph}</aside>`;
+    v.innerHTML = stageHtml(job, ej, list, list.findIndex(j => j.id === vid)) + `<aside class="panel">${ph}</aside>`;
     v.querySelector('.stage').addEventListener('click', e => { if (e.target.classList.contains('stage')) closeViewer(); });
     if (brush) setupBrush();
   }
-  const ta = v.querySelector('#editIn');
-  if (ta) { ta.onkeydown = e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey || !e.shiftKey)) { e.preventDefault(); applyEdit(); } }; if (instr) { ta.focus(); ta.setSelectionRange(instr.length, instr.length); } }
+  wireEditBox(v, instr);
 }
 function copyPrompt(id) { const p = store.byId[id].params; copyText(p.instruction || p.prompt); }
 
-// ---------- editing: the whole picture, or an area painted with the brush
-function openEdit(area) { editMode = area ? 'area' : 'all'; brush = area; painted = false; drawViewer(true); setTimeout(() => $('editIn')?.focus(), 30); }
+// ---------- Edits: the whole picture, or a Region edit painted with the brush
+function openEdit(region) { editMode = region ? 'region' : 'all'; brush = region; painted = false; drawViewer(true); setTimeout(() => $('editIn')?.focus(), 30); }
 function closeEdit() { editMode = null; brush = false; drawViewer(true); }
 let brushSize = 48, maskCv = null, maskCtx = null, viewCtx = null, painted = false;
 const setBrushSize = n => { brushSize = n; };
@@ -185,4 +203,4 @@ async function applyEdit(remove = false) {
   } catch (e) { fail(e); }
 }
 
-export const actions = { closeViewer, stepViewer, openEdit, closeEdit, applyEdit, clearMask, setBrushSize, copyPrompt };
+provide('viewer', { openViewer, closeViewer, stepViewer, afterDelete, openEdit, closeEdit, applyEdit, clearMask, setBrushSize, copyPrompt });

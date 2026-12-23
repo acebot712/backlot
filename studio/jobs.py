@@ -39,12 +39,16 @@ def update(job_id, **kw):
     save_state()
 
 
-def enqueue(kind, params, seed, run=None, front=False):
+def enqueue(kind, params, seed, run=None, front=False, workflow=None):
+    """Queue a Job. workflow ({"id", "name", "step", "group", "total", "plan"}) marks it as one step of a workflow (see
+    workflows)."""
     job_id = uuid.uuid4().hex
     job = {"id": job_id, "type": kind, "params": params, "status": "queued", "created": time.time(),
            "seed": seed if seed >= 0 else random.randint(0, 2**31 - 1), "progress": 0.0, "stage": "Queued"}
     if run:
         job["run"] = run
+    if workflow:
+        job["workflow"] = workflow
     with lock:
         jobs[job_id] = job
         if front:  # runs next, after the job in progress (never at the same time)
@@ -54,6 +58,47 @@ def enqueue(kind, params, seed, run=None, front=False):
         wake.set()
     save_state()
     return job
+
+
+def workflows():
+    """Workflows: Jobs queued as one piece of work (the same workflow id), newest first. Each is {"id", "name", "total",
+    "done", "running", "queued", "failed", "cancelled", "remaining", "jobs", "steps", "groups"}. jobs are its Job ids in
+    the order they were queued; total is the number of steps it said it will have (never fewer than the steps known so
+    far); remaining counts the steps that have not ended yet, whether running, queued or still to be queued. steps are
+    its steps in order, each {"step", "group", "job"}: the order of its plan when a Job carried one (job is None until
+    that step is queued), else the order queued. groups, when any step names one, are {"name", "total", "done",
+    "running", "queued", "failed", "cancelled"} in the order they first appear."""
+    statuses = ("done", "running", "queued", "failed", "cancelled")
+    with lock:
+        marked = sorted((j for j in jobs.values() if j.get("workflow")), key=lambda j: j["created"])
+        found = {}
+        for j in marked:
+            w = j["workflow"]
+            g = found.setdefault(w["id"], {"id": w["id"], "name": "", "total": 0, **dict.fromkeys(statuses, 0),
+                                           "jobs": [], "created": j["created"], "plan": [], "rows": []})
+            g["name"] = w.get("name") or g["name"]
+            g["total"] = max(g["total"], w.get("total") or 0)
+            g["plan"] = w.get("plan") or g["plan"]
+            g[j["status"]] += 1
+            g["jobs"].append(j["id"])
+            g["rows"].append({"step": w.get("step") or "", "group": w.get("group") or "", "job": j["id"], "status": j["status"]})
+    for g in found.values():
+        rows, steps = g.pop("rows"), []
+        for p in g.pop("plan"):  # planned steps in their order, each with its Job once that is queued
+            want = {"step": p["step"], "group": p.get("group") or ""}
+            hit = next((r for r in rows if (r["step"], r["group"]) == (want["step"], want["group"])), None)
+            if hit:
+                rows.remove(hit)
+            steps.append(hit or dict(want, job=None, status=None))
+        steps += rows  # Jobs no plan named
+        names = list(dict.fromkeys(s["group"] for s in steps))
+        g["groups"] = [] if names in ([], [""]) else [
+            {"name": n, "total": sum(s["group"] == n for s in steps),
+             **{k: sum(s["group"] == n and s["status"] == k for s in steps) for k in statuses}} for n in names]
+        g["steps"] = [{"step": s["step"], "group": s["group"], "job": s["job"]} for s in steps]
+        g["total"] = max(g["total"], len(steps))
+        g["remaining"] = g["total"] - g["done"] - g["failed"] - g["cancelled"]
+    return sorted(found.values(), key=lambda g: g["created"], reverse=True)
 
 
 def record_inputs(job, label, inputs):

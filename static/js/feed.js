@@ -1,19 +1,16 @@
 // The Library feed: Generations as a contact sheet of numbered frames, grouped by day, with filters,
 // failure slips and the per-frame quick actions.
+import { app, provide } from './app.js';
 import { store } from './store.js';
-import { aspectName } from './catalog.js';
+import { aspectName, SURPRISE } from './catalog.js';
 import { $, esc, ic, openPop, optList, fmtTime, approx } from './ui.js';
-import { isActive, isMedia, promptOf, searchText, took, remaining, queuePos, waitBefore, friendlyStage, allCollections } from './jobs.js';
+import { isActive, isMedia, promptOf, searchText, took, remaining, queuePos, waitBefore, friendlyStage, allCollections, sceneMatches } from './jobs.js';
+import { frameNo, isJustPicked, isSeen } from './marks.js';
 import { refresh } from './poll.js';
-import { planBox, isPlanOpen } from './plans.js';
-import { openViewer } from './viewer.js';
-import { sceneMatches } from './scenes.js';
-import { SURPRISE } from './composer.js';
-import * as act from './actions.js';
 
 // ---------- filters
 let view = 'all', query = '', sortBy = 'new', collFilter = '';
-export const filtersActive = () => query || collFilter || view !== 'all';
+const filtersActive = () => query || collFilter || view !== 'all';
 function setView(v) { view = v; document.querySelectorAll('#views button').forEach(b => b.classList.toggle('active', b.dataset.f === v)); refresh(); }
 function clearFilters() { query = ''; $('q').value = ''; collFilter = ''; $('collFilter').value = ''; setView('all'); }
 document.querySelectorAll('#views button').forEach(b => b.onclick = () => setView(b.dataset.f));
@@ -44,60 +41,56 @@ function fitFrame(img) {
   t.style.setProperty('--g', (img.naturalWidth / img.naturalHeight).toFixed(3)); img.parentNode.style.setProperty('--ar', `${img.naturalWidth} / ${img.naturalHeight}`);
 }
 
-// ---------- contact-sheet marks: frame numbers, the grease-pencil like loop, NEW until seen
-let frameIndex = {};
-export function indexFrames() { frameIndex = {}; store.jobs.filter(isMedia).sort((a, b) => a.created - b.created).forEach((j, i) => { frameIndex[j.id] = i + 1; }); }
-export const frameNo = j => String(frameIndex[j.id] || '').padStart(2, '0');
-const justPicked = new Set();
-export function flashPick(id) { justPicked.add(id); setTimeout(() => justPicked.delete(id), 1200); }
+// ---------- the grease-pencil loop drawn round a liked frame
 function greaseLoop(id) {
-  return `<svg class="grease ${justPicked.has(id) ? 'draw' : ''}" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+  return `<svg class="grease ${isJustPicked(id) ? 'draw' : ''}" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
     <path d="M52 3C78 2 97 14 97 47c0 33-21 50-50 50C18 97 3 79 3 50 3 22 20 4 49 4c9 0 17 2 24 6" pathLength="1"/></svg>`;
 }
-const SEEN_KEY = 'backlot.seen';
-const seen = new Set(JSON.parse(localStorage.getItem(SEEN_KEY) || 'null') || []);
-let seenReady = localStorage.getItem(SEEN_KEY) !== null;
-const saveSeen = () => localStorage.setItem(SEEN_KEY, JSON.stringify([...seen]));
-export function markSeen(id) { if (seen.has(id)) return; seen.add(id); saveSeen(); invalidate(id); }
-// On the very first visit everything already made counts as seen.
-export function seedSeen() { if (seenReady) return; store.jobs.filter(isMedia).forEach(j => seen.add(j.id)); saveSeen(); seenReady = true; }
 
 // ---------- tiles
 const KIND_TAG = { director: 'SHOT', assemble: 'SCENE', extend: 'LONGER' };
 function tile(job, ej) {
   const ar = aspectOf(job), style = ar ? `style="--ar:${ar}"` : '', weight = `style="--g:${job.type === 'plan' ? 1.6 : arWeight(job)}"`;
+  if (isMedia(job)) return frameTile(job, ej, style, weight);
+  if (job.type === 'plan' && job.status === 'done') return `<article class="tile plan" id="c_${job.id}" ${weight}>${app.planBox(job)}</article>`;
+  if (isActive(job)) return developingTile(job, style, weight);
+  return slipTile(job);
+}
+// a finished Generation: a numbered frame with its quick actions
+function frameTile(job, ej, style, weight) {
   const id = job.id;
-  if (isMedia(job)) {
-    const media = job.result.kind === 'image' || job.type === 'image'
-      ? `<img src="${job.result.url}" alt="${esc(promptOf(job).slice(0, 120))}" loading="lazy" decoding="async" onload="app.fitFrame(this)">`
-      : `<video src="${job.result.url}#t=0.1" muted loop playsinline preload="metadata"></video>`;
-    const tags = [];
-    if (job.type !== 'image') tags.push(`<span class="tag">${ic(job.type === 'director' ? 'clap' : 'video', 'sm')}${job.params.seconds && job.params.seconds !== 'auto' ? job.params.seconds + ' s' : ''}</span>`);
-    else if (job.versions && job.versions.length > 1) tags.push(`<span class="tag">${ic('layers', 'sm')}${job.vidx + 1}/${job.versions.length}</span>`);
-    const edit = ej ? `<div class="editing">${ej.status === 'queued' ? 'Edit waiting in line' : esc(ej.stage || 'Editing')}<div class="bar" style="width:70%"><div style="width:${Math.round((ej.progress || 0) * 100)}%"></div></div></div>` : '';
-    const kindTag = job.type === 'image' ? (job.params.quality === 'max' ? 'BEST' : 'IMAGE') : KIND_TAG[job.type] || 'VIDEO';
-    return `<article class="tile done media-tile ${job.liked ? 'picked' : ''}" id="c_${id}" ${weight} data-open="${id}" tabindex="0" aria-label="Frame ${frameNo(job)}: ${esc(promptOf(job).slice(0, 80))}">
-      <div class="tmedia" ${style}>${media}${tags.join('')}
-        <button class="like ${job.liked ? 'on' : ''}" data-like="${id}" aria-label="${job.liked ? 'Unlike' : 'Like this one'}" title="${job.liked ? 'Liked. Click to unlike' : 'Like this one (L)'}">${ic(job.liked ? 'heartf' : 'heart')}</button>
-        <div class="tover"><p>${esc(promptOf(job))}</p><div class="tacts">
-          ${job.type === 'image' ? `<button data-act="animate" title="Turn into a video">${ic('play')}</button>` : ''}
-          <button data-act="vary" title="More like this">${ic('shuffle')}</button>
-          <button data-act="more" title="More">${ic('more')}</button></div></div>${edit}</div>
-      <div class="rebate num"><span class="fno">${frameNo(job)}</span>${!seen.has(id) ? '<span class="new">NEW</span>' : ''}<span class="rk">${kindTag}</span></div>
-      ${job.liked ? greaseLoop(id) : ''}</article>`;
-  }
-  if (job.type === 'plan' && job.status === 'done') return `<article class="tile plan" id="c_${id}" ${weight}>${planBox(job)}</article>`;
-  if (isActive(job)) {
-    const pct = Math.round((job.progress || 0) * 100);
-    const label = job.status === 'queued' ? `Waiting · #${queuePos(job) + 1} in line` : `Developing · ${esc(friendlyStage(job.stage))}`;
-    const t = job.status === 'running' && job.started ? `${fmtTime(Date.now() / 1000 - job.started)} · ${approx(remaining(job))} left` : `starts after ${approx(waitBefore(job))}`;
-    return `<article class="tile active ${job.status}" id="c_${id}" ${weight}><div class="skel" ${style}>
-      <div class="stage"><span class="pulse"></span>${label}</div>
-      <div class="p">${esc(promptOf(job))}</div>
-      ${job.status === 'running' ? `<div class="bar"><div style="width:${pct}%"></div></div>` : ''}
-      <div class="row num">${ic(job.type === 'image' ? 'image' : job.type === 'plan' ? 'clap' : 'video', 'sm')} ${t}<button class="btn" data-act="cancel">Cancel</button></div></div></article>`;
-  }
-  const failed = job.status === 'failed';
+  const media = job.result.kind === 'image' || job.type === 'image'
+    ? `<img src="${job.result.url}" alt="${esc(promptOf(job).slice(0, 120))}" loading="lazy" decoding="async" onload="app.fitFrame(this)">`
+    : `<video src="${job.result.url}#t=0.1" muted loop playsinline preload="metadata"></video>`;
+  const tags = [];
+  if (job.type !== 'image') tags.push(`<span class="tag">${ic(job.type === 'director' ? 'clap' : 'video', 'sm')}${job.params.seconds && job.params.seconds !== 'auto' ? job.params.seconds + ' s' : ''}</span>`);
+  else if (job.versions && job.versions.length > 1) tags.push(`<span class="tag">${ic('layers', 'sm')}${job.vidx + 1}/${job.versions.length}</span>`);
+  const edit = ej ? `<div class="editing">${ej.status === 'queued' ? 'Edit waiting in line' : esc(ej.stage || 'Editing')}<div class="bar" style="width:70%"><div style="width:${Math.round((ej.progress || 0) * 100)}%"></div></div></div>` : '';
+  const kindTag = job.type === 'image' ? (job.params.quality === 'max' ? 'BEST' : 'IMAGE') : KIND_TAG[job.type] || 'VIDEO';
+  return `<article class="tile done media-tile ${job.liked ? 'picked' : ''}" id="c_${id}" ${weight} data-open="${id}" tabindex="0" aria-label="Frame ${frameNo(job)}: ${esc(promptOf(job).slice(0, 80))}">
+    <div class="tmedia" ${style}>${media}${tags.join('')}
+      <button class="like ${job.liked ? 'on' : ''}" data-like="${id}" aria-label="${job.liked ? 'Unlike' : 'Like this one'}" title="${job.liked ? 'Liked. Click to unlike' : 'Like this one (L)'}">${ic(job.liked ? 'heartf' : 'heart')}</button>
+      <div class="tover"><p>${esc(promptOf(job))}</p><div class="tacts">
+        ${job.type === 'image' ? `<button data-act="animate" title="Turn into a video">${ic('play')}</button>` : ''}
+        <button data-act="vary" title="More like this">${ic('shuffle')}</button>
+        <button data-act="more" title="More">${ic('more')}</button></div></div>${edit}</div>
+    <div class="rebate num"><span class="fno">${frameNo(job)}</span>${!isSeen(id) ? '<span class="new">NEW</span>' : ''}<span class="rk">${kindTag}</span></div>
+    ${job.liked ? greaseLoop(id) : ''}</article>`;
+}
+// queued or running: the safelight card with progress and time left
+function developingTile(job, style, weight) {
+  const id = job.id;
+  const pct = Math.round((job.progress || 0) * 100);
+  const label = job.status === 'queued' ? `Waiting · #${queuePos(job) + 1} in line` : `Developing · ${esc(friendlyStage(job.stage))}`;
+  const t = job.status === 'running' && job.started ? `${fmtTime(Date.now() / 1000 - job.started)} · ${approx(remaining(job))} left` : `starts after ${approx(waitBefore(job))}`;
+  return `<article class="tile active ${job.status}" id="c_${id}" ${weight}><div class="skel" ${style}>
+    <div class="stage"><span class="pulse"></span>${label}</div>
+    <div class="p">${esc(promptOf(job))}</div>
+    ${job.status === 'running' ? `<div class="bar"><div style="width:${pct}%"></div></div>` : ''}
+    <div class="row num">${ic(job.type === 'image' ? 'image' : job.type === 'plan' ? 'clap' : 'video', 'sm')} ${t}<button class="btn" data-act="cancel">Cancel</button></div></div></article>`;
+}
+function slipTile(job) {
+  const id = job.id, failed = job.status === 'failed';
   // a slip, not a frame: small, so failures never crowd out the work
   return `<article class="tile slip ${job.status}" id="c_${id}" title="${esc(failed && job.error ? job.error.split('\n')[0] : '')}">
     ${ic(failed ? 'alert' : 'x', 'sm')}<span class="st">${failed ? 'Didn\'t finish' : 'Cancelled'}</span><span class="fp">${esc(promptOf(job))}</span>
@@ -106,14 +99,13 @@ function tile(job, ej) {
     <button class="btn icon ghost" data-act="dismiss" title="Dismiss">${ic('x', 'sm')}</button></article>`;
 }
 // A tile is redrawn only when something it shows has changed.
-export function tileKey(job, ej) {
+function tileKey(job, ej) {
   return [job.status, job.status === 'running' ? (job.stage || '') + Math.round((job.progress || 0) * 50) + Math.round((Date.now() / 1000 - (job.started || 0)) / 5) : '',
           job.status === 'queued' ? queuePos(job) : '', job.vidx ?? '', job.versions ? job.versions.length : 0, job.liked ? 1 : 0,
           ej ? ej.status + ej.stage + Math.round((ej.progress || 0) * 50) : '', job.rendered || '', job.result && job.result.url || '',
-          isPlanOpen(job.id) ? 'open' : '', seen.has(job.id) ? 's' : '', frameIndex[job.id], justPicked.has(job.id) ? 'j' : ''].join('|');
+          app.isPlanOpen(job.id) ? 'open' : '', isSeen(job.id) ? 's' : '', frameNo(job), isJustPicked(job.id) ? 'j' : ''].join('|');
 }
-const rendered = {};
-export function invalidate(id) { delete rendered[id]; }
+const rendered = {};   // tile id -> the key it was last drawn with
 
 // ---------- the feed
 function dayLabel(ts) {
@@ -124,28 +116,32 @@ function dayLabel(ts) {
   return [a.toISOString().slice(0, 10), d.toLocaleDateString(undefined, { weekday: days < 7 ? 'long' : undefined, month: 'long', day: 'numeric', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' })];
 }
 let shownList = [];
-export const visibleMedia = () => shownList;
+const visibleMedia = () => shownList;
 const openSlips = new Set();
 function toggleSlips(k) { openSlips.has(k) ? openSlips.delete(k) : openSlips.add(k); refresh(); }
 
-export function drawFeed(edits) {
-  const vis = store.jobs.filter(j => j.type !== 'enhance' && !(j.params.edit_of && isActive(j)) && !(j.type === 'plan' && j.rendered && !isPlanOpen(j.id)))
+// Generations the filters let through, in the chosen order (edits in progress show on their image instead).
+function visibleJobs() {
+  return store.jobs.filter(j => j.type !== 'enhance' && !(j.params.edit_of && isActive(j)) && !(j.type === 'plan' && j.rendered && !app.isPlanOpen(j.id)))
     .filter(j => view === 'all' || (view === 'liked' ? j.liked : view === 'video' ? j.type !== 'image' : j.type === 'image'))
     .filter(j => !collFilter || (j.collections || []).includes(collFilter))
     .filter(j => !query || searchText(j).includes(query))
     .sort((a, b) => sortBy === 'old' ? a.created - b.created : sortBy === 'liked' ? (b.liked ? 1 : 0) - (a.liked ? 1 : 0) || b.created - a.created
                   : sortBy === 'slow' ? took(b) - took(a) : b.created - a.created);
-  shownList = vis.filter(isMedia);
-  $('count').textContent = vis.length ? `${vis.length} ${vis.length === 1 ? 'item' : 'items'}` : '';
-  // Scenes show up in search and collection filters too
+}
+const editsInProgress = () => Object.fromEntries(store.jobs.filter(j => j.params.edit_of && isActive(j)).map(j => [j.params.edit_of, j]));
+// Scenes show up in search and collection filters too.
+function drawSceneHits() {
   const sh = (query || collFilter) ? store.scenes.filter(x => (!collFilter || (x.collections || []).includes(collFilter)) && (!query || sceneMatches(x, query))) : [];
-  const shKey = sh.map(x => x.id + x.name).join();
-  if ($('scenehits').dataset.k !== shKey) {
-    $('scenehits').dataset.k = shKey;
-    $('scenehits').innerHTML = sh.length ? `<div class="scenehits">${ic('film', 'sm')}<span>Scenes:</span>${sh.map(x => `<button class="spark" onclick="app.openScenes('${x.id}')">${esc(x.name)}</button>`).join('')}</div>` : '';
+  const box = $('scenehits'), key = sh.map(x => x.id + x.name).join();
+  if (box.dataset.k !== key) {
+    box.dataset.k = key;
+    box.innerHTML = sh.length ? `<div class="scenehits">${ic('film', 'sm')}<span>Scenes:</span>${sh.map(x => `<button class="spark" onclick="app.openScenes('${x.id}')">${esc(x.name)}</button>`).join('')}</div>` : '';
   }
-  drawEmpty(vis.length === 0 && !sh.length);
-  // group by day for date sorts; one group otherwise
+  return sh.length;
+}
+// Day groups for date sorts, one group otherwise; failed and cancelled jobs become slips.
+function groupJobs(vis) {
   const groups = [];
   for (const j of vis) {
     const [k, l] = sortBy === 'new' || sortBy === 'old' ? dayLabel(j.created) : ['all', sortBy === 'liked' ? 'Liked first' : 'Longest render first'];
@@ -153,13 +149,25 @@ export function drawFeed(edits) {
     if (!g || g.k !== k) groups.push(g = { k, l, items: [], slips: [] });
     (j.status === 'failed' || j.status === 'cancelled' ? g.slips : g.items).push(j);
   }
-  const root = $('days'), want = new Set(groups.map(g => 'd_' + g.k));
-  [...root.children].forEach(c => { if (!want.has(c.id)) c.remove(); });
+  return groups;
+}
+function daySection(g, gi) {
+  const root = $('days');
+  let sec = $('d_' + g.k);
+  if (!sec) { sec = document.createElement('section'); sec.className = 'day'; sec.id = 'd_' + g.k; sec.innerHTML = '<h2></h2><div class="grid"></div><div class="slips"></div>'; }
+  if (root.children[gi] !== sec) root.insertBefore(sec, root.children[gi] || null);
+  return sec;
+}
+export function drawFeed() {
+  const vis = visibleJobs(), edits = editsInProgress();
+  shownList = vis.filter(isMedia);
+  $('count').textContent = vis.length ? `${vis.length} ${vis.length === 1 ? 'item' : 'items'}` : '';
+  const sceneHits = drawSceneHits();
+  drawEmpty(vis.length === 0 && !sceneHits);
+  const groups = groupJobs(vis), want = new Set(groups.map(g => 'd_' + g.k));
+  [...$('days').children].forEach(c => { if (!want.has(c.id)) c.remove(); });
   groups.forEach((g, gi) => {
-    let sec = $('d_' + g.k);
-    if (!sec) { sec = document.createElement('section'); sec.className = 'day'; sec.id = 'd_' + g.k; sec.innerHTML = '<h2></h2><div class="grid"></div><div class="slips"></div>'; }
-    if (root.children[gi] !== sec) root.insertBefore(sec, root.children[gi] || null);
-    const n = g.items.filter(isMedia).length;
+    const sec = daySection(g, gi), n = g.items.filter(isMedia).length;
     sec.querySelector('h2').innerHTML = `${esc(g.l)}<span class="num">${n} ${n === 1 ? 'frame' : 'frames'}</span>`;
     drawSlips(sec.querySelector('.slips'), g);
     drawGrid(sec.querySelector('.grid'), g.items, edits);
@@ -206,22 +214,22 @@ function drawEmpty(on) {
 }
 
 // ---------- tile interactions (one delegated handler)
-const TILE_ACTIONS = { animate: act.animateJob, cancel: act.cancelJob, retry: act.retryJob, reuse: act.reuse, dismiss: act.removeJob };
+const TILE_ACTIONS = { animate: 'animateJob', cancel: 'cancelJob', retry: 'retryJob', reuse: 'reuse', dismiss: 'removeJob' };
 $('days').addEventListener('click', e => {
   const t = e.target.closest('.tile'); if (!t) return;
   const id = t.id.slice(2);
-  if (e.target.closest('[data-like]')) { e.stopPropagation(); act.likeJob(id); return; }
+  if (e.target.closest('[data-like]')) { e.stopPropagation(); app.likeJob(id); return; }
   const a = e.target.closest('[data-act]');
   if (a) {
     e.stopPropagation();
-    if (a.dataset.act === 'vary') act.variationPop(a, id);
+    if (a.dataset.act === 'vary') app.variationPop(a, id);
     else if (a.dataset.act === 'more') morePop(a, id);
-    else TILE_ACTIONS[a.dataset.act](id);
+    else app[TILE_ACTIONS[a.dataset.act]](id);
     return;
   }
-  if (t.dataset.open) openViewer(id);
+  if (t.dataset.open) app.openViewer(id);
 });
-$('days').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset && e.target.dataset.open) openViewer(e.target.dataset.open); });
+$('days').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset && e.target.dataset.open) app.openViewer(e.target.dataset.open); });
 $('days').addEventListener('mouseover', e => { const v = e.target.closest('.tile video'); if (v && v.paused) v.play().catch(() => {}); });
 $('days').addEventListener('mouseout', e => { const v = e.target.closest('.tile video'); if (v && !e.relatedTarget?.closest?.('#' + CSS.escape(v.closest('.tile').id))) v.pause(); });
 
@@ -237,4 +245,4 @@ function morePop(el, id) {
     { label: 'Delete', icon: 'trash', on: `app.closePop();app.deleteJob('${id}')` }].filter(Boolean)));
 }
 
-export const actions = { fitFrame, toggleSlips, clearFilters };
+provide('feed', { fitFrame, toggleSlips, clearFilters, tileKey, visibleMedia });
