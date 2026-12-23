@@ -13,6 +13,9 @@ ENHANCE_SYSTEM = {
     "image": ("You rewrite a short image idea into one vivid, specific prompt for an image model. Describe the subject, setting, "
               "composition and framing, lighting, lens or medium, and mood, in 40 to 90 words of plain prose. Keep every subject, "
               "detail, quoted text and style the user gave. Keep tokens like @Name and <ref_image_0> exactly as written. "
+              "Decide about words in the picture: if the idea asks for any, give them exactly, in quotes, and say where they "
+              "sit; if it asks for none and the picture is a photograph or realistic scene, end by saying there is no text, "
+              "lettering, logos or signage anywhere in frame. "
               "Reply with the prompt only: no preamble, no quotes, no Markdown."),
     "video": ("You rewrite a short video idea into one prompt for a text-to-video model with sound. In 50 to 110 words of plain prose, "
               "in time order: the setting and light, the subject and what it does, one clear camera move, and the sounds (ambience, "
