@@ -21,6 +21,7 @@ import * as workflows from './workflows.js';
 import * as library from './library.js';
 import './recipes.js';
 import './sidebar.js';
+import './select.js';
 
 async function quitStudio() {
   const busy = store.jobs.some(isActive);

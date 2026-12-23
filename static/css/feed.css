@@ -135,3 +135,16 @@ body.has-side #collFilter, body.has-side #collMore { display: none; }
 .srow.new { color: var(--text-3); margin-top: 6px; }
 .side .sidenote { display: block; margin: 12px 8px 0; color: var(--text-3); font-size: 12px; line-height: 1.45; }
 .side .sidenote b { color: var(--text-2); font-weight: 600; }
+
+/* Selecting several frames (select.js): picked frames wear a ring and a tick, and a bar above the composer holds the actions */
+body.selecting .tile.done.media-tile { cursor: pointer; }
+body.selecting .tile .tover, body.selecting .tile .like { display: none; }
+.tile.picked .tmedia { box-shadow: 0 0 0 2px var(--accent), 0 14px 30px -14px rgba(0, 0, 0, .8); }
+.tile.picked::after { content: "\2713"; position: absolute; top: 14px; left: 12px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--accent); color: var(--accent-ink); font-size: 13px; font-weight: 700; }
+.selbar { width: max-content; position: fixed; left: 50%; bottom: calc(var(--dock-h) + 30px); transform: translateX(-50%); z-index: 13; display: flex; align-items: center; gap: 6px;
+  max-width: calc(100vw - 28px); padding: 7px 8px 7px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line-2); box-shadow: var(--shadow); flex-wrap: wrap; }
+body.has-side .selbar { left: calc(50% + 108px); max-width: calc(100vw - 216px - 28px); }
+.selbar .num { color: var(--text-2); margin-right: 6px; white-space: nowrap; }
+.selbar .sep { width: 1px; height: 18px; background: var(--line); margin: 0 4px; }
+.selbar .btn.danger:not(:disabled) { color: var(--bad); }
