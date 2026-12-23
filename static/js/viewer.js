@@ -84,6 +84,11 @@ function ideaSection(job) {
   return `<div class="psec"><h3>${job.params.instruction ? 'Last change' : job.type === 'director' ? 'The shot' : 'The idea'}<button class="btn ghost" onclick="app.copyPrompt('${job.id}')">${ic('copy', 'sm')}Copy</button></h3>
     <p class="prompt">${esc(job.params.instruction || job.params.prompt)}</p></div>`;
 }
+function stillSection(job) {   // a finished video whose picture stops moving: say so, since a thumbnail cannot show it
+  const f = (job.result || {}).freeze;
+  if (!f || !f.longest) return '';
+  return `<div class="psec"><h3>Stands still</h3><p class="prompt">The picture does not move for <span class="num">${f.longest} s</span>${f.total > f.longest ? ` at its longest, <span class="num">${f.total} s</span> in all` : ''}. Try again, or describe more movement.</p></div>`;
+}
 function framesSection(job) {
   if (job.type !== 'director') return '';
   const r = job.result || {}, f = (x, l) => x ? `<figure><img src="${x.url}" alt="${l}" onclick="app.zoom('${x.url}')"><figcaption>${l}</figcaption></figure>` : '';
@@ -108,7 +113,7 @@ function panel(job, ej, instr) {
   return panelHead(job) +
     `<div class="psec"><h3>What next?</h3><div class="nexts">${nextSteps(job)}</div></div>` +
     (job.type === 'image' && (editMode || ej) ? editBox(ej, instr) : '') +
-    versionsSection(job) + ideaSection(job) + framesSection(job) + detailsSection(job) + toolsSection(job);
+    versionsSection(job) + ideaSection(job) + stillSection(job) + framesSection(job) + detailsSection(job) + toolsSection(job);
 }
 function stageHtml(job, ej, list, i) {
   const r = job.result || {};
