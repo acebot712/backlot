@@ -27,3 +27,5 @@ Built 2026-12-23, stand-ins only so far. The real planner has not read a prompt 
 - Not done here: the stated medium is passed on but the system prompts still say "animated film" (ticket 03); `one_moment` only shortens the default length to 5 s (ticket 06 plans the single Shot).
 
 Follow-up, same day: `run_outline` reused the name `brief` for the story prompt, so the real path returned that text as the Film's brief. Found in review of tickets 03 and 09 and fixed there.
+
+First real reading, 2026-12-23: from "A small red fox finds a glowing lantern in a snowy pine forest at dusk, lifts it, and the trees around it light up one by one. Hand-painted storybook style." the planner returned medium "hand-painted", look "storybook style", nothing for length, shape, light, camera or pacing, and one_moment false. All correct. The look sentence began "Hand-painted storybook style". Four of the five fixed prompts are still to try.

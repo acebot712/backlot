@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
 Spec: `.scratch/film-first/spec.md`
 
@@ -13,7 +13,7 @@ Spec: `.scratch/film-first/spec.md`
 - [x] `counted` counts characters, not people
 - [x] The rule that every person is an adult unless the idea says otherwise stays
 - [x] Smoke test: a stand-in Outline with an animal character gives prompts with no "person" or "adult" in them
-- [ ] Real check: the fox prompt from ticket 01 gives a fox on four legs
+- [x] Real check: the fox prompt from ticket 01 gives a fox on four legs
 
 ## Comments
 
@@ -23,3 +23,5 @@ Built 2026-12-23 on stand-ins; the real fox check is still open.
 - `films.CAST_POSE` gives each kind its reference pose. A creature or machine shaped like a human is still asked for as an adult.
 - The kind is told to the planner's later calls (`cast_lines`) and named in every frame prompt for a character that is not a person (`films.specs`).
 - An Element named with `@` that the planner does not list is recorded as a person. That is harmless today (it has its own picture and `counted` does not use the kind) but it is not right for an animal Element.
+
+Real check, 2026-12-23 (the ticket 01 prompt again, 10 s, 480p Preview, LTX-2.5): the planner gave the fox kind "animal" with the spec "Small red fox ... wearing nothing, standing on all fours", its reference picture is a fox on four legs seen side-on, and it stays a fox on four legs in both Shots. The planner also made the lantern a cast member of kind "object", so the lantern got its own reference picture and looks the same in both Shots.
