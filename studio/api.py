@@ -16,7 +16,7 @@ from .flux import comfy_up, model_installed
 from .jobs import enqueue, jobs, lock, update, workflows
 from .llm import ENHANCE_SYSTEM
 from .presets import (ASPECTS, CAMERAS, COLORS, GENRES, IMAGE_MODELS, IMAGE_SIZES, LANGUAGES, STYLES, TEMPOS, VIDEO_MODELS, VIDEO_SIZES,
-                      check_video_settings, image_can, look_ok, resolve, video_can)
+                      check_video_settings, image_can, look_ok, model_guide, resolve, video_can)
 from .settings import IMAGE_DIR, NAME, PORT, STATIC, TEST_MODE, UPLOAD_DIR, VIDEO_DIR
 
 app = FastAPI(title=NAME)
@@ -584,9 +584,9 @@ def options():
             "image_sizes": {a: IMAGE_SIZES[a] for a in ASPECTS},
             # each model with what it can take and make ("can"): the page shows only the controls that apply
             "video_models": [{"id": k, "name": v, "installed": ready["video"] if k == "ltx" else TEST_MODE or wan.installed(k),
-                              "can": video_can(k)} for k, v in VIDEO_MODELS.items()],
+                              "can": video_can(k), "guide": model_guide(k)} for k, v in VIDEO_MODELS.items()],
             "image_models": [{"id": k, "name": v, "installed": ready["image"] if k == "flux" else TEST_MODE or model_installed(k),
-                              "can": image_can(k)} for k, v in IMAGE_MODELS.items()],
+                              "can": image_can(k), "guide": model_guide(k)} for k, v in IMAGE_MODELS.items()],
             # which of setup's models are here, and for each mode that cannot run yet, the sentence that says how to get it
             "setup": ready}
 

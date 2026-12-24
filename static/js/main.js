@@ -22,6 +22,7 @@ import * as library from './library.js';
 import './recipes.js';
 import './sidebar.js';
 import './select.js';
+import './tips.js';
 
 async function quitStudio() {
   const busy = store.jobs.some(isActive);

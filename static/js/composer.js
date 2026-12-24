@@ -90,8 +90,8 @@ function drawSparks() {
   const heard = /footsteps|birdsong|thunder|creaks|laugh/, pick = [];
   const pool = kind() === 'video' && !can().sound ? SPARKS.video.filter(t => !heard.test(t)) : SPARKS[kind()];
   for (let i = 0; i < 6; i++) pick.push(pool[(sparkSeed + i * 7) % pool.length]);
-  el.innerHTML = `<button class="spark dice" onclick="app.surprise()" title="Fill in a whole idea">${ic('dice', 'sm')}Surprise me</button>` +
-    `<button class="spark more" onclick="app.moreSparks()" title="Other ideas" aria-label="Other ideas">${ic('retry', 'sm')}</button>` +
+  el.innerHTML = `<button class="spark dice" onclick="app.surprise()" title="Surprise me: fills in a whole idea that suits the chosen model">${ic('dice', 'sm')}Surprise me</button>` +
+    `<button class="spark more" onclick="app.moreSparks()" title="Show other phrases to add" aria-label="Other ideas">${ic('retry', 'sm')}</button>` +
     [...new Set(pick)].map(t => `<button class="spark" onclick="app.addSpark(this.dataset.t)" data-t="${esc(t)}">${ic('plus', 'sm')}${esc(t)}</button>`).join('');
 }
 function moreSparks() { sparkSeed += 6; drawSparks(); }
@@ -106,7 +106,9 @@ function surprise() {
     $('dWho').value = store.elements.some(e => w.startsWith('@' + e.name)) || !w.startsWith('@') ? w : w.replace(/^@/, '');
     $('dWhere').value = h; $('dWhat').value = x; return;
   }
-  const pool = SURPRISE[kind()];
+  // an idea written the way the chosen model reads: tags for a tag model, a photo for a photo model, no sound for a silent one
+  const own = (picked(kind()).guide || {}).examples || [], plain = ['flux', 'ltx'].includes(S[kind()].model);
+  const pool = own.length ? (plain ? [...SURPRISE[kind()], ...own] : own) : SURPRISE[kind()];
   let t; do { t = pool[Math.floor(Math.random() * pool.length)]; } while (pool.length > 1 && t === $('prompt').value);
   setPrompt(t); $('prompt').focus();
 }
@@ -134,26 +136,27 @@ const arIcon = a => { if (a === 'ref') a = '1:1'; const [w, h] = a.split(':').ma
 function drawBar() {
   const p = S.preset, s = S[kind()], c = can();
   const look = [p.style, p.genre, p.color].filter(v => v !== 'auto');
-  let h = `<button class="chip ic" title="Saved elements (type @)" onclick="app.openLib('elements')">${ic('at')}</button><span class="sep"></span>`;
-  h += `<button class="chip" onclick="app.aspectPop(this)" title="Shape: ${s.aspect}">${arIcon(s.aspect)}<span class="lbl">${shapeName(s.aspect)}</span></button>`;
-  if (mode === 'image') h += chip('qualityPop(this)', 'gauge', IMG_QUALITY[S.image.quality] || 'Quick', S.image.quality !== 'fast', 'Quality');
+  let h = `<button class="chip ic" title="Elements: your saved characters, places and props. Type @ and a name to use one" onclick="app.openLib('elements')">${ic('at')}</button><span class="sep"></span>`;
+  h += `<button class="chip" onclick="app.aspectPop(this)" title="Shape: ${s.aspect}. Wide, tall or square">${arIcon(s.aspect)}<span class="lbl">${shapeName(s.aspect)}</span></button>`;
+  if (mode === 'image') h += chip('qualityPop(this)', 'gauge', IMG_QUALITY[S.image.quality] || 'Quick', S.image.quality !== 'fast', 'Quality: Draft is rough and fast, Quick suits most ideas, Best detail is the slowest');
   else {
-    h += chip('qualityPop(this)', 'gauge', `${SIZE_NAME[s.res]} · ${s.quality === 'final' ? 'Final' : 'Preview'}`, s.quality === 'final' || s.res !== '720p', 'Size and quality');
+    h += chip('qualityPop(this)', 'gauge', `${SIZE_NAME[s.res]} · ${s.quality === 'final' ? 'Final' : 'Preview'}`, s.quality === 'final' || s.res !== '720p', 'Size and quality: bigger and Final look better and take much longer. Try Preview first');
     h += chip('durationPop(this)', 'clock', s.seconds === 'auto' ? (c.max_seconds < 20 ? `Auto, up to ${c.max_seconds} s` : 'Auto length') : s.seconds + ' s', false, `Length, up to ${c.max_seconds} s`);
   }
-  if (!director() && models().length > 1) h += chip('modelPop(this)', 'layers', modelName(s.model), !['flux', 'ltx'].includes(s.model), 'Model');
-  if (mode !== 'image') h += chip('cameraPop(this)', 'camera', p.camera === 'auto' ? 'Camera' : camLabel(p.camera), p.camera !== 'auto', 'Camera move');
-  h += chip('stylePop(this)', 'palette', look.length ? look.map(v => lab(['style', 'genre', 'color'][[p.style, p.genre, p.color].indexOf(v)], v)).join(' · ') : 'Look', look.length > 0, 'Look, mood and colors');
+  if (!director() && models().length > 1) h += chip('modelPop(this)', 'layers', modelName(s.model), !['flux', 'ltx'].includes(s.model), 'Model: which one makes it. Each is good at different things');
+  if (!director() && ((picked(kind()).guide || {}).how || []).length) h += chip('tipsPop(this)', 'book', 'Tips', false, `How to get the best from ${picked(kind()).name}, with an example`);
+  if (mode !== 'image') h += chip('cameraPop(this)', 'camera', p.camera === 'auto' ? 'Camera' : camLabel(p.camera), p.camera !== 'auto', 'Camera move: adds one move to your idea, such as a push in or a pan');
+  h += chip('stylePop(this)', 'palette', look.length ? look.map(v => lab(['style', 'genre', 'color'][[p.style, p.genre, p.color].indexOf(v)], v)).join(' · ') : 'Look', look.length > 0, 'Look, mood and colors: the style of the picture, added to your idea');
   if (mode !== 'image') {
-    h += chip('tempoPop(this)', 'speed', p.tempo === 'auto' ? 'Pacing' : lab('tempo', p.tempo), p.tempo !== 'auto', 'Pacing and speed effects');
-    if (c.sound) h += chip('languagePop(this)', 'globe', p.language === 'auto' ? 'Dialogue' : p.language, p.language !== 'auto', 'Spoken language');
+    h += chip('tempoPop(this)', 'speed', p.tempo === 'auto' ? 'Pacing' : lab('tempo', p.tempo), p.tempo !== 'auto', 'Pacing: slow and calm, fast, slow motion or timelapse');
+    if (c.sound) h += chip('languagePop(this)', 'globe', p.language === 'auto' ? 'Dialogue' : p.language, p.language !== 'auto', 'Dialogue: the language any spoken words are in');
   }
-  if (mode === 'image') h += chip(`openLib('templates')`, 'book', 'Templates', false, 'Starting points');
-  if (!director()) h += `<span class="stepper" title="How many to make"><button onclick="app.setCount(-1)" aria-label="Fewer">${ic('minus', 'sm')}</button><span class="num">${s.count}×</span><button onclick="app.setCount(1)" aria-label="More">${ic('plus', 'sm')}</button></span>`;
+  if (mode === 'image') h += chip(`openLib('templates')`, 'book', 'Templates', false, 'Templates: ready-made ideas to start from, some using your own photo');
+  if (!director()) h += `<span class="stepper" title="How many to make at once, each a little different (up to 4)"><button onclick="app.setCount(-1)" aria-label="Fewer">${ic('minus', 'sm')}</button><span class="num">${s.count}×</span><button onclick="app.setCount(1)" aria-label="More">${ic('plus', 'sm')}</button></span>`;
   const rates = kind() === 'video' && c.fps.length > 1;
   h += `<button class="chip ${S.seed >= 0 || (rates && S.video.fps !== 24) ? 'set' : ''}" onclick="app.advPop(this)" title="Fine-tuning: seed${rates ? ' and frame rate' : ''}">${ic('sliders')}<span class="lbl">More</span></button>`;
   h = `<div class="chips">${h}</div><div class="end">`;
-  if (!director()) h += `<button class="chip ${enhanceJob ? 'set' : ''} enh ${enhanceJob ? 'busy' : ''}" id="enh" onclick="app.enhance()" title="Backlot rewrites your idea with richer detail. You can undo it.">${ic('spark')}<span class="lbl">${enhanceJob ? 'Improving' : 'Improve'}</span></button>`;
+  if (!director()) h += `<button class="chip ${enhanceJob ? 'set' : ''} enh ${enhanceJob ? 'busy' : ''}" id="enh" onclick="app.enhance()" title="Improve: rewrites your idea with richer detail, the way ${esc(picked(kind()).name)} reads it. You can undo it.">${ic('spark')}<span class="lbl">${enhanceJob ? 'Improving' : 'Improve'}</span></button>`;
   h += `<button class="go" id="go" onclick="app.submitJob()">${goLabel()}</button></div>`;
   $('dbar').innerHTML = h;
 }
@@ -218,6 +221,14 @@ const MODEL_SUB = { flux: 'follows sentences, Elements and reference images', no
   realvis: 'photorealistic, from text only',
   ltx: 'from text or frames, with sound', wan: 'cleaner motion, needs a start frame, up to 5 s, slow, no sound',
   wan5b: 'quick tests from text or a start frame, up to 5 s, rougher, no sound' };
+// How to get the best from the chosen model, with an example to try (each model's "guide" in /api/options).
+function tipsPop(el) {
+  const m = picked(kind()), g = m.guide || { how: [], examples: [] }, eg = g.examples[0];
+  openPop(el, `<h4>Getting the best from ${esc(m.name)}</h4><ul class="tips">${g.how.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` +
+    (eg ? `<h4>An example</h4><p class="eg">${esc(eg)}</p>` + optList([{ label: 'Try this example', icon: 'wand', on: 'app.useTipExample()' },
+      { label: 'Another idea like it', icon: 'dice', on: 'app.closePop();app.surprise()' }]) : ''));
+}
+function useTipExample() { const g = picked(kind()).guide; closePop(); if (g && g.examples[0]) { setPrompt(g.examples[0]); $('prompt').focus(); } }
 function modelPop(el) {
   openPop(el, '<h4>Model</h4>' + optList(models().map(m =>
     ({ label: m.name, sub: MODEL_SUB[m.id] || '', on: set('kind', 'model', m.id), active: S[kind()].model === m.id }))));
@@ -509,6 +520,6 @@ function loadRecipe(kindName, q) {
 
 provide('composer', {
   setMode, surprise, moreSparks, addSpark, detach, addPop, pickFile, insertMention, setCount, setSetting, setPreset, randomSeed,
-  aspectPop, qualityPop, modelPop, durationPop, cameraPop, stylePop, tempoPop, languagePop, advPop, enhance, submitJob, usePrompt,
+  aspectPop, qualityPop, modelPop, tipsPop, useTipExample, durationPop, cameraPop, stylePop, tempoPop, languagePop, advPop, enhance, submitJob, usePrompt,
   attach, insertAtEnd, loadFromJob, loadAsStartFrame, loadTemplate, loadRecipe,
 });

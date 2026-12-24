@@ -42,6 +42,61 @@ CAN_LEAST = {"image": {"refs": 0, "elements": False, "looks": []},
                        "fps": [24]}}
 
 
+# How to get the best from each model: "how" is a few plain tips the page shows beside the model, "examples" are prompts
+# written the way that model reads them (Surprise me uses them, so a surprise always suits the chosen model).
+MODEL_GUIDE = {
+    "flux": {"how": ["Write plain sentences: who or what, where, the light and the mood.",
+                     "Add up to 10 reference images and name them in your words as <ref_image_0>, <ref_image_1> and so on.",
+                     "Type @Name to bring in a saved Element, so a character or place looks the same every time.",
+                     "For words in the picture, put them in quotes and say where they sit."],
+             "examples": ["A lighthouse keeper in a yellow raincoat feeding three cats on wet rocks at dusk, warm light from the open door behind her",
+                          "A tiny greenhouse on a windowsill at sunrise, dew on the glass, soft morning haze outside",
+                          "A bakery run by owls, warm bread on wooden shelves, a chalkboard that says \"FRESH AT DAWN\" above the counter"]},
+    "noobai": {"how": ["Write short tags separated by commas, not sentences: the subject first, then looks, clothes, pose, place and light.",
+                       "It draws anime only. For photos choose RealVisXL or FLUX Klein.",
+                       "Quality tags are added for you, so leave out words like masterpiece or best quality.",
+                       "It reads text only: reference images are not used, and @Name adds just the name."],
+               "examples": ["1woman, solo, silver hair, red scarf, long coat, looking back, city rooftop, sunset, wind, dramatic lighting",
+                            "1man, solo, black hair, samurai armor, katana, standing, bamboo forest, morning mist, cinematic angle",
+                            "2women, sitting, cafe, window seat, rain outside, warm light, smiling, coffee cups, cozy atmosphere",
+                            "no humans, scenery, floating islands, waterfalls, giant tree, golden hour, clouds, wide shot"]},
+    "realvis": {"how": ["Describe a photograph: the subject, the place, the light, and how it was shot (portrait, wide shot, 85 mm, shallow depth of field).",
+                        "It makes photos only: the Photo and Cinematic Looks suit it. For drawings or anime choose another model.",
+                        "Short descriptive phrases separated by commas work well.",
+                        "It reads text only: reference images are not used, and @Name adds just the name."],
+                "examples": ["portrait photo of a fisherman in his sixties mending a net on a wooden pier, overcast morning light, weathered hands, 85 mm, shallow depth of field",
+                             "wide shot of a mountain cabin at blue hour, warm light in the windows, fresh snow, pine trees, long exposure",
+                             "street photo of a woman with a red umbrella crossing a wet road at night, neon reflections, 35 mm, candid",
+                             "close-up photo of a barista pouring latte art, steam rising, soft window light, shallow depth of field"]},
+    "ltx": {"how": ["Say what happens in order, like a short scene: the place and light, who is there, what they do.",
+                    "Name one camera move (a slow push in, a pan left) and the sounds you want: ambience, effects, a short line of dialogue in quotes.",
+                    "Add a start frame to animate a picture, an end frame to arrive at one, or a look reference to guide the style.",
+                    "Try Preview first. Final is cleaner and takes about six times longer."],
+            "examples": ["Waves roll onto black sand at dusk. A woman in a red coat walks toward the water and stops. The camera slowly pushes in. Wind, surf and distant seabirds.",
+                         "A cat leaps from a bookshelf and lands softly on a sunlit rug. The camera follows it down. A soft thud, then purring.",
+                         "Rain streaks down a cafe window while a candle flickers inside. Slow pan right across the empty tables. Rain, a ticking clock, quiet jazz."]},
+    "wan": {"how": ["Start from a picture: it animates the start frame you give it.",
+                    "Describe only what moves and how the camera moves. The picture already says who and where.",
+                    "Clips are silent and up to 5 seconds, so ask for one clear action.",
+                    "Add an end frame when the clip must arrive at an exact picture."],
+            "examples": ["She turns her head toward the camera and smiles, her hair lifting in the wind. The camera slowly pushes in.",
+                         "The leaves sway and light flickers across the scene as the camera drifts slowly to the right.",
+                         "He raises the lantern and steps forward, shadows sliding across the wall. The camera stays still.",
+                         "Snow begins to fall and the subject looks up. The camera slowly pulls back."]},
+    "wan5b": {"how": ["The quick one for trying an idea: from text alone, or from a start frame.",
+                      "Ask for one simple action and one camera move. Clips are silent and up to 5 seconds.",
+                      "Results are rougher than Wan 2.2 or LTX-2.5: use it to test, then make the keeper with one of those."],
+              "examples": ["A paper boat drifts along a rain gutter past fallen leaves, the camera following beside it.",
+                           "A red fox trots across a snowy field toward the camera, breath steaming in the cold air.",
+                           "A paper lantern rises slowly into a starry sky, the camera tilting up to follow it.",
+                           "Steam curls up from a bowl of ramen as chopsticks lift the noodles, close-up."]},
+}
+
+
+def model_guide(model):
+    return MODEL_GUIDE.get(model, {"how": [], "examples": []})
+
+
 def image_can(model):
     return IMAGE_CAN.get(model, CAN_LEAST["image"])
 

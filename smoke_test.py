@@ -912,6 +912,21 @@ def main():
                              and http_error(lambda: call("/api/image", {"prompt": "x", "model": "realvis", "style": "pixel-art"}))[0] == 400
                              and call("/api/image", {"prompt": "x", "model": "noobai", "style": "auto"})[0]["type"] == "image",
                              f"{aj['run']['prompt']} | {rp['run']['prompt']} | {why}"))
+        # every model comes with how to use it and examples in its own way of reading; Improve rewrites for the chosen model
+        guides = {m["id"]: m["guide"] for m in call("/api/options")["image_models"] + call("/api/options")["video_models"]}
+        from studio.llm import ENHANCE_SYSTEM, enhance_system
+        ej = wait(call("/api/enhance", {"prompt": "a fox in snow", "kind": "image", "model": "noobai"})["id"])
+        results.append(check("each model says how to get the best from it, with examples, and Improve rewrites for the chosen model",
+                             all(len(g["how"]) >= 3 and len(g["examples"]) >= 3 for g in guides.values()) and {"flux", "noobai", "realvis", "ltx", "wan", "wan5b"} <= set(guides)
+                             and "1woman" in guides["noobai"]["examples"][0] and "photo" in guides["realvis"]["examples"][0]
+                             and not any(w in " ".join(guides["wan"]["examples"] + guides["wan5b"]["examples"]).lower() for w in ("sound", "says", "music"))
+                             and ej["status"] == "done" and ej["params"]["model"] == "noobai"
+                             and "tags" in enhance_system({"kind": "image", "model": "noobai"})
+                             and "no sound" in enhance_system({"kind": "video", "model": "wan"})
+                             and "no sound" in enhance_system({"kind": "video", "model": "wan5b"})
+                             and enhance_system({"kind": "video", "model": "ltx"}) == ENHANCE_SYSTEM["video"]
+                             and enhance_system({"kind": "image", "model": ""}) == ENHANCE_SYSTEM["image"],
+                             json.dumps({k: len(g["examples"]) for k, g in guides.items()})))
         from studio.wan import wan_frames, wan_graph
         wstart = str(images / img["result"]["file"])
         wp = {"size": "16:9", "res": "480p", "quality": "draft", "seconds": "2"}
@@ -1082,7 +1097,8 @@ def main():
                              and enhance_system({"kind": "image", "model": "realvis"}) == ENHANCE_TAGS["photos"]
                              and enhance_system({"kind": "image", "model": "flux"}) == ENHANCE_SYSTEM["image"]
                              and enhance_system({"kind": "image"}) == ENHANCE_SYSTEM["image"]
-                             and enhance_system({"kind": "video", "model": "wan"}) == ENHANCE_SYSTEM["video"]
+                             and enhance_system({"kind": "video", "model": "ltx"}) == ENHANCE_SYSTEM["video"]
+                             and "No sounds" in enhance_system({"kind": "video", "model": "wan"})  # a silent model is not asked for sounds
                              and http_error(lambda: call("/api/enhance", {"prompt": "x", "kind": "image", "model": "other"}))[0] == 400,
                              et.get("error", "")))
         import base64

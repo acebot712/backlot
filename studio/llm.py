@@ -7,7 +7,7 @@ import subprocess
 from .director import PLAN_KEYS, anchor_start, director_brief, estimate
 from .flux import comfy_free
 from .jobs import check_cancel, communicate, update
-from .presets import image_can
+from .presets import image_can, video_can
 from .settings import DIRECTOR_SYSTEM, ENHANCE_MODEL, LTX_DIR, PLANNER, PLANNER_MODEL
 
 ENHANCE_SYSTEM = {
@@ -39,8 +39,24 @@ ENHANCE_TAGS = {
 }
 
 
+# The video models with no sound (VIDEO_CAN "sound" false) get a brief that asks for motion only.
+ENHANCE_SILENT = {
+    "wan": ("You rewrite a short video idea into one prompt for an image-to-video model with no sound. The clip starts from a "
+            "picture the model can see, so do not describe the picture again. In 20 to 45 words of plain prose, in time order: "
+            "only what moves, and one clear camera move. No sounds, no dialogue. Keep every action the user gave. "
+            "Reply with the prompt only: no preamble, no quotes, no Markdown."),
+    "wan5b": ("You rewrite a short video idea into one prompt for a small video model with no sound that makes clips of up to "
+              "5 seconds. In 20 to 45 words of plain prose: the subject and place in a few words, one simple action, and one "
+              "clear camera move. No sounds, no dialogue. Keep every subject and action the user gave. "
+              "Reply with the prompt only: no preamble, no quotes, no Markdown."),
+}
+
+
 def enhance_system(p):
-    """The instructions for one Improve: sentences, or tags when the image model it is for reads tags."""
+    """The instructions for one Improve: sentences, tags when the image model it is for reads tags, or motion only when
+    the video model it is for makes no sound."""
+    if p["kind"] == "video" and p.get("model") in ENHANCE_SILENT and not video_can(p["model"])["sound"]:
+        return ENHANCE_SILENT[p["model"]]
     can = image_can(p.get("model") or "flux") if p["kind"] == "image" else {}
     return ENHANCE_TAGS.get(can.get("draws"), ENHANCE_SYSTEM["image"]) if can.get("tags") else ENHANCE_SYSTEM[p["kind"]]
 

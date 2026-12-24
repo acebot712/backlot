@@ -80,16 +80,16 @@
     <input class="field" id="q" type="search" placeholder="Search prompts and collections" autocomplete="off"></label>
   <div class="spacer"></div>
   <span class="engine" id="engine" title="Everything runs on this Mac"><span class="dot" id="comfyDot"></span><span id="comfyText">Checking</span></span>
-  <button class="btn qbtn" id="qbtn" onclick="app.openQueue()" title="Queue"><svg class="i"><use href="#i-list"/></svg><span class="lbl" id="qlabel">Queue</span><span class="badge hidden" id="qcount"></span><span class="qfill" id="qfill" style="width:0"></span></button>
+  <button class="btn qbtn" id="qbtn" onclick="app.openQueue()" title="Queue: what is being made now and what is waiting. Backlot makes one thing at a time"><svg class="i"><use href="#i-list"/></svg><span class="lbl" id="qlabel">Queue</span><span class="badge hidden" id="qcount"></span><span class="qfill" id="qfill" style="width:0"></span></button>
   <button class="btn" onclick="app.openScenes()" title="Scenes: short films made of several Director shots"><svg class="i"><use href="#i-film"/></svg><span class="lbl">Scenes</span></button>
   <button class="btn" onclick="app.openLib('elements')" title="Your Library: Elements, uploads, Generations and templates"><svg class="i"><use href="#i-grid"/></svg><span class="lbl">Library</span></button>
-  <button class="btn icon ghost" onclick="app.quitStudio()" title="Quit Backlot"><svg class="i"><use href="#i-power"/></svg></button>
+  <button class="btn icon ghost" onclick="app.quitStudio()" title="Quit Backlot: stops it and frees the memory. Anything still rendering is cancelled"><svg class="i"><use href="#i-power"/></svg></button>
 </header>
 
 <main class="feed">
   <div class="feedbar">
-    <select class="field" id="collFilter" title="Collection"><option value="">All collections</option></select>
-    <select class="field" id="sortSel" title="Sort">
+    <select class="field" id="collFilter" title="Show one collection"><option value="">All collections</option></select>
+    <select class="field" id="sortSel" title="Sort the feed">
       <option value="new">Newest first</option><option value="old">Oldest first</option><option value="liked">Liked first</option><option value="slow">Longest render</option>
     </select>
     <span class="count num" id="count"></span>
