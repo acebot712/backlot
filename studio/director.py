@@ -4,19 +4,17 @@ import json
 import re
 from pathlib import Path
 
+from . import estimates
 from .elements import mentioned, plain_names
 from .errors import Refused
 from .jobs import enqueue, jobs, update
-from .presets import (CAMERAS, COLORS, GENRES, LANGUAGES, LEGACY_VIDEO, STYLES, TEMPOS, preset_text, video_dims,
-                      video_fps, video_frames)
+from .presets import CAMERAS, COLORS, GENRES, LANGUAGES, LEGACY_VIDEO, STYLES, TEMPOS, preset_text
 from .settings import IMAGE_DIR
 
 PLAN_KEYS = ["title", "camera_move", "start_frame", "final_frame", "motion", "why"]
 
 
-def is_continue(p):
-    """A Scene Shot joined to the previous Shot by a Continue: it starts on that Shot's final frame."""
-    return (p.get("scene") or {}).get("join") == "continue"
+is_continue = estimates.continues  # a Scene Shot joined to the previous Shot by a Continue
 
 
 def director_brief(p):
@@ -72,16 +70,8 @@ def frame_prompt(caption, ents, offset):
 
 
 def estimate(p):
-    """Rough render time in seconds from measured runs: FLUX ~75 s per frame, LTX 720p 4 s draft 192 s, final 1260 s."""
-    W, H = video_dims(p)
-    fps = video_fps(p)
-    frames = video_frames(5 if p["seconds"] == "auto" else p["seconds"], fps)
-    scale = (W * H * frames) / (1280 * 704 * 97)
-    video = 30 + (1260 if p["quality"] == "final" else 192) * scale
-    if p.get("res") == "1080p" or (p["seconds"] != "auto" and float(p["seconds"]) > 8):
-        video *= 1.15  # spatial tiling overhead
-    frames_s = (1 if is_continue(p) else 2) * 75  # a Continue reuses the previous final frame as its start
-    return {"frames": round(frames_s), "video": round(video), "total": round(frames_s + video)}
+    """Rough render time of a Director Shot, in seconds: {"frames", "video", "total"} (estimates.py)."""
+    return estimates.director_estimate(p, list(jobs.values()))
 
 
 def anchor_start(plan, p):

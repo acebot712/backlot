@@ -7,17 +7,17 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import director, edits, elements, films, generations, library, llm, media, models, nextsteps, pipeline, recipes, scenes
+from . import director, edits, elements, estimates, films, generations, library, llm, media, models, nextsteps, pipeline, recipes, scenes
 from .errors import Refused
 from .extend import extend_estimate, extend_params
 from .flux import comfy_up
-from .jobs import enqueue, jobs, lock, planned_order, update, workflows
+from .jobs import enqueue, expected, jobs, lock, planned_order, update, workflows
 from .outline import MAX_SECONDS, MIN_SECONDS
 from .presets import (ASPECTS, CAMERAS, CLIP_SECONDS, COLORS, GENRES, IMAGE_SIZES, LANGUAGES, PROMPT_MAX, STYLES, TEMPOS, VIDEO_SIZES,
                       check_video_settings)
 from .schemas import (CollectionRename, CollectionsReq, DirectorReq, EditReq, ElementChange, ElementReq, EnhanceReq, ExtendReq,
                       FilmExtendReq, FilmRedrawReq, FilmReq, FilmShotReq, FilmTakeReq, ImageReq, RecipeReq, RenderReq,
-                      SceneNameReq, SceneOrderReq, SceneReplaceReq, SceneReq, SceneShotReq, VideoReq)
+                      SceneNameReq, SceneOrderReq, SceneReplaceReq, SceneReq, SceneShotReq, VideoReq, EstimateReq)
 from .settings import IMAGE_DIR, NAME, PORT, STATIC, TEST_MODE, UPLOAD_DIR, VIDEO_DIR
 
 app = FastAPI(title=NAME)
@@ -447,10 +447,25 @@ def options():
                        "film_seconds": [MIN_SECONDS, MAX_SECONDS]}}
 
 
+@app.post("/api/estimate")
+def estimate(r: EstimateReq):
+    """How long Jobs would take if asked for now, in seconds, for one or several sets of settings: what this Mac's
+    finished Jobs like them took, or a starting guess. Nothing is queued."""
+    if len(r.requests) > 64:
+        raise HTTPException(400, "Ask about at most 64 at once.")
+    with lock:
+        history = [j for j in jobs.values() if j["status"] == "done"]
+    return {"seconds": [max(1, round(estimates.expected_seconds({"type": q.kind, "params": q.settings}, history))) for q in r.requests]}
+
+
 @app.get("/api/jobs")
 def list_jobs():
     with lock:
         data = [dict(j, made_by=nextsteps.made_by(j)) for j in sorted(jobs.values(), key=lambda j: j["created"], reverse=True)]
+        # how long each waiting or running Job is expected to take: the figures the queue orders by, for the page to show
+        for j, seconds in zip([j for j in data if j["status"] in ("queued", "running")],
+                              expected([j["id"] for j in data if j["status"] in ("queued", "running")]).values()):
+            j["expected"] = max(1, round(seconds))
         order = planned_order()  # the waiting Jobs in the order they will run: the shortest first (jobs._pick)
     return {"jobs": data, "queue": order, "workflows": workflows(), "comfy": comfy_up(), "memory": media.memory_tight()}
 

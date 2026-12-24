@@ -1367,6 +1367,8 @@ def main():
     results += setup_test.run()
     import models_test
     results += models_test.run()
+    import estimates_test
+    results += estimates_test.run()
     results += admission_checks()
     results += next_step_checks()
     results += install_test.run()
@@ -1475,6 +1477,18 @@ def main():
                              and call("/api/options")["default"] == {"image": "flux", "video": "ltx"}
                              and call("/api/options")["limits"] == {"count": [1, 4], "prompt": 4000, "clip_seconds": [1, 20],
                                                                     "film_seconds": [4, 10800]}, json.dumps(offered)))
+        asked = call("/api/estimate", {"requests": [{"kind": "image", "settings": {"model": "flux", "quality": "max"}},
+                                                    {"kind": "video", "settings": {"model": "h3", "seconds": "5", "res": "320p", "quality": "draft"}},
+                                                    {"kind": "plan"}]})
+        waiting = call("/api/video", {"prompt": "a slow river", "seconds": "4"})[0]
+        listed = next(j for j in call("/api/jobs")["jobs"] if j["id"] == waiting["id"])
+        finished = wait(waiting["id"])
+        results.append(check("the studio says how long things take: settings not queued yet when asked, and each waiting or running Job",
+                             len(asked["seconds"]) == 3 and asked["seconds"][2] == 25 and all(isinstance(s, int) and s > 0 for s in asked["seconds"])
+                             and http_error(lambda: call("/api/estimate", {"requests": [{"kind": "image"}] * 65}))[0] == 400
+                             and (listed["status"] not in ("queued", "running") or listed.get("expected", 0) > 0)
+                             and "expected" not in next(j for j in call("/api/jobs")["jobs"] if j["id"] == finished["id"]),
+                             json.dumps(asked) + " " + json.dumps({k: listed.get(k) for k in ("status", "expected")})))
         # every model comes with how to use it and examples in its own way of reading; Improve rewrites for the chosen model
         guides = {m["id"]: m["guide"] for m in call("/api/options")["image_models"] + call("/api/options")["video_models"]}
         from studio.llm import ENHANCE_SYSTEM, enhance_system

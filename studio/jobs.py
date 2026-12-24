@@ -185,7 +185,8 @@ def _pick(ids, loaded, passed, seconds):
     return min(range(stop), key=lambda i: (cost(ids[i]), i))
 
 
-def _expected(ids):
+def expected(ids):
+    """Seconds each of these Jobs is expected to take, by id: what the queue orders by and the page shows."""
     history = [j for j in jobs.values() if j.get("status") == "done"]
     return {jid: estimates.expected_seconds(jobs[jid], history) for jid in ids}
 
@@ -194,7 +195,7 @@ def next_job():
     """Take the next Job off the queue (call with the lock held): the shortest waiting one (see _pick). The Jobs it
     overtakes are counted, so a long Job is never passed more than MAX_PASSED times."""
     passed = {jid: jobs[jid].get("passed", 0) for jid in queue}
-    pick = _pick(queue, last_engine["name"], passed, _expected(queue))
+    pick = _pick(queue, last_engine["name"], passed, expected(queue))
     for jid in queue[:pick]:
         jobs[jid]["passed"] = jobs[jid].get("passed", 0) + 1
     return queue.pop(pick)
@@ -205,7 +206,7 @@ def planned_order():
     forward without changing anything (call with the lock held). The page shows places and waits from it."""
     ids, loaded, order = list(queue), last_engine["name"], []
     passed = {jid: jobs[jid].get("passed", 0) for jid in ids}
-    seconds = _expected(ids)
+    seconds = expected(ids)
     running = jobs.get(current.get("id") or "")
     if running and running.get("status") == "running":
         loaded = engine(running)

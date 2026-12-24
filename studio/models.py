@@ -198,6 +198,22 @@ GUIDE = {
 
 for _id, _guide in GUIDE.items():
     MODELS[_id]["guide"] = _guide
+# takes (on a record): how long the Model takes before any of its Jobs has finished on this Mac, a starting guess from
+# one measured run on a 48 GB Mac (estimates.py uses the Mac's own finished Jobs as soon as there are some).
+#   An image Model: seconds for each quality.
+#   A video Model: seconds to load, then for each quality the seconds one "per" of work takes (pixels times frames).
+MEDIUM_CLIP = 1280 * 704 * 97  # a 4 second clip at 720p in 16:9: the clip LTX-2.5 and Wan 2.2 were timed on
+_SDXL, _LARGE = {"draft": 60, "fast": 60, "max": 60}, {"draft": 150, "fast": 150, "max": 150}  # the large ones: with their first load
+_CLIP = {"load": 30, "draft": 192, "final": 1260, "per": MEDIUM_CLIP}
+TAKES = {
+    "flux": {"draft": 40, "fast": 90, "max": 600},
+    "noobai": _SDXL, "realvis": _SDXL, "wai": _SDXL, "obsession": _LARGE, "fineporn": _LARGE,
+    "ltx": _CLIP, "wan": _CLIP, "wan5b": _CLIP, "dasiwa": _CLIP,
+    # MiniMax H3, measured once: a 5 s clip at 576x320 took 784 s at Preview, about 280 s of it loading. Final doubles the steps.
+    "h3": {"load": 280, "draft": 500, "final": 1000, "per": 576 * 320 * 121},
+}
+for _id in MODELS:
+    MODELS[_id]["takes"] = dict(TAKES[_id])
 for _id in MODELS:  # files: what must be in model storage for it to be installed (LTX-2.5 is a folder: see on_disk)
     MODELS[_id]["files"] = FILES.get(_id, [])
 

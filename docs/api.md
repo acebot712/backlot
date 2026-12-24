@@ -22,6 +22,11 @@ Rendering on local models is slow: an image takes about a minute, a short Previe
 Final video twenty or more. Poll every 5 to 10 seconds and allow a long timeout. `POST /api/jobs/{id}/cancel` stops a
 Job.
 
+To know how long something will take before asking for it, `POST /api/estimate` with
+`{"requests": [{"kind": "image", "settings": {"model": "flux", "quality": "fast"}}]}` answers `{"seconds": [...]}`, one
+figure per request, from what this Mac's finished Jobs like it took. A waiting or running Job carries the same figure
+as `expected` in `GET /api/jobs`.
+
 A request Backlot will not run is refused before it is queued, with HTTP 400 and `{"detail": "a sentence that says what
 to change"}`. A missing or mistyped field gets HTTP 422 with the field's name. Nothing is queued in either case.
 

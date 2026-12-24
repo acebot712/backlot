@@ -4,7 +4,7 @@ import { app, provide } from './app.js';
 import { store } from './store.js';
 import { $, esc, ic, openDrawer, closeDrawer, fmtTime, approx } from './ui.js';
 import { cap } from './catalog.js';
-import { isActive, isMedia, promptOf, took, remaining, estimateFor, waitBefore, running, workflowOf, workflowView, waitingInOrder } from './jobs.js';
+import { isActive, isMedia, promptOf, took, remaining, expectedOf, waitBefore, running, workflowOf, workflowView, waitingInOrder } from './jobs.js';
 
 const DRAWER = 'qdrawer';
 export const queueOpen = () => !!$(DRAWER);
@@ -32,7 +32,7 @@ export function drawQueue() {
       <small class="num">${esc(j.stage || 'Working')} · ${approx(remaining(j))} left</small><div class="bar"><div style="width:${Math.round((j.progress || 0) * 100)}%"></div></div></div>
       <button class="btn" onclick="app.cancelJob('${j.id}')">Cancel</button></div>`).join('');
   if (wait.length) h += '<h4>Waiting, shortest first</h4>' + (wait.length > 1 ? '<div class="qnote">The quickest waiting job runs next, so short ones are not stuck behind long ones. A long job is never passed more than 6 times.</div>' : '') + wait.map(({ j, place }) => `<div class="qi"><div class="thumb">${thumb(j)}</div><div class="t"><p>${name(j)}</p>
-      <small class="num">#${place} · starts in ${approx(waitBefore(j))} · takes ${approx(estimateFor(j.type, j.params))}</small></div>
+      <small class="num">#${place} · starts in ${approx(waitBefore(j))} · takes ${approx(expectedOf(j))}</small></div>
       <button class="btn icon ghost" onclick="app.cancelJob('${j.id}')" title="Cancel">${ic('x')}</button></div>`).join('');
   if (recent.length || wf.ended) h += '<h4>Recently finished</h4>' + wf.ended + recent.map(j => `<div class="qi" ${isMedia(j) ? `style="cursor:pointer" onclick="app.closeQueue();app.openViewer('${j.id}')"` : ''}>
       <div class="thumb">${thumb(j)}</div><div class="t"><p>${name(j)}</p><small class="num">${j.status === 'done' ? 'Done' : cap(j.status)}${took(j) ? ' in ' + fmtTime(took(j)) : ''}</small></div><span></span></div>`).join('');

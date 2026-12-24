@@ -5,7 +5,7 @@ import { api, post, del, fileUrl } from './api.js';
 import { store } from './store.js';
 import { CAMS, COLOR_SW, DESC, TEMPO_DESC, SIZE_NAME, PRESET_KEYS, SURPRISE, cap, lab, camLabel, shapeName, aspectName } from './catalog.js';
 import { $, esc, ic, toast, fail, openPop, closePop, optList, pop, approx, askText } from './ui.js';
-import { estimateFor, remaining, running, waitingCount } from './jobs.js';
+import { remaining, running, waitingCount } from './jobs.js';
 import { refresh } from './poll.js';
 
 // ---------- form state
@@ -203,11 +203,40 @@ function drawBar() {
   h += `<button class="go" id="go" onclick="app.submitJob()">${goLabel()}</button></div>`;
   $('dbar').innerHTML = h;
 }
+// How long settings not queued yet would take, as text ("~2 min"), or nothing until the server has answered. The server
+// works it out (POST /api/estimate); answers are kept until another Job finishes, since those are what it learns from.
+const SETTINGS = ['model', 'quality', 'res', 'seconds', 'fps', 'size'];
+let guesses = new Map(), wanted = [], asking = false, learnedFrom = -1;
+function timeFor(kind, p, times = 1) {
+  const done = store.jobs.filter(j => j.status === 'done').length;
+  if (done !== learnedFrom) { guesses = new Map(); learnedFrom = done; }
+  const settings = Object.fromEntries(SETTINGS.filter(k => p[k] != null).map(k => [k, p[k]])), key = kind + JSON.stringify(settings);
+  if (guesses.has(key)) return guesses.get(key) ? approx(guesses.get(key) * times) : '';
+  if (!wanted.some(w => w.key === key)) wanted.push({ key, kind, settings });
+  if (!asking) { asking = true; queueMicrotask(askTimes); }
+  return '';
+}
+async function askTimes() {
+  const batch = wanted; wanted = [];
+  try {
+    const r = await api('/api/estimate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ requests: batch.map(({ kind, settings }) => ({ kind, settings })) }) });
+    batch.forEach((w, i) => guesses.set(w.key, r.seconds[i]));
+  } catch { batch.forEach(w => guesses.set(w.key, 0)); }   // no answer: show no time rather than a wrong one
+  asking = false;
+  if (wanted.length) { asking = true; queueMicrotask(askTimes); }
+  drawBar();
+}
+// The times the quality and size pickers show, asked for ahead so they are there when a picker opens.
+function warmTimes() {
+  if (mode === 'image') (can().qualities || []).forEach(q => timeFor('image', { quality: q, model: S.image.model }));
+  else if (mode === 'video') can().sizes.forEach(r => timeFor('video', { ...S.video, res: r }));
+}
 function goLabel() {
   if (film()) return `Make the film <small>${S.film.seconds ? `about ${Math.max(1, Math.round(S.film.seconds / 4))} shots` : 'from your prompt'}</small>`;
   if (director()) return `Plan the shot${dirEst ? ` <small>then ${approx(dirEst)}</small>` : ''}`;
   const n = S[kind()].count;
-  return `Create${n > 1 ? ' ' + n : ''} <small>${approx(estimateFor(kind(), currentParams()) * n)}</small>`;
+  warmTimes();
+  return `Create${n > 1 ? ' ' + n : ''} <small>${timeFor(kind(), currentParams(), n)}</small>`;
 }
 // Each refresh: the hint line and the Create button's time follow the queue.
 export function drawStatus() {
@@ -277,14 +306,14 @@ function modelPop(el) {
 function qualityPop(el) {
   if (mode === 'image') {
     openPop(el, '<h4>Quality</h4>' + optList([
-      { label: 'Draft', sub: `rough and small, for storyboards, ${approx(estimateFor('image', { quality: 'draft', model: S.image.model }))}`, on: set('image', 'quality', 'draft'), active: S.image.quality === 'draft' },
-      { label: 'Quick', sub: `great for trying ideas, ${approx(estimateFor('image', { quality: 'fast', model: S.image.model }))}`, on: set('image', 'quality', 'fast'), active: S.image.quality === 'fast' },
-      { label: 'Best detail', sub: `slower, finer detail, ${approx(estimateFor('image', { quality: 'max', model: S.image.model }))}`, on: set('image', 'quality', 'max'), active: S.image.quality === 'max' }]
+      { label: 'Draft', sub: `rough and small, for storyboards, ${timeFor('image', { quality: 'draft', model: S.image.model })}`, on: set('image', 'quality', 'draft'), active: S.image.quality === 'draft' },
+      { label: 'Quick', sub: `great for trying ideas, ${timeFor('image', { quality: 'fast', model: S.image.model })}`, on: set('image', 'quality', 'fast'), active: S.image.quality === 'fast' },
+      { label: 'Best detail', sub: `slower, finer detail, ${timeFor('image', { quality: 'max', model: S.image.model })}`, on: set('image', 'quality', 'max'), active: S.image.quality === 'max' }]
       // only the qualities the chosen model offers here (FLUX Klein's Best detail needs its base model, which setup leaves out)
       .filter((o, i) => (can().qualities || ['draft', 'fast', 'max']).includes(['draft', 'fast', 'max'][i]))));
     return;
   }
-  const v = S.video, e = (res, q) => approx(estimateFor('video', { ...v, res, quality: q }));
+  const v = S.video, e = (res, q) => timeFor('video', { ...v, res, quality: q });
   openPop(el, '<h4>Size</h4>' + optList(can().sizes.map(r =>
       ({ label: SIZE_NAME[r], sub: `${r}, ${e(r, v.quality)}`, on: set('video', 'res', r), active: v.res === r }))) +
     '<h4>Quality</h4>' + optList([

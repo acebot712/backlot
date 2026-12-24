@@ -1,25 +1,18 @@
 """Extend: a finished video made longer from its last moment. The result is a new Generation; the source is unchanged."""
-from . import models
+from . import estimates, models
 from .elements import plain_names
 from .errors import Refused
 from .jobs import jobs
-from .presets import CLIP_SECONDS, PROMPT_MAX, extend_frames, video_dims, video_fps
+from .presets import CLIP_SECONDS, PROMPT_MAX, video_dims
 from .settings import VIDEO_DIR
 
 EXTEND_FROM = ("video", "director", "extend")  # job types whose result is one video file
-EXTEND_CARRY = 25  # pixel frames of the source that LTX pins at the start of the new window
+EXTEND_CARRY = estimates.EXTEND_CARRY  # pixel frames of the source that LTX pins at the start of the new window
 
 
 def extend_estimate(p):
-    """Distilled extend denoises only the new window (the source's last 25 frames plus the added ones), so it costs
-    about what a draft clip of that window costs, with the same measured numbers as director.estimate()."""
-    W, H = video_dims(p)
-    fps = video_fps(p)
-    window = EXTEND_CARRY + 8 * extend_frames(p["extend_seconds"], fps)
-    video = 30 + 192 * (W * H * window) / (1280 * 704 * 97)
-    if p.get("res") == "1080p":
-        video *= 1.15
-    return {"frames": 0, "video": round(video), "total": round(video)}
+    """Rough time of an Extend, in seconds, in the same shape as a Director Shot's estimate (estimates.py)."""
+    return estimates.extend_estimate(p, list(jobs.values()))
 
 
 def cannot_extend(src):

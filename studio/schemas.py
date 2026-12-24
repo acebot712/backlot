@@ -183,3 +183,12 @@ class FilmTakeReq(BaseModel):
 class FilmExtendReq(FilmTakeReq):
     seconds: int = 2  # whole seconds to add, 1 to 20
     prompt: str = ""  # what happens in the added seconds; the Shot's own action when left out
+
+
+class EstimateOne(BaseModel):
+    kind: str  # image, video, director, extend or any other kind of Job
+    settings: dict = {}  # the settings it would be asked with (quality, model, res, seconds, fps and the like)
+
+
+class EstimateReq(BaseModel):
+    requests: list[EstimateOne]  # one or several; the answer has their seconds in the same order

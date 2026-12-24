@@ -45,34 +45,11 @@ export function friendlyStage(s) {
           .replace(/Stage 2 \(full resolution\)/, 'final pass').replace(/, step (\d+)\/(\d+)/, ', step $1 of $2').replace('Starting Comfy Desktop', 'starting the image engine');
 }
 
-// ---------- time estimates (seconds), from the Creator's own past runs
-const median = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
-function vidWork(p) {
-  const aspect = aspectName(p.size), res = p.res || '720p', opt = store.opt;
-  const [W, H] = (opt && opt.video_sizes[res] && opt.video_sizes[res][aspect]) || [1280, 704];
-  const fps = Number(p.fps) || 24, secs = p.seconds === 'auto' ? 5 : Number(p.seconds) || 4;
-  return W * H * (Math.max(1, Math.round(secs * fps / 8)) * 8 + 1);
-}
-export function estimateFor(type, p) {
-  const runs = store.jobs.filter(j => j.status === 'done' && j.type === type && j.started && j.finished);
-  if (type === 'image') {
-    const m = median(runs.filter(j => (j.params.quality || 'fast') === (p.quality || 'fast') && (j.params.model || 'flux') === (p.model || 'flux')).map(took));
-    return m || (['noobai', 'realvis', 'wai'].includes(p.model) ? 60 : ['obsession', 'fineporn'].includes(p.model) ? 150 : p.quality === 'max' ? 600 : p.quality === 'draft' ? 40 : 90);
-  }
-  if (type === 'video') {
-    const unit = median(runs.filter(j => j.params.quality === p.quality && (j.params.model || 'ltx') === (p.model || 'ltx')).map(j => took(j) / vidWork(j.params)));
-    if (!unit && p.model === 'h3') return 280 + (p.quality === 'final' ? 1000 : 500) * vidWork(p) / (576 * 320 * 121);  // as estimates.py
-    return unit ? unit * vidWork(p) : 30 + (p.quality === 'final' ? 1260 : 192) * vidWork(p) / (1280 * 704 * 97);
-  }
-  if (type === 'enhance' || type === 'plan') return 25;
-  if (type === 'outline') return 180;
-  if (type === 'assemble') return 30;
-  if (type === 'extend') return median(runs.map(took)) || 60 + 50 * (Number(p.extend_seconds) || 4);
-  if (type === 'director') return median(runs.map(took)) || 400;
-  return 60;
-}
+// ---------- time estimates (seconds). The server works every one out (studio/estimates.py): a waiting or running Job
+// carries its own as "expected", and settings not queued yet are asked about (POST /api/estimate, see the composer).
+export const expectedOf = j => j.expected || 60;
 export function remaining(j) {
-  const est = estimateFor(j.type, j.params);
+  const est = expectedOf(j);
   if (j.status !== 'running' || !j.started) return est;
   const el = Date.now() / 1000 - j.started, pr = j.progress || 0;
   return Math.max(5, pr > .08 ? el / pr - el : est - el);
@@ -87,7 +64,7 @@ export function queuePos(job) { return waitingInOrder().findIndex(j => j.id === 
 export function waitBefore(job) {
   const run = running();
   const all = waitingInOrder(), at = all.findIndex(j => j.id === job.id), ahead = at < 0 ? [] : all.slice(0, at);
-  return (run ? remaining(run) : 0) + ahead.reduce((s, j) => s + estimateFor(j.type, j.params), 0);
+  return (run ? remaining(run) : 0) + ahead.reduce((s, j) => s + expectedOf(j), 0);
 }
 
 // ---------- workflows: several jobs queued as one piece of work (store.workflows, from the server)
@@ -109,8 +86,7 @@ export function workflowView(w) {
   const last = Math.max(0, ...jobs.map(j => j.finished || j.started || j.created));
   const active = !!run || queued.length > 0 || (unqueued > 0 && now - last < QUIET);
   const first = Math.min(...jobs.filter(j => j.started).map(j => j.started));
-  // a step usually takes what this workflow's finished steps of its kind took; before any has finished, the usual estimate
-  const est = j => median(jobs.filter(x => x.status === 'done' && x.type === j.type && took(x)).map(took)) || estimateFor(j.type, j.params);
+  const est = expectedOf;   // what the server expects each waiting or running step to take
   const stepLeft = j => { const el = now - j.started, pr = j.progress || 0; return Math.max(5, pr > .08 ? el / pr - el : est(j) - el); };
   const typical = jobs.length ? jobs.reduce((sum, j) => sum + est(j), 0) / jobs.length : 90;
   // when each waiting step should start: one job at a time, in queue order, after the one developing now
@@ -118,7 +94,7 @@ export function workflowView(w) {
   let cursor = now + (dev ? (mine.has(dev.id) ? stepLeft(dev) : remaining(dev)) : 0), end = run ? cursor : now;
   store.jobs.filter(j => j.status === 'queued').sort((x, y) => x.created - y.created).forEach(j => {
     if (mine.has(j.id)) startAt[j.id] = cursor;
-    cursor += mine.has(j.id) ? est(j) : estimateFor(j.type, j.params);
+    cursor += est(j);
     if (mine.has(j.id)) end = cursor;
   });
   if (!run && !queued.length) end = cursor;   // only steps still to come: they follow whatever is developing
