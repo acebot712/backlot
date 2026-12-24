@@ -65,6 +65,20 @@ def enqueue(kind, params, seed, run=None, front=False, workflow=None, changes=No
     return job
 
 
+def drop_waiting(job_id):
+    """Take a Job that is still waiting out of the queue and mark it cancelled; True when it was. A Job that is running,
+    finished or unknown is left alone."""
+    with lock:
+        job = jobs.get(job_id)
+        if not job or job["status"] != "queued":
+            return False
+        if job_id in queue:
+            queue.remove(job_id)
+        job.update(cancel=True, status="cancelled", stage="Cancelled")
+    save_state()
+    return True
+
+
 def workflows():
     """Workflows: Jobs queued as one piece of work (the same workflow id), newest first. Each is {"id", "name", "total",
     "done", "running", "queued", "failed", "cancelled", "remaining", "jobs", "steps", "groups"}. jobs are its Job ids in

@@ -28,7 +28,7 @@ from . import models
 from .elements import mentioned
 from .errors import Refused
 from .extend import extend_params
-from .jobs import enqueue, jobs
+from .jobs import drop_waiting, enqueue, jobs
 from .outline import MIN_SECONDS, SHOT_MAX, SHOT_MIN
 from .presets import video_dims
 from .settings import IMAGE_DIR, STATE_FILE, VIDEO_DIR
@@ -268,7 +268,14 @@ def done(film, key):
 
 
 def stop_with(film, status, error=""):
+    """End the Film's run with a status and its reason (call with flock held). A Film that failed gives the queue back:
+    its Jobs still waiting are dropped. One already running is left to finish, and its result is kept for Resume. (A
+    Stop by the Creator cancels the Film's Jobs through the API, the running one too.)"""
     film.update(status=status, error=error, updated=time.time())
+    if status == "failed":
+        for st in film["steps"].values():
+            if not st.get("file") and drop_waiting(st.get("job")):
+                st["tries"] = max(0, st["tries"] - 1)  # dropped, not failed: Resume may try it again
 
 
 def advance(film):

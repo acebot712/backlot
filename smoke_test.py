@@ -724,6 +724,42 @@ print("RESULT " + json.dumps({
                   o.get("learned") == [60, 500], json.dumps(o.get("learned")))]
 
 
+def film_failure_checks():
+    """A Film that fails gives the queue back: its Jobs still waiting are dropped, one already running is left to finish.
+    Runs films.stop_with on a made-up Film and queue in a test-mode Python of its own; nothing is rendered or saved."""
+    code = """
+import json
+from studio import films, jobs
+jobs.save_state = films.save_films = lambda: None
+def setup():
+    jobs.jobs.clear(); jobs.queue.clear()
+    for jid, status in (("wait1", "queued"), ("wait2", "queued"), ("run", "running"), ("other", "queued"), ("old", "done")):
+        jobs.jobs[jid] = {"id": jid, "type": "video", "status": status, "params": {}, "stage": ""}
+    jobs.queue.extend(["wait1", "other", "wait2"])
+    return {"id": "f", "status": "rendering", "error": "", "steps": {
+        "video:0.0": {"job": "old", "tries": 2}, "video:0.1": {"job": "wait1", "tries": 1}, "video:0.2": {"job": "run", "tries": 1},
+        "video:0.3": {"job": "wait2", "tries": 2}, "video:0.4": {"job": "old", "file": "a.mp4", "tries": 1}}}
+def seen(film):
+    return {"queue": list(jobs.queue), "status": {k: j["status"] for k, j in jobs.jobs.items()},
+            "tries": {k: st["tries"] for k, st in film["steps"].items()}, "film": film["status"]}
+failed = setup(); films.stop_with(failed, "failed", "Shot 1 video failed 2 times")
+a = seen(failed)
+stopped = setup(); films.stop_with(stopped, "stopped", "Stopped by the Creator.")
+print("RESULT " + json.dumps({"failed": a, "stopped": seen(stopped)}))
+"""
+    r = subprocess.run([sys.executable, "-c", code], cwd=APP, capture_output=True, text=True, timeout=60,
+                       env=dict(os.environ, STUDIO_TEST="1"))
+    line = next((l for l in r.stdout.splitlines() if l.startswith("RESULT ")), "RESULT {}")
+    o = json.loads(line[7:])
+    f, st = o.get("failed") or {}, o.get("stopped") or {}
+    return [check("film: a Film that fails drops its Jobs still waiting, leaves the running one, and touches no one else's",
+                  f.get("queue") == ["other"] and f.get("film") == "failed"
+                  and f["status"] == {"wait1": "cancelled", "wait2": "cancelled", "run": "running", "other": "queued", "old": "done"}
+                  and f["tries"] == {"video:0.0": 2, "video:0.1": 0, "video:0.2": 1, "video:0.3": 1, "video:0.4": 1}
+                  and st.get("queue") == ["wait1", "other", "wait2"] and st.get("film") == "stopped",
+                  json.dumps(o)[:600] + r.stderr[-500:])]
+
+
 def outline_checks():
     """The real Outline code (studio/outline.py run_outline), with the planner's replies canned: what the stand-in
     Outline never runs. In a test-mode Python of its own; no model, nothing saved."""
@@ -1197,6 +1233,7 @@ def main():
     results += installed_checks()
     results += queue_order_checks()
     results += outline_checks()
+    results += film_failure_checks()
     srv = start_server()
     try:
         test_cfg = APP / ".test" / "config.json"

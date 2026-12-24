@@ -48,11 +48,7 @@ def start_worker():
 def cancel(job):
     """Cancel a queued Job, or stop the running one (its subprocess, else what ComfyUI is making)."""
     job["cancel"] = True
-    if job["status"] == "queued":
-        with lock:
-            if job["id"] in queue:
-                queue.remove(job["id"])
-        update(job["id"], status="cancelled", stage="Cancelled")
+    if jobs.drop_waiting(job["id"]):
         films.job_ended(job)
     elif job["status"] == "running" and current["id"] == job["id"]:
         if current["proc"]:
