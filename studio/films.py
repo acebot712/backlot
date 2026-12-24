@@ -29,8 +29,8 @@ from .elements import mentioned
 from .errors import Refused
 from .extend import extend_params
 from .jobs import drop_waiting, enqueue, jobs
-from .outline import MIN_SECONDS, SHOT_MAX, SHOT_MIN
-from .presets import video_dims
+from .outline import MAX_SECONDS, MIN_SECONDS, SHOT_MAX, SHOT_MIN
+from .presets import check_video_settings, video_dims
 from .settings import IMAGE_DIR, STATE_FILE, VIDEO_DIR
 from .storage import write_json
 
@@ -401,8 +401,34 @@ def job_ended(job):
     advance(film)
 
 
+def check_start(prompt, settings):
+    """Refuse a Film that cannot be made, before anything is queued: no idea, a length the studio does not make, a
+    video Model that cannot open a Shot on a picture or make this size, a word that Model is not given, or the planner
+    or FLUX Klein not being installed."""
+    if not prompt.strip():
+        raise Refused(400, "Describe the film.")
+    seconds = settings.get("seconds")
+    if seconds is not None and not MIN_SECONDS <= seconds <= MAX_SECONDS:
+        raise Refused(400, f"A Film is from {MIN_SECONDS} seconds to {MAX_SECONDS // 3600} hours long.")
+    model = settings.get("video_model")
+    can = models.can("video", model)  # an unknown Model is refused here
+    if not can["start"]:  # every Shot of a Film opens on its Storyboard frame
+        makes = "a prompt and a reference picture" if can["look"] else "a prompt"
+        raise Refused(400, f"{models.MODELS[model]['name']} makes clips from {makes}, not from a start frame, so it cannot make a "
+                           "Film, which starts every Shot from a picture.")
+    check_video_settings(dict(settings, seconds=str(MIN_SECONDS), size=settings.get("size") or "16:9", model=model))
+    # The Model is asked now about a clip like the Film's Shots (a start frame, this size) and about the Creator's own
+    # words; each Shot's video is asked again when it is queued, with the prompt the planner wrote for it (queue_step).
+    models.admit("video", {"model": model, "res": settings.get("res"), "seconds": str(MIN_SECONDS), "image": "storyboard",
+                           "prompt": prompt})
+    models.require("outline")  # a Film is planned by the planner and drawn by FLUX Klein: said now, not hours in
+    models.require("image")
+
+
 def create(prompt, settings, name=""):
-    """Start a Film: its Outline is written first, at the front of the queue."""
+    """Start a Film: its Outline is written first, at the front of the queue. Refuses a Film that cannot be made
+    (check_start)."""
+    check_start(prompt, settings)
     now = time.time()
     film = {"id": uuid.uuid4().hex, "name": name.strip()[:120], "prompt": prompt.strip(), "created": now, "updated": now,
             "status": "planning", "error": "", "settings": settings, "approved": False, "outline": None, "brief": None,

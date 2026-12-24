@@ -20,6 +20,8 @@ from . import director, library, media
 from .errors import Refused
 from .extend import extend_params
 from .jobs import enqueue, jobs, lock
+from .presets import CAMERAS, check_video_settings
+from .schemas import DirectorReq
 from .settings import SCENES_FILE, VIDEO_DIR
 from .storage import write_json
 
@@ -179,6 +181,24 @@ def create(from_job, name):
         scenes[sc["id"]] = sc
     save_scenes()
     return sc
+
+
+def plan_next_shot(sc, what, join="continue", seconds=None, camera="auto", seed=-1):
+    """Queue the Plan for the Scene's next Shot: what happens, how it joins the Shot before, and optionally its length
+    and camera move. Everything else comes from the Scene's own settings."""
+    if not what.strip():
+        raise Refused(400, "Say what happens next.")
+    if join not in JOINS:
+        raise Refused(400, "Join must be one of: " + ", ".join(JOINS) + ".")
+    if camera != "auto" and camera not in CAMERAS:
+        raise Refused(400, "Unknown camera move.")
+    req = DirectorReq(**{k: v for k, v in sc["settings"].items() if k != "elements" and v is not None}, what=what,
+                      camera=camera, seed=seed)
+    if seconds:
+        req.seconds = seconds
+    params = req.model_dump()
+    check_video_settings(params)
+    return queue_next_shot(sc, params, join)
 
 
 def queue_next_shot(sc, params, join):

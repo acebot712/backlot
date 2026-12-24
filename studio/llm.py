@@ -6,8 +6,10 @@ import subprocess
 
 from .director import PLAN_KEYS, anchor_start, director_brief, estimate
 from .flux import comfy_free
-from .jobs import check_cancel, communicate, update
+from .errors import Refused
+from .jobs import check_cancel, communicate, enqueue, update
 from . import models
+from .presets import PROMPT_MAX
 from .settings import DIRECTOR_SYSTEM, ENHANCE_MODEL, LTX_DIR, PLANNER, PLANNER_MODEL
 
 ENHANCE_SYSTEM = {
@@ -51,6 +53,20 @@ ENHANCE_SILENT = {
               "clear camera move. No sounds, no dialogue. Keep every subject and action the user gave. "
               "Reply with the prompt only: no preamble, no quotes, no Markdown."),
 }
+
+
+def queue_enhance(prompt, kind, model=""):
+    """Queue an Improve: a rewrite of the Creator's idea for the Model it is for (none: the default of its kind). It
+    goes to the front of the queue, since the Creator is waiting on it."""
+    if not prompt.strip():
+        raise Refused(400, "Write a prompt to enhance.")
+    if kind not in ENHANCE_SYSTEM:
+        raise Refused(400, "Kind must be image or video.")
+    if len(prompt) > PROMPT_MAX:
+        raise Refused(400, "That prompt is too long to enhance.")
+    if model and not models.known(kind, model):
+        raise Refused(400, "Unknown model.")
+    return enqueue("enhance", {"prompt": prompt.strip(), "kind": kind, "model": model}, -1, front=True)
 
 
 def enhance_system(p):

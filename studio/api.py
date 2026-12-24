@@ -1,22 +1,23 @@
-"""The HTTP API and the page: request shapes and thin routes that check a request and call the domain modules."""
+"""The HTTP API and the page: thin routes that take a request (its shape is in schemas.py) and call the domain modules."""
 import os
 import subprocess
 import threading
-from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
 
-from . import director, edits, elements, films, library, media, models, pipeline, recipes, scenes
+from . import director, edits, elements, films, generations, library, llm, media, models, pipeline, recipes, scenes
 from .errors import Refused
 from .extend import extend_estimate, extend_params
 from .flux import comfy_up
 from .jobs import enqueue, jobs, lock, planned_order, update, workflows
-from .llm import ENHANCE_SYSTEM
-from .presets import (ASPECTS, CAMERAS, COLORS, GENRES, IMAGE_SIZES, LANGUAGES, STYLES, TEMPOS, VIDEO_SIZES, check_video_settings,
-                      resolve)
+from .outline import MAX_SECONDS, MIN_SECONDS
+from .presets import (ASPECTS, CAMERAS, CLIP_SECONDS, COLORS, GENRES, IMAGE_SIZES, LANGUAGES, PROMPT_MAX, STYLES, TEMPOS, VIDEO_SIZES,
+                      check_video_settings)
+from .schemas import (CollectionRename, CollectionsReq, DirectorReq, EditReq, ElementChange, ElementReq, EnhanceReq, ExtendReq,
+                      FilmExtendReq, FilmRedrawReq, FilmReq, FilmShotReq, FilmTakeReq, ImageReq, RecipeReq, RenderReq,
+                      SceneNameReq, SceneOrderReq, SceneReplaceReq, SceneReq, SceneShotReq, VideoReq)
 from .settings import IMAGE_DIR, NAME, PORT, STATIC, TEST_MODE, UPLOAD_DIR, VIDEO_DIR
 
 app = FastAPI(title=NAME)
@@ -28,170 +29,9 @@ async def refused(_request, e: Refused):
     return JSONResponse({"detail": e.detail}, status_code=e.status)
 
 
-# ---------------------------------------------------------------- request shapes
-
-class Presets(BaseModel):
-    style: str = "auto"
-    genre: str = "auto"
-    color: str = "auto"
-    tempo: str = "auto"
-    language: str = "auto"
-    camera: str = "auto"  # a CAMERAS key, video only
-
-
-class PlannedStep(BaseModel):
-    step: str = Field(max_length=80)
-    group: str = Field("", max_length=80)
-
-
-class Workflow(BaseModel):
-    """Marks a Job as one step of a workflow: several Jobs queued as one piece of work, shown together in the queue."""
-    id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.-]+$")  # the same on every Job of the workflow
-    name: str = Field("", max_length=80)  # shown to the Creator
-    step: str = Field("", max_length=80)  # this Job's label within the workflow
-    group: str = Field("", max_length=80)  # the part of the workflow this Job belongs to ("views", "background"), if any
-    total: int | None = Field(None, ge=1, le=200)  # how many steps the workflow will have, when not all are queued at once
-    # every step of the workflow in order, so steps not queued yet show with their names; enough to send with one Job
-    plan: list[PlannedStep] | None = Field(None, max_length=200)
-
-
-class ImageReq(Presets):
-    prompt: str
-    size: str = "1:1"  # an aspect ratio, or "ref": match the first reference image
-    count: int = 1
-    quality: str = "fast"  # draft = distilled at storyboard speed, fast = distilled, max = base
-    model: str = "flux"  # an image Model's id (models.py); only FLUX Klein reads reference images
-    seed: int = -1
-    refs: list[str] = []  # absolute paths of reference images, up to 10
-    edit_of: str | None = None  # job id of the image being edited (its current version is ref 0)
-    workflow: Workflow | None = None
-    collections: list[str] = []  # Collections the new Generation goes into as it is queued
-
-
-class VideoReq(Presets):
-    prompt: str
-    size: str = "16:9"  # aspect ratio
-    res: str = "720p"
-    fps: int = 24
-    count: int = 1
-    quality: str = "draft"  # draft = distilled, final = two-stage
-    seconds: str = "4"  # 1 to 20, or "auto"
-    model: str = "ltx"  # a video Model's id (models.py); Wan 2.2 needs a start image
-    seed: int = -1
-    image: str | None = None  # absolute path of a start image (first frame)
-    end_image: str | None = None  # last frame the video should arrive at
-    look_image: str | None = None  # look/identity reference, guides without being shown
-    workflow: Workflow | None = None
-    collections: list[str] = []  # Collections the new Generation goes into as it is queued
-
-
-class DirectorReq(Presets):
-    who: str
-    where: str
-    what: str
-    size: str = "16:9"
-    res: str = "720p"
-    fps: int = 24
-    quality: str = "draft"
-    seconds: str = "5"
-    seed: int = -1
-
-
-class RenderReq(DirectorReq):
-    plan_id: str | None = None
-    plan: dict
-    workflow: Workflow | None = None
-    collections: list[str] = []  # Collections the new Generation goes into as it is queued
-    retry_of: str | None = None  # a failed or cancelled director job: frames it finished are reused when still valid
-
-
-class RecipeReq(BaseModel):
-    text: str
-
-
-class SceneReq(BaseModel):
-    from_job: str  # a finished director job: the Scene's first Shot
-    name: str = ""
-
-
-class SceneShotReq(BaseModel):
-    what: str  # what happens next; who, where, Elements and Presets come from the Scene
-    join: str = "cut"
-    seconds: str | None = None  # this Shot's length; the Scene's (the first Shot's) by default
-    camera: str = "auto"  # a CAMERAS key for this Shot only
-    seed: int = -1
-
-
-class FilmReq(BaseModel):
-    prompt: str  # the whole idea, and all a Film needs; @Name uses a saved character Element as cast
-    seconds: int | None = None  # the Film's length; None: what the prompt says, else 20 s
-    name: str = ""
-    size: str | None = None  # the shape; None: what the prompt says, else 16:9
-    res: str = "480p"
-    fps: int = 24
-    quality: str = "draft"
-    video_model: str = "ltx"
-    auto: bool = False  # render straight through, with no pause at the Storyboard
-
-
-class FilmRedrawReq(BaseModel):
-    scene: int  # 0-based
-    shot: int  # 0-based
-    which: str = "start"  # start | end
-    caption: str | None = None  # a new caption for that frame; the old one when left out
-
-
-class SceneNameReq(BaseModel):
-    name: str
-
-
-class SceneOrderReq(BaseModel):
-    shots: list[str]  # the Scene's Shot ids (its entries' "shot"), every one exactly once, in the new order
-
-
-class SceneReplaceReq(BaseModel):
-    take: str  # a finished director job: the new take
-    confirm: bool = False  # proceed even though the Shot after this one is a Continue
-
-
-class EditReq(BaseModel):
-    instruction: str = ""  # empty with a mask is a Remove
-    quality: str = "fast"
-    mask: str | None = None  # data:image/png;base64 at the image's own size: white = change, black = keep
-
-
-class EnhanceReq(BaseModel):
-    prompt: str
-    kind: str = "image"  # image or video
-    model: str = ""  # the image model the prompt is for: one that reads tags gets tags back
-
-
-class ExtendReq(BaseModel):
-    seconds: float = 4  # seconds to add, 1 to 20
-    prompt: str = ""  # what happens in the added seconds; empty keeps the source's own prompt
-    seed: int = -1
-
-
-class CollectionsReq(BaseModel):
-    names: list[str]
-
-
-class ElementReq(BaseModel):
-    name: str
-    kind: str  # character, location, prop
-    image: str  # absolute path of an upload or a generated image
-
-
-class ElementChange(BaseModel):
-    """What to change on an Element; leave out what stays."""
-    name: str | None = None
-    kind: str | None = None  # character, location, prop
-    image: str | None = None  # absolute path of an upload or a generated image
-
-
-class CollectionRename(BaseModel):
-    name: str  # the Collection as it is called now
-    to: str  # its new name; an existing Collection's name merges the two
+def settings_of(r):
+    """The settings of one image or video request, as a Job keeps them."""
+    return r.model_dump(exclude={"count", "workflow", "collections"})
 
 
 def job_or_404(job_id):
@@ -201,62 +41,16 @@ def job_or_404(job_id):
     return job
 
 
-def check_count(count):
-    if not 1 <= count <= 4:
-        raise HTTPException(400, "Count must be 1 to 4.")
-
-
-def asked(r):
-    """The settings of one image or video request, as a Job keeps them."""
-    return r.model_dump(exclude={"count", "workflow", "collections"})
-
-
-def queue_copies(kind, r, params, changes):
-    """Queue r.count Generations of one image or video request, with the params and changes models.admit gave for it;
-    a fixed seed counts up from the given one."""
-    run = resolve(kind, params)
-    workflow = r.workflow.model_dump() if r.workflow else None
-    return [filed(enqueue(kind, params, r.seed + i if r.seed >= 0 else -1, run, workflow=workflow, changes=changes), r.collections)
-            for i in range(r.count)]
-
-
-def filed(job, names):
-    """Put a Job just queued into Collections (none: left as it is); returns the Job."""
-    names = library.collection_names(names or [])
-    if names:
-        update(job["id"], collections=names)
-    return job
-
-
 # ---------------------------------------------------------------- making images, videos and Director Shots
 
 @app.post("/api/image")
 def new_image(r: ImageReq):
-    if not r.prompt.strip():
-        raise HTTPException(400, "Prompt is empty.")
-    if (r.size not in IMAGE_SIZES and r.size != "ref") or r.quality not in ("draft", "fast", "max"):
-        raise HTTPException(400, "Unknown size or quality.")
-    params, changes = models.admit("image", asked(r))  # what this Model takes and makes, and whether it is on this Mac
-    if r.size == "ref" and not r.refs:
-        raise HTTPException(400, "\"Match first reference\" needs at least one reference image.")
-    for f in r.refs:
-        if not Path(f).is_file():
-            raise HTTPException(400, f"Reference image not found: {f}")
-    check_count(r.count)
-    return queue_copies("image", r, params, changes)
+    return generations.make("image", settings_of(r), r.count, r.workflow.model_dump() if r.workflow else None, r.collections)
 
 
 @app.post("/api/video")
 def new_video(r: VideoReq):
-    if not r.prompt.strip():
-        raise HTTPException(400, "Prompt is empty.")
-    check_video_settings(r.model_dump())
-    check_count(r.count)
-    params, changes = models.admit("video", asked(r))  # what this Model takes and makes, and whether it is on this Mac
-    for f, label in ((r.image, "Start image"), (r.end_image, "End frame"), (r.look_image, "Look reference")):
-        if f and not Path(f).is_file():
-            raise HTTPException(400, f"{label} not found.")
-    return queue_copies("video", r, params, changes)
+    return generations.make("video", settings_of(r), r.count, r.workflow.model_dump() if r.workflow else None, r.collections)
 
 
 @app.post("/api/director/plan", deprecated=True)  # the old way to plan one Shot: POST /api/films does it now (ADR 0004)
@@ -283,22 +77,14 @@ def director_render(r: RenderReq):
     plan = director.approved_plan(r.plan)
     params = r.model_dump(exclude={"plan", "retry_of", "workflow", "collections"})
     scenes.render_settings(params, plan, jobs.get(r.plan_id) if r.plan_id else None)
-    return filed(director.queue_render(params, plan, r.plan_id, r.seed, director.kept_frames(r.retry_of),
+    return library.filed(director.queue_render(params, plan, r.plan_id, r.seed, director.kept_frames(r.retry_of),
                                        r.workflow.model_dump() if r.workflow else None), r.collections)
 
 
 @app.post("/api/enhance")
 def enhance(r: EnhanceReq):
     """Queue a prompt rewrite. It runs next (front of the queue); the UI reads result.text and then removes the job."""
-    if not r.prompt.strip():
-        raise HTTPException(400, "Write a prompt to enhance.")
-    if r.kind not in ENHANCE_SYSTEM:
-        raise HTTPException(400, "Kind must be image or video.")
-    if len(r.prompt) > 4000:
-        raise HTTPException(400, "That prompt is too long to enhance.")
-    if r.model and not models.known(r.kind, r.model):
-        raise HTTPException(400, "Unknown model.")
-    return enqueue("enhance", {"prompt": r.prompt.strip(), "kind": r.kind, "model": r.model}, -1, front=True)
+    return llm.queue_enhance(r.prompt, r.kind, r.model)
 
 
 # ---------------------------------------------------------------- Recipes
@@ -327,23 +113,8 @@ def parse_recipe(r: RecipeReq):
 @app.post("/api/films")
 def create_film(r: FilmReq):
     """Start a Film from one prompt: Outline, cast and places, Storyboard, then (once approved) video and the join."""
-    if not r.prompt.strip():
-        raise HTTPException(400, "Describe the film.")
-    if r.seconds is not None and not 4 <= r.seconds <= 3 * 60 * 60:
-        raise HTTPException(400, "A Film is from 4 seconds to 3 hours long.")
     settings = {"seconds": r.seconds, "size": r.size, "res": r.res, "fps": r.fps, "quality": r.quality,
                 "video_model": r.video_model, "auto": r.auto}
-    name, can = models.MODELS.get(r.video_model, {}).get("name"), models.can("video", r.video_model)  # an unknown Model is refused here
-    if not can["start"]:  # every Shot of a Film opens on its Storyboard frame
-        makes = "a prompt and a reference picture" if can["look"] else "a prompt"
-        raise HTTPException(400, f"{name} makes clips from {makes}, not from a start frame, so it cannot make a Film, "
-                                 "which starts every Shot from a picture.")
-    check_video_settings(dict(settings, seconds="4", size=r.size or "16:9", model=r.video_model))
-    # The Model is asked now about a clip like the Film's Shots (a start frame, this size) and about the Creator's own
-    # words; each Shot's video is asked again when it is queued, with the prompt the planner wrote for it (films.py).
-    models.admit("video", {"model": r.video_model, "res": r.res, "seconds": "4", "image": "storyboard", "prompt": r.prompt})
-    models.require("outline")  # a Film is planned by the planner and drawn by FLUX Klein: said now, not hours in
-    models.require("image")
     return films.film_view(films.create(r.prompt, settings, r.name))
 
 
@@ -365,30 +136,12 @@ def approve_film(film_id: str):
     return films.film_view(film)
 
 
-class FilmShotReq(BaseModel):
-    scene: int  # 0-based
-    shot: int  # 0-based
-    action: str | None = None  # what happens in the Shot; unchanged when left out
-    camera: str | None = None  # one of the Film's "cameras"
-    seconds: int | None = None  # within the Film's "shot_seconds"
-
-
 @app.post("/api/films/{film_id}/shot")
 def revise_film_shot(film_id: str, r: FilmShotReq):
     """Change one Shot's action, camera move or length. Only its video and the joined Film are made again."""
     film = films.film_or_404(film_id)
     films.revise(film, r.scene, r.shot, r.action, r.camera, r.seconds)
     return films.film_view(film)
-
-
-class FilmTakeReq(BaseModel):
-    scene: int  # 0-based
-    shot: int  # 0-based
-
-
-class FilmExtendReq(FilmTakeReq):
-    seconds: int = 2  # whole seconds to add, 1 to 20
-    prompt: str = ""  # what happens in the added seconds; the Shot's own action when left out
 
 
 @app.post("/api/films/{film_id}/take-again")
@@ -466,20 +219,7 @@ def get_scene(scene_id: str):
 def add_scene_shot(scene_id: str, r: SceneShotReq):
     """Queue the Plan for the Scene's next Shot. The Creator reviews it, then renders it with /api/director/render
     (plan_id = this job), and the finished Shot joins the Scene."""
-    sc = scenes.scene_or_404(scene_id)
-    if not r.what.strip():
-        raise HTTPException(400, "Say what happens next.")
-    if r.join not in scenes.JOINS:
-        raise HTTPException(400, "Join must be one of: " + ", ".join(scenes.JOINS) + ".")
-    if r.camera != "auto" and r.camera not in CAMERAS:
-        raise HTTPException(400, "Unknown camera move.")
-    req = DirectorReq(**{k: v for k, v in sc["settings"].items() if k != "elements" and v is not None}, what=r.what,
-                      camera=r.camera, seed=r.seed)
-    if r.seconds:
-        req.seconds = r.seconds
-    params = req.model_dump()
-    check_video_settings(params)
-    return scenes.queue_next_shot(sc, params, r.join)
+    return scenes.plan_next_shot(scenes.scene_or_404(scene_id), r.what, r.join, r.seconds, r.camera, r.seed)
 
 
 @app.post("/api/scenes/{scene_id}/assemble")
@@ -576,7 +316,7 @@ def extend_estimate_api(job_id: str, r: ExtendReq):
 def extend(job_id: str, r: ExtendReq):
     """Queue an Extend of a finished video. The result is a new Generation in the source's Collections; the source is
     not changed."""
-    return filed(enqueue("extend", extend_params(job_id, r.seconds, r.prompt), r.seed), (jobs.get(job_id) or {}).get("collections"))
+    return library.filed(enqueue("extend", extend_params(job_id, r.seconds, r.prompt), r.seed), (jobs.get(job_id) or {}).get("collections"))
 
 
 # ---------------------------------------------------------------- the Library: Uploads, Elements, likes, Collections
@@ -700,7 +440,10 @@ def options():
             # default Model of each kind: the page shows only the controls that apply
             **models.offer(),
             # which of setup's models are here, and for each mode that cannot run yet, the sentence that says how to get it
-            "setup": models.status()}
+            "setup": models.status(),
+            # the limits a request must keep, each from the module that owns it, so the page and a script need no copy
+            "limits": {"count": list(generations.COUNT), "prompt": PROMPT_MAX, "clip_seconds": list(CLIP_SECONDS),
+                       "film_seconds": [MIN_SECONDS, MAX_SECONDS]}}
 
 
 @app.get("/api/jobs")

@@ -3,7 +3,7 @@ from . import models
 from .elements import plain_names
 from .errors import Refused
 from .jobs import jobs
-from .presets import extend_frames, video_dims, video_fps
+from .presets import CLIP_SECONDS, PROMPT_MAX, extend_frames, video_dims, video_fps
 from .settings import VIDEO_DIR
 
 EXTEND_FROM = ("video", "director", "extend")  # job types whose result is one video file
@@ -30,15 +30,15 @@ def extend_params(job_id, seconds, prompt):
     path = VIDEO_DIR / src["result"]["file"]
     if not path.is_file():
         raise Refused(400, "The video file for this Generation is missing.")
-    if not 1 <= seconds <= 20:
-        raise Refused(400, "Add 1 to 20 seconds.")
+    if not CLIP_SECONDS[0] <= seconds <= CLIP_SECONDS[1]:
+        raise Refused(400, f"Add {CLIP_SECONDS[0]} to {CLIP_SECONDS[1]} seconds.")
     sp = src["params"]
     W, H = video_dims({"size": sp.get("size", "16:9"), "res": sp.get("res") or "720p"})
     if W % 64 or H % 64:  # LTX's distilled extend renders at the source size on its two-stage grid
         raise Refused(400, "This video can't be made longer at its size. Videos made at 720p in 16:9, 9:16 or 1:1, "
                            "or at 1080p in 16:9, can be.")
     desc = prompt.strip()
-    if len(desc) > 4000:
+    if len(desc) > PROMPT_MAX:
         raise Refused(400, "That description is too long.")
     base = (src.get("run") or {}).get("prompt") or sp.get("prompt", "")
     seconds = int(seconds) if float(seconds).is_integer() else seconds

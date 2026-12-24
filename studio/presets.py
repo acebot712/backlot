@@ -115,9 +115,21 @@ def extend_frames(seconds, fps):
     return max(1, round(float(seconds) * fps / 8))
 
 
+IMAGE_QUALITIES = ("draft", "fast", "max")  # Draft, Quick and Best detail; each Model says which it takes (models.py)
+VIDEO_QUALITIES = ("draft", "final")  # Preview and Final
+CLIP_SECONDS = (1, 20)  # the shortest and longest clip the studio makes, and what an Extend can add; each Model has its own longest
+PROMPT_MAX = 4000  # characters the planner is given to rewrite, or an Extend takes as its description
+
+
+def check_image_settings(p):
+    """Refuse image settings (size, quality) that the studio does not make."""
+    if (p["size"] not in IMAGE_SIZES and p["size"] != "ref") or p["quality"] not in IMAGE_QUALITIES:
+        raise Refused(400, "Unknown size or quality.")
+
+
 def check_video_settings(p):
     """Refuse video settings (size, res, quality, fps, seconds) that the studio does not make."""
-    if LEGACY_VIDEO.get(p["size"], p["size"]) not in ASPECTS or p["res"] not in VIDEO_SIZES or p["quality"] not in ("draft", "final"):
+    if LEGACY_VIDEO.get(p["size"], p["size"]) not in ASPECTS or p["res"] not in VIDEO_SIZES or p["quality"] not in VIDEO_QUALITIES:
         raise Refused(400, "Unknown aspect ratio, resolution or quality.")
     if p["res"] == "320p" and p.get("model", "ltx") == "ltx":
         raise Refused(400, "The Draft size is for Wan 2.2. LTX-2.5 starts at 480p.")
@@ -129,8 +141,8 @@ def check_video_settings(p):
             s = float(p["seconds"])
         except ValueError:
             raise Refused(400, "Length must be a number of seconds or auto.")
-        if not 1 <= s <= 20:
-            raise Refused(400, "Length must be 1 to 20 seconds.")
+        if not CLIP_SECONDS[0] <= s <= CLIP_SECONDS[1]:
+            raise Refused(400, f"Length must be {CLIP_SECONDS[0]} to {CLIP_SECONDS[1]} seconds.")
 
 
 def resolve(kind, p):
