@@ -1089,6 +1089,9 @@ def main():
                              and "slow motion" in run_prompt, run_prompt))
         en = wait(call("/api/enhance", {"prompt": "a fox in snow", "kind": "image"})["id"])
         results.append(check("enhance job", en["status"] == "done" and "a fox in snow" in en["result"]["text"], en.get("error", "")))
+        from studio.edits import edit_quality
+        results.append(check("an Edit of a Best detail picture runs at Quick where FLUX Klein's base model is not installed",
+                             (edit_quality("max", False), edit_quality("max", True), edit_quality("draft", False)) == ("fast", "max", "draft")))
         from studio.llm import ENHANCE_SYSTEM, ENHANCE_TAGS, enhance_system
         et = wait(call("/api/enhance", {"prompt": "a fox in snow", "kind": "image", "model": "noobai"})["id"])
         results.append(check("Improve writes tags for an image model that reads tags, sentences for the others",
