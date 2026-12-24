@@ -23,6 +23,8 @@ import uuid
 from .elements import mentioned
 from .errors import Refused
 from .jobs import enqueue, jobs
+from .outline import MIN_SECONDS, SHOT_MAX, SHOT_MIN
+from .presets import video_can
 from .settings import IMAGE_DIR, STATE_FILE, VIDEO_DIR
 from .storage import write_json
 
@@ -378,29 +380,74 @@ def delete(film):
     return ids
 
 
+def shot_at(film, s, n):
+    """One Shot of the Film's Outline, by scene and Shot number (call with flock held)."""
+    o = film["outline"]
+    if not o or not (0 <= s < len(o["scenes"])) or not (0 <= n < len(o["scenes"][s]["shots"])):
+        raise Refused(404, "That Shot is not in this Film.")
+    return o["scenes"][s]["shots"][n]
+
+
+def make_again(film, keys):
+    """Forget these steps so advance() makes them again, and set the Film going (call with flock held). Refused while
+    one of them is being made."""
+    if any(live(film, k) for k in keys):
+        raise Refused(409, "That part of the Film is being made right now. Try again when it finishes.")
+    for k in keys:
+        film["steps"].pop(k, None)
+    film.update(video=None, error="", status="drawing")
+
+
 def redraw(film, s, n, which, caption=None):
     """Draw one Storyboard frame again, optionally from a new caption. What was made from it (the Shot's last frame,
-    its video, the joined Film) is made again too."""
+    its video, the joined Film) is made again too. An empty caption for the last frame takes that frame away."""
     with flock:
-        o = film["outline"]
-        if not o or not (0 <= s < len(o["scenes"])) or not (0 <= n < len(o["scenes"][s]["shots"])):
-            raise Refused(404, "That Shot is not in this Film.")
-        shot = o["scenes"][s]["shots"][n]
+        shot = shot_at(film, s, n)
         if which not in ("start", "end"):
             raise Refused(400, "Redraw the start or the end frame.")
-        if caption is not None:
-            if which == "start" and not caption.strip():
-                raise Refused(400, "The first frame needs a caption.")
-            shot[which] = caption.strip()[:600]
-        if which == "end" and not shot["end"]:
+        new = shot[which] if caption is None else caption.strip()[:600]
+        if which == "start" and not new:
+            raise Refused(400, "The first frame needs a caption.")
+        if which == "end" and not new and not shot["end"]:
             raise Refused(400, "This Shot has no last frame. Give it a caption to add one.")
         at = f"{s}.{n}"
-        keys = ([f"start:{at}"] if which == "start" else []) + [f"end:{at}", f"video:{at}", "join"]
-        if any(live(film, k) for k in keys):
-            raise Refused(409, "That Shot is being made right now. Try again when it finishes.")
-        for k in keys:
-            film["steps"].pop(k, None)
-        film.update(video=None, error="", status="drawing")
+        make_again(film, ([f"start:{at}"] if which == "start" else []) + [f"end:{at}", f"video:{at}", "join"])
+        shot[which] = new
+    advance(film)
+
+
+def shot_seconds(film):
+    """[shortest, longest] a Shot of this Film may be. A Shot of a story holds one action best at SHOT_MIN to SHOT_MAX
+    seconds; a Film that is one Shot may be as long as its video Model's longest clip, and no shorter than a Film."""
+    longest = video_can(film["settings"]["video_model"])["max_seconds"]
+    if film["outline"] and sum(len(sc["shots"]) for sc in film["outline"]["scenes"]) == 1:
+        return [max(SHOT_MIN, MIN_SECONDS), longest]
+    return [SHOT_MIN, min(SHOT_MAX, longest)]
+
+
+def revise(film, s, n, action=None, camera=None, seconds=None):
+    """Change what happens in one Shot, its camera move or its length. Its frames stay; its video and the joined Film
+    are made again. Before the Storyboard is approved this costs nothing, and a change that changes nothing does nothing."""
+    with flock:
+        shot = shot_at(film, s, n)
+        if action is None and camera is None and seconds is None:
+            raise Refused(400, "Say what to change: the action, the camera move or the length.")
+        if action is not None and not action.strip():
+            raise Refused(400, "Say what happens in the Shot.")
+        if camera is not None and camera not in CAMERA_WORDS:
+            raise Refused(400, f"The camera move is one of: {', '.join(CAMERA_WORDS)}.")
+        low, high = shot_seconds(film)
+        if seconds is not None and not low <= seconds <= high:
+            raise Refused(400, f"A Shot of this Film is from {low} to {high} seconds long.")
+        asked = {"action": action.strip()[:400] if action is not None else None, "camera": camera, "seconds": seconds}
+        change = {k: v for k, v in asked.items() if v is not None and v != shot[k]}
+        if not change:
+            return
+        make_again(film, [f"video:{s}.{n}", "join"])
+        shot.update(change)
+        scenes = film["outline"]["scenes"]
+        scenes[s]["seconds"] = sum(x["seconds"] for x in scenes[s]["shots"])
+        film["settings"]["seconds"] = sum(sc["seconds"] for sc in scenes)
     advance(film)
 
 
@@ -418,6 +465,7 @@ def film_view(film):
     with flock:
         v = {k: film[k] for k in ("id", "name", "prompt", "created", "updated", "status", "error", "settings", "approved")}
         v["brief"] = film.get("brief")
+        v["cameras"], v["shot_seconds"] = list(CAMERA_WORDS), shot_seconds(film)  # what a Shot can be changed to
         o = film["outline"]
         v["video"] = f"/files/videos/{film['video']}" if film["video"] else None
         if not o:

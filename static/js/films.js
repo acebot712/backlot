@@ -10,6 +10,8 @@ const STATUS = { planning: 'Writing the outline', drawing: 'Drawing the storyboa
                  rendering: 'Rendering the video', done: 'Finished', stopped: 'Stopped', failed: 'Stopped on an error' };
 const ACTIVE = ['planning', 'drawing', 'rendering'];
 let films = [], openId = null, key = '', timer = null;
+let editing = null;  // 'scene.shot' of the Shot whose action, camera and length are open for change
+const FORM = ['fsAction', 'fsCamera', 'fsSeconds'];
 
 export const filmsOpen = () => !!$(DRAWER);
 async function load() { try { films = (await api('/api/films')).films; } catch { /* keep the last list */ } }
@@ -22,18 +24,20 @@ async function openFilms(id = null) {
   clearInterval(timer);
   timer = setInterval(async () => { await load(); draw(); }, 2500);
 }
-export function closeFilms() { closeDrawer(DRAWER); clearInterval(timer); timer = null; openId = null; }
-function showFilm(id) { openId = id; draw(true); }
+export function closeFilms() { closeDrawer(DRAWER); clearInterval(timer); timer = null; openId = null; editing = null; }
+function showFilm(id) { openId = id; editing = null; draw(true); }
 
 function draw(force = false) {
   const d = $(DRAWER); if (!d) return;
   const f = openId && films.find(x => x.id === openId);
   const k = JSON.stringify(f || films.map(x => [x.id, x.status, x.counts]));
-  if (!force && k === key) return;
+  if (!force && (k === key || editing)) return;  // never redraw under what the Creator is typing
   const top = d.querySelector('.db') ? d.querySelector('.db').scrollTop : 0;
+  const typed = FORM.map(id => $(id) && $(id).value);  // what is in an open Shot form survives a redraw
   key = k;
   d.innerHTML = f ? detail(f) : list();
   if (d.querySelector('.db')) d.querySelector('.db').scrollTop = top;
+  FORM.forEach((id, i) => { if ($(id) && typed[i] !== null && typed[i] !== undefined) $(id).value = typed[i]; });
 }
 const mins = s => s < 90 ? `${s} s` : `${Math.round(s / 6) / 10} min`;
 // What Backlot read in the prompt, as short pieces; '' when the prompt stated nothing about how to make the film.
@@ -64,11 +68,46 @@ function shotCard(f, s, n, shot) {
     ${shot.video_url ? `<video src="${shot.video_url}" controls loop muted playsinline preload="none" poster="${shot.start_url || ''}"></video>` : frame(shot.start_url, shot.start_state, 'First frame')}
     ${shot.end ? `<div class="fend">${frame(shot.end_url, shot.end_state, 'Last frame')}<span>ends on</span></div>` : ''}
     <div class="fmeta num">Shot ${n + 1} · ${shot.seconds} s · ${esc(shot.size)} · ${esc(shot.camera)}${busy ? ' · rendering' : ''}</div>
-    <p>${esc(shot.start)}</p><p class="muted">${esc(shot.action)}</p>
+    <p>${esc(shot.start)}</p>
+    ${editing === `${s}.${n}` ? shotForm(f, s, n, shot) : `<p class="muted">${esc(shot.action)}</p>
     <div class="row"><button class="btn ghost" onclick="app.redrawFilmFrame('${f.id}',${s},${n},'start')">${ic('retry', 'sm')}Redraw</button>
-      <button class="btn ghost" onclick="app.redrawFilmFrame('${f.id}',${s},${n},'end')">${shot.end ? 'Redraw ending' : 'Set an ending'}</button></div>
+      <button class="btn ghost" onclick="app.redrawFilmFrame('${f.id}',${s},${n},'end')">${shot.end ? 'Redraw ending' : 'Set an ending'}</button>
+      ${shot.end ? `<button class="btn ghost" onclick="app.removeFilmEnding('${f.id}',${s},${n})" title="Let the Shot end wherever the motion takes it">No ending</button>` : ''}
+      <button class="btn ghost" onclick="app.editFilmShot(${s},${n})" title="Change what happens, the camera move or the length">Change Shot</button></div>`}
   </div>`;
 }
+// What happens in a Shot, its camera move and its length, open for change. Saving remakes only this Shot's video.
+function shotForm(f, s, n, shot) {
+  const [low, high] = f.shot_seconds || [2, 5];
+  return `<div class="fedit">
+    <label>What happens<textarea class="field" id="fsAction" rows="3" maxlength="400">${esc(shot.action)}</textarea></label>
+    <div class="row"><label>Camera<select class="field" id="fsCamera">${(f.cameras || [shot.camera]).map(c => `<option ${c === shot.camera ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+      <label>Seconds<input class="field num" id="fsSeconds" type="number" min="${low}" max="${high}" step="1" value="${shot.seconds}" style="width:70px"></label></div>
+    <div class="row"><button class="btn primary" onclick="app.saveFilmShot('${f.id}',${s},${n})">Save</button><button class="btn ghost" onclick="app.editFilmShot(null)">Cancel</button>
+      <small class="muted">${shot.video_url ? 'This Shot\'s video is made again, then the film is joined again.' : 'Nothing is rendered until you approve the storyboard.'}</small></div>
+  </div>`;
+}
+function editFilmShot(s, n) {
+  FORM.forEach(id => $(id)?.remove());  // a form left open for another Shot does not carry its text over
+  editing = s === null ? null : `${s}.${n}`; draw(true); if (editing) $('fsAction')?.focus();
+}
+async function saveFilmShot(id, s, n) {
+  const f = films.find(x => x.id === id), shot = f.scenes[s].shots[n], [low, high] = f.shot_seconds || [2, 5];
+  const action = $('fsAction').value.trim(), camera = $('fsCamera').value, seconds = Math.round(Number($('fsSeconds').value));
+  if (!action) { $('fsAction').focus(); toast('Say what happens in the Shot.'); return; }
+  if (!(seconds >= low && seconds <= high)) { $('fsSeconds').focus(); toast(`A Shot of this film is ${low} to ${high} seconds long.`); return; }
+  const body = { scene: s, shot: n };
+  if (action !== shot.action) body.action = action;
+  if (camera !== shot.camera) body.camera = camera;
+  if (seconds !== shot.seconds) body.seconds = seconds;
+  if (Object.keys(body).length === 2) { editFilmShot(null); return; }  // nothing changed
+  try {
+    await post(`/api/films/${id}/shot`, body);
+    toast(shot.video_url ? 'Making that Shot again.' : 'Shot changed.', 'ok');
+    editFilmShot(null); await load(); draw(true);
+  } catch (e) { fail(e); }  // the form stays open with what was typed
+}
+
 function detail(f) {
   const act = f.status === 'review' ? `<button class="btn primary" onclick="app.approveFilm('${f.id}')">${ic('play', 'sm')}Approve and render video</button>`
     : ACTIVE.includes(f.status) ? `<button class="btn" onclick="app.stopFilm('${f.id}')">Stop</button>`
@@ -95,8 +134,10 @@ const resumeFilm = id => act(`/api/films/${id}/resume`, {}, 'Carrying on from wh
 async function deleteFilm(id) {
   const f = films.find(x => x.id === id), busy = ACTIVE.includes(f.status);
   if (!await ask(`Delete ${f.name || 'this film'}?`, `${busy ? 'What is still rendering for it is cancelled. ' : ''}Its pictures and videos stay in your Library; only the film and its storyboard go.`, 'Delete', true)) return;
-  try { await del(`/api/films/${id}`); openId = null; await load(); draw(true); toast('Film deleted.'); } catch (e) { fail(e); }
+  try { await del(`/api/films/${id}`); openId = null; editing = null; await load(); draw(true); toast('Film deleted.'); } catch (e) { fail(e); }
 }
+// Take a Shot's last frame away: its video is then made from the first frame alone.
+const removeFilmEnding = (id, s, n) => act(`/api/films/${id}/redraw`, { scene: s, shot: n, which: 'end', caption: '' }, 'Ending removed.');
 async function redrawFilmFrame(id, s, n, which) {
   const f = films.find(x => x.id === id), shot = f.scenes[s].shots[n];
   const caption = await askText(which === 'start' ? 'Redraw the first frame' : 'The frame this Shot ends on',
@@ -105,4 +146,4 @@ async function redrawFilmFrame(id, s, n, which) {
   act(`/api/films/${id}/redraw`, { scene: s, shot: n, which, caption: String(caption) }, 'Drawing it again.');
 }
 
-provide('films', { openFilms, closeFilms, showFilm, approveFilm, stopFilm, resumeFilm, redrawFilmFrame, deleteFilm });
+provide('films', { openFilms, closeFilms, showFilm, approveFilm, stopFilm, resumeFilm, redrawFilmFrame, removeFilmEnding, deleteFilm, editFilmShot, saveFilmShot });

@@ -386,6 +386,22 @@ def approve_film(film_id: str):
     return films.film_view(film)
 
 
+class FilmShotReq(BaseModel):
+    scene: int  # 0-based
+    shot: int  # 0-based
+    action: str | None = None  # what happens in the Shot; unchanged when left out
+    camera: str | None = None  # one of the Film's "cameras"
+    seconds: int | None = None  # within the Film's "shot_seconds"
+
+
+@app.post("/api/films/{film_id}/shot")
+def revise_film_shot(film_id: str, r: FilmShotReq):
+    """Change one Shot's action, camera move or length. Only its video and the joined Film are made again."""
+    film = films.film_or_404(film_id)
+    films.revise(film, r.scene, r.shot, r.action, r.camera, r.seconds)
+    return films.film_view(film)
+
+
 @app.post("/api/films/{film_id}/redraw")
 def redraw_film_frame(film_id: str, r: FilmRedrawReq):
     """Draw one Storyboard frame again, optionally from a new caption."""

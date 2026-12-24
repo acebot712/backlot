@@ -868,6 +868,25 @@ def film_checks(videos):
                          f["status"] == "review" and f["scenes"][0]["shots"][0]["start_url"] not in (None, old)
                          and f["scenes"][0]["shots"][0]["start"] == "Hero waits at the right."
                          and http_error(lambda: call(f"/api/films/{f['id']}/redraw", {"scene": 9, "shot": 0}))[0] == 404, f.get("error", "")))
+        shot_url = f"/api/films/{f['id']}/shot"
+        f = call(shot_url, {"scene": 0, "shot": 0, "action": "Hero runs to the gate.", "camera": "pan left"})
+        s0 = f["scenes"][0]["shots"][0]
+        out.append(check("film: a Shot's action and camera can be changed at the Storyboard, and nothing is made for it yet",
+                         f["status"] == "review" and (s0["action"], s0["camera"], s0["seconds"]) == ("Hero runs to the gate.", "pan left", 2)
+                         and s0["start_url"] and f["counts"]["videos"] == [0, 2] and f["cameras"] and f["shot_seconds"] == [2, 5]
+                         and http_error(lambda: call(shot_url, {"scene": 0, "shot": 0, "camera": "spin"}))[0] == 400
+                         and http_error(lambda: call(shot_url, {"scene": 0, "shot": 0, "seconds": 6}))[0] == 400
+                         and http_error(lambda: call(shot_url, {"scene": 0, "shot": 0}))[0] == 400
+                         and http_error(lambda: call(shot_url, {"scene": 9, "shot": 0, "seconds": 3}))[0] == 404, json.dumps(s0)[:300]))
+        longer = call(shot_url, {"scene": 0, "shot": 0, "seconds": 4})
+        f = call(shot_url, {"scene": 0, "shot": 0, "seconds": 2})
+        from studio import films as film_rules
+        one = {"settings": {"video_model": "ltx"}, "outline": {"scenes": [{"shots": [{}]}]}}
+        out.append(check("film: a Shot's length follows the Film (a story Shot is 2 to 5 s, a Film of one Shot 4 s to its model's longest)",
+                         (longer["scenes"][0]["seconds"], longer["counts"]["seconds"], longer["settings"]["seconds"]) == (6, 6, 6)
+                         and longer["status"] == "review" and longer["counts"]["videos"] == [0, 2] and f["settings"]["seconds"] == 4
+                         and film_rules.shot_seconds(one) == [4, 20]
+                         and film_rules.shot_seconds(dict(one, settings={"video_model": "wan"})) == [4, 5], json.dumps(longer["settings"])))
         call(f"/api/films/{f['id']}/approve", {})
         f = until(f["id"], ("done", "failed"))
         film_file = videos / (f["video"] or "/x").rsplit("/", 1)[-1]
@@ -877,6 +896,32 @@ def film_checks(videos):
                          f["status"] == "done" and film_file.is_file() and 3.5 <= duration(film_file) <= 4.6
                          and vin.get("start_image") and vin.get("end_image") and vin.get("prompt", "").endswith("One continuous, seamless shot."),
                          f"{f['status']} {f.get('error')} {json.dumps(vin)}"))
+        was = [(sh["start_url"], sh["end_url"], sh["video_url"]) for sh in f["scenes"][0]["shots"]]
+        was_film = f["video"]
+        call(shot_url, {"scene": 0, "shot": 1, "action": "Hero laughs.", "seconds": 3})
+        f = until(f["id"], ("done", "failed"))
+        now = [(sh["start_url"], sh["end_url"], sh["video_url"]) for sh in f["scenes"][0]["shots"]]
+        v2 = [j for j in call("/api/jobs")["jobs"] if (j["params"].get("film") or {}) == {"id": f["id"], "key": "video:0.1"}]
+        newest = max(v2, key=lambda j: j["created"])
+        out.append(check("film: changing one finished Shot remakes only that Shot's video and the join",
+                         f["status"] == "done" and now[0] == was[0] and now[1][:2] == was[1][:2] and now[1][2] not in (None, was[1][2])
+                         and f["video"] not in (None, was_film) and len(v2) == 2
+                         and newest["run"]["prompt"].startswith("Hero laughs. The camera slowly pushes in.") and newest["params"]["seconds"] == "3"
+                         and f["scenes"][0]["seconds"] == 5 and 4.5 <= duration(videos / f["video"].rsplit("/", 1)[-1]) <= 5.6,
+                         f"{f['status']} {f.get('error')} {json.dumps([was, now])}"))
+        film_before_same = f["video"]
+        same = call(shot_url, {"scene": 0, "shot": 1, "action": "Hero laughs.", "seconds": 3})
+        call(f"/api/films/{f['id']}/redraw", {"scene": 0, "shot": 1, "which": "end", "caption": ""})
+        f = until(f["id"], ("done", "failed"))
+        last = max((j for j in call("/api/jobs")["jobs"] if (j["params"].get("film") or {}) == {"id": f["id"], "key": "video:0.1"}),
+                   key=lambda j: j["created"])
+        sh1 = f["scenes"][0]["shots"][1]
+        out.append(check("film: a change that changes nothing remakes nothing, and a Shot's last frame can be taken away",
+                         same["status"] == "done" and same["video"] == film_before_same
+                         and f["status"] == "done" and sh1["end"] == "" and sh1["end_url"] is None and sh1["start_url"] == now[1][0]
+                         and last["params"]["end_image"] is None and sh1["video_url"] != now[1][2]
+                         and http_error(lambda: call(f"/api/films/{f['id']}/redraw", {"scene": 0, "shot": 1, "which": "end"}))[0] == 400,
+                         f"{same['status']} {f['status']} {f.get('error')} {json.dumps(sh1)[:300]}"))
         g = call("/api/films", {"prompt": "a second test film", "seconds": 70, "auto": True})
         call(f"/api/films/{g['id']}/stop", {})
         stopped = call(f"/api/films/{g['id']}")
