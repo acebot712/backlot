@@ -375,6 +375,13 @@ def offered_quality(model, quality):
     return "fast" if quality in MODELS[model]["can"]["qualities"] and quality not in can_here(model)["qualities"] else quality
 
 
+def _or_use(kind, model, fits):
+    """The end of a refusal: ", or use A or B", naming the other Models of this kind that are on this Mac and can do
+    what was asked (fits(can)); nothing when there is none, so a refusal never sends the Creator to a Model that is not here."""
+    names = [m["name"] for k, m in MODELS.items() if m["kind"] == kind and k != model and fits(m["can"]) and here(k)]
+    return ", or use " + (", ".join(names[:-1]) + " or " if len(names) > 1 else "") + names[-1] if names else ""
+
+
 def _known(kind, p):
     abilities = can(kind, p.get("model"))  # refuses an id that is not a Model of this kind
     return MODELS[p.get("model") or DEFAULT[kind]]["name"], abilities
@@ -382,19 +389,20 @@ def _known(kind, p):
 
 def _admit_image(p):
     name, can = _known("image", p)
+    model = p.get("model") or DEFAULT["image"]
     refs = p.get("refs") or []
     if not can["refs"] and (refs or p.get("size") == "ref" or p.get("edit_of")):
-        raise Refused(400, f"{name} makes images from text only. Remove the reference images, or use FLUX Klein.")
-    word = refused_word(p.get("prompt") or "") if MODELS[p.get("model") or DEFAULT["image"]].get("adults_only") else None
+        raise Refused(400, f"{name} makes images from text only. Remove the reference images{_or_use('image', model, lambda c: c['refs'])}.")
+    word = refused_word(p.get("prompt") or "") if MODELS[model].get("adults_only") else None
     if word:
         raise Refused(400, f"{name} draws adult characters only, so it is not given the word \"{word}\". Take it out of the prompt.")
     style = p.get("style")
     if style in STYLES and can["looks"] is not None and style not in can["looks"]:
         raise Refused(400, f"{name} draws {can.get('draws', 'its own look')} only, so it cannot make the Look "
-                           f"\"{style}\". Choose Auto or one of: {', '.join(can['looks']) or 'none'}. FLUX Klein draws every Look.")
+                           f"\"{style}\". Choose Auto or one of: {', '.join(can['looks']) or 'none'}{_or_use('image', model, lambda c: c['looks'] is None)}.")
     if len(refs) > can["refs"]:
         raise Refused(400, f"Use at most {can['refs']} reference images.")
-    model, quality = p.get("model") or DEFAULT["image"], p.get("quality") or "fast"
+    quality = p.get("quality") or "fast"
     if offered_quality(model, quality) != quality:  # a quality this Mac cannot make: made at Quick, and said
         p["quality"] = offered_quality(model, quality)
         return [f"{name} cannot make Best detail on this Mac, so this one is made at Quick."]
@@ -403,17 +411,18 @@ def _admit_image(p):
 
 def _admit_video(p):
     name, can = _known("video", p)
-    word = refused_word(p.get("prompt") or "") if MODELS[p.get("model") or DEFAULT["video"]].get("adults_only") else None
+    model = p.get("model") or DEFAULT["video"]
+    word = refused_word(p.get("prompt") or "") if MODELS[model].get("adults_only") else None
     if word:
         raise Refused(400, f"{name} shows adult characters only, so it is not given the word \"{word}\". Take it out of the prompt.")
     if can["start"] == "required" and not p.get("image"):
-        raise Refused(400, f"{name} animates a picture: add a start frame, or use Wan 2.2 5B or LTX-2.5.")
+        raise Refused(400, f"{name} animates a picture: add a start frame{_or_use('video', model, lambda c: c['start'] != 'required')}.")
     if p.get("image") and not can["start"]:
-        raise Refused(400, f"{name} does not take a start frame. Remove it, or use another model.")
+        raise Refused(400, f"{name} does not take a start frame. Remove it{_or_use('video', model, lambda c: c['start'])}.")
     if p.get("end_image") and not can["end"]:
-        raise Refused(400, f"{name} does not take an end frame. Remove it, or use Wan 2.2 or LTX-2.5.")
+        raise Refused(400, f"{name} does not take an end frame. Remove it{_or_use('video', model, lambda c: c['end'])}.")
     if p.get("look_image") and not can["look"]:
-        raise Refused(400, f"{name} does not take a look reference. Remove it, or use LTX-2.5.")
+        raise Refused(400, f"{name} does not take a look reference. Remove it{_or_use('video', model, lambda c: c['look'])}.")
     try:
         seconds = 0.0 if p.get("seconds", "auto") == "auto" else float(p["seconds"])
     except (TypeError, ValueError):

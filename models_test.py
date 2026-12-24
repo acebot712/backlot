@@ -258,6 +258,18 @@ def run():
     r.append(check("models: Best detail without the base model is made at Quick and says so, instead of being refused",
                    made["quality"] == "fast" and said == ["FLUX Klein cannot make Best detail on this Mac, so this one is made at Quick."]
                    and kept["quality"] == "draft" and quiet == [] and models.loads("image", made) == ("flux",)))
+    start = lambda: refusal("video", dict(VIDEO, model="dasiwa"))
+    models.use(models.only("flux", "ltx", "dasiwa", "h3"))
+    some = [start(), refusal("video", dict(VIDEO, model="h3", end_image="e.png")), refusal("image", dict(IMAGE, model="wai", refs=["a.png"]))]
+    models.use(models.only("dasiwa"))
+    none = [start(), refusal("video", dict(VIDEO, model="wan5b", end_image="e.png"))]
+    models.use(models.only("flux", "ltx"))
+    r.append(check("models: a refusal suggests only other Models that are on this Mac and can do what was asked, and none when there is none",
+                   some == ["Wan 2.2 DaSiWa animates a picture: add a start frame, or use LTX-2.5 or MiniMax H3 DaSiWa.",
+                            "MiniMax H3 DaSiWa does not take an end frame. Remove it, or use LTX-2.5 or Wan 2.2 DaSiWa.",
+                            "WAI-illustrious makes images from text only. Remove the reference images, or use FLUX Klein."]
+                   and none == ["Wan 2.2 DaSiWa animates a picture: add a start frame.", "Wan 2.2 5B does not take an end frame. Remove it, or use Wan 2.2 DaSiWa."],
+                   f"{some} {none}"))
     r.append(check("models: what a Model cannot do is said before whether it is installed",
                    "add a start frame" in (refusal("video", dict(VIDEO, model="wan")) or "")))
 
