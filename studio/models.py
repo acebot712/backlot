@@ -28,7 +28,8 @@ APP_DIR = Path(__file__).resolve().parent.parent  # Backlot's folder, as setting
 ANIME_LOOKS = ["modern-anime", "retro-cel", "shoujo", "shounen", "dark-sakuga", "dark-fantasy"]
 PHOTO_LOOKS = ["photo", "cinematic"]
 
-# One record per Model: its name, its kind (image or video) and what it can take and make ("can"). The API refuses what
+# One record per Model: its name, its kind (image or video), a line about it for the Model picker ("about") and what
+# it can take and make ("can"). The API refuses what
 # a Model cannot do with these, and the page shows only the controls they allow (offer() sends them), so the two cannot
 # drift apart. Each record also gets its "guide" from GUIDE below.
 #   An image Model's can:
@@ -46,41 +47,52 @@ MODELS = {
     # FLUX Klein reads reference images; the others read text only: NoobAI-XL, WAI-illustrious and One obsession draw
     # anime, RealVisXL and FinePorn make photorealistic pictures
     "flux": {"name": "FLUX Klein", "kind": "image",
+             "about": "follows sentences, Elements and reference images",
              "can": {"refs": 10, "elements": True, "looks": None, "qualities": ["draft", "fast", "max"]}},
     "noobai": {"name": "NoobAI-XL", "kind": "image",
+               "about": "anime, works best with comma-separated tags, text only",
                "can": {"refs": 0, "elements": False, "looks": ANIME_LOOKS, "draws": "anime", "tags": True,
                        "qualities": ["draft", "fast", "max"]}},
     "realvis": {"name": "RealVisXL", "kind": "image",
+                "about": "photorealistic, from text only",
                 "can": {"refs": 0, "elements": False, "looks": PHOTO_LOOKS, "draws": "photos", "tags": True,
                         "qualities": ["draft", "fast", "max"]}},
     "wai": {"name": "WAI-illustrious", "kind": "image",
+            "about": "anime, comma-separated tags, text only",
             "can": {"refs": 0, "elements": False, "looks": ANIME_LOOKS, "draws": "anime", "tags": True,
                     "qualities": ["draft", "fast", "max"]}},
     "obsession": {"name": "One obsession", "kind": "image", "adults_only": True,
+                  "about": "anime, detailed, tags or sentences, text only",
                   "can": {"refs": 0, "elements": False, "looks": ANIME_LOOKS, "draws": "anime", "tags": True,
                           "qualities": ["draft", "fast", "max"]}},
     # a Krea 2 model reads sentences, so Improve writes sentences for it (no "tags")
     "fineporn": {"name": "FinePorn", "kind": "image", "adults_only": True,
+                 "about": "photorealistic, full sentences, text only",
                  "can": {"refs": 0, "elements": False, "looks": PHOTO_LOOKS, "draws": "photos",
                          "qualities": ["draft", "fast", "max"]}},
     # LTX-2.5 makes clips from text or frames, with sound; Wan 2.2 animates a start frame, silent
     # runner: which video runner makes its clips (runners.py)
     "ltx": {"name": "LTX-2.5", "kind": "video", "runner": "ltx",
+            "about": "from text or frames, with sound",
             "can": {"start": "optional", "end": True, "look": True, "sound": True, "sizes": ["480p", "720p", "1080p"],
                     "max_seconds": 20, "fps": [24, 25, 30]}},
     "wan": {"name": "Wan 2.2", "kind": "video", "runner": "wan",
+            "about": "cleaner motion, needs a start frame, up to 5 s, slow, no sound",
             "can": {"start": "required", "end": True, "look": False, "sound": False, "sizes": ["320p", "480p", "720p"],
                     "max_seconds": 5, "fps": [16]}},
     "wan5b": {"name": "Wan 2.2 5B", "kind": "video", "runner": "wan",
+              "about": "quick tests from text or a start frame, up to 5 s, rougher, no sound",
               "can": {"start": "optional", "end": False, "look": False, "sound": False, "sizes": ["320p", "480p", "720p"],
                       "max_seconds": 5, "fps": [24]}},
     # a fine-tune of Wan 2.2 for people and their bodies, unfiltered; it always runs without guidance (cfg 1)
     "dasiwa": {"name": "Wan 2.2 DaSiWa", "kind": "video", "runner": "wan", "adults_only": True,
+               "about": "tuned for people, needs a start frame, up to 5 s, no sound",
                "can": {"start": "required", "end": True, "look": False, "sound": False, "sizes": ["320p", "480p", "720p"],
                        "max_seconds": 5, "fps": [16]}},
     # MiniMax H3 makes the clip and its sound together, from text and a reference picture (the look reference), not from
     # a start frame; a fine-tune for people, unfiltered, that runs without guidance
     "h3": {"name": "MiniMax H3 DaSiWa", "kind": "video", "runner": "h3", "adults_only": True,
+           "about": "with sound, from text and a look reference, up to 10 s, slow",
            "can": {"start": False, "end": False, "look": True, "sound": True, "sizes": ["320p", "480p", "720p"],
                    "max_seconds": 10, "fps": [24]}},
 }
@@ -341,7 +353,7 @@ def can_here(model):
 def offer():
     """Every Model, whether it is here, what it can do here and how to write for it, with the default of each kind."""
     def listed(kind):
-        return [{"id": k, "name": m["name"], "installed": here(k), "can": can_here(k), "guide": m["guide"]}
+        return [{"id": k, "name": m["name"], "about": m["about"], "installed": here(k), "can": can_here(k), "guide": m["guide"]}
                 for k, m in MODELS.items() if m["kind"] == kind]
     return {"image_models": listed("image"), "video_models": listed("video"), "default": dict(DEFAULT)}
 

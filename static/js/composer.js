@@ -20,8 +20,10 @@ const modelName = id => (models().find(m => m.id === id) || models()[0] || {}).n
 // What the chosen model can take and make (each model's "can" in /api/options; the Director always renders with LTX-2.5).
 // The composer shows only the controls that apply, and fit() drops a setting the model cannot honour, saying so.
 const NO_LIMITS = { image: { refs: 10, elements: true }, video: { start: 'optional', end: true, look: true, sound: true, sizes: ['480p', '720p', '1080p'], max_seconds: 20, fps: [24, 25, 30] } };
+// The Model a request gets when it names none: the server says which ("default" in /api/options).
+const dflt = k => store.opt.default[k];
 function can(k = kind()) {
-  const list = (k === 'image' ? store.opt.image_models : store.opt.video_models) || [], id = k === 'video' && director() ? 'ltx' : S[k].model;
+  const list = (k === 'image' ? store.opt.image_models : store.opt.video_models) || [], id = k === 'video' && director() ? dflt('video') : S[k].model;
   return (list.find(m => m.id === id) || {}).can || NO_LIMITS[k];
 }
 const picked = k => ((k === 'image' ? store.opt.image_models : store.opt.video_models) || []).find(m => m.id === S[k].model) || { name: 'This model' };
@@ -46,8 +48,8 @@ function fit() {
   return dropped;
 }
 const S = {
-  image: { aspect: '1:1', quality: 'fast', model: 'flux', count: 1 },
-  video: { aspect: '16:9', res: '720p', quality: 'draft', model: 'ltx', seconds: '4', fps: 24, count: 1 },
+  image: { aspect: '1:1', quality: 'fast', model: '', count: 1 },   // model: the default of its kind, set once the options are here (setMode)
+  video: { aspect: '16:9', res: '720p', quality: 'draft', model: '', seconds: '4', fps: 24, count: 1 },
   film: { seconds: null, aspect: null, auto: false },  // null: read it from the prompt, or let Backlot decide
   preset: { style: 'auto', genre: 'auto', color: 'auto', tempo: 'auto', language: 'auto', camera: 'auto' },
   seed: -1,
@@ -57,6 +59,7 @@ const slots = { start: null, end: null, look: null };
 let enhanceJob = null, enhanceUndo = null;
 
 export function setMode(m) {
+  S.image.model ||= dflt('image'); S.video.model ||= dflt('video');
   mode = m;
   document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('active', b.dataset.m === m));
   $('prompt').classList.toggle('hidden', director());
@@ -113,7 +116,7 @@ function surprise() {
     $('dWhere').value = h; $('dWhat').value = x; return;
   }
   // an idea written the way the chosen model reads: tags for a tag model, a photo for a photo model, no sound for a silent one
-  const own = (picked(kind()).guide || {}).examples || [], plain = ['flux', 'ltx'].includes(S[kind()].model);
+  const own = (picked(kind()).guide || {}).examples || [], plain = S[kind()].model === dflt(kind());
   const pool = own.length ? (plain ? [...SURPRISE[kind()], ...own] : own) : SURPRISE[kind()];
   let t; do { t = pool[Math.floor(Math.random() * pool.length)]; } while (pool.length > 1 && t === $('prompt').value);
   setPrompt(t); $('prompt').focus();
@@ -165,7 +168,7 @@ function drawFilmBar() {
   h += `<button class="chip ${a ? 'set' : ''}" onclick="app.filmShapePop(this)" title="The film's shape. Auto follows your prompt.">${arIcon(a || '16:9')}<span class="lbl">${a ? shapeName(a) : 'Auto shape'}</span></button>`;
   h += chip('filmLengthPop(this)', 'clock', S.film.seconds ? filmLength(S.film.seconds) : 'Auto length', !!S.film.seconds, 'How long the film is. Auto follows your prompt.');
   h += chip('qualityPop(this)', 'gauge', `${SIZE_NAME[s.res]} · ${s.quality === 'final' ? 'Final' : 'Preview'}`, s.quality === 'final' || s.res !== '720p', 'Size and quality of every Shot');
-  if (models().length > 1) h += chip('modelPop(this)', 'layers', modelName(s.model), s.model !== 'ltx', 'Video model');
+  if (models().length > 1) h += chip('modelPop(this)', 'layers', modelName(s.model), s.model !== dflt('video'), 'Video model');
   h += chip('toggleFilmAuto()', 'eye', S.film.auto ? 'No pause' : 'Pause at storyboard', S.film.auto, 'Pause for your review once the storyboard is drawn, or render straight through');
   h += chip('openFilms()', 'film', 'Films', false, 'Your films');
   $('dbar').innerHTML = `<div class="chips">${h}</div><div class="end"><button class="go" id="go" onclick="app.submitJob()">${goLabel()}</button></div>`;
@@ -181,7 +184,7 @@ function drawBar() {
     h += chip('qualityPop(this)', 'gauge', `${SIZE_NAME[s.res]} · ${s.quality === 'final' ? 'Final' : 'Preview'}`, s.quality === 'final' || s.res !== '720p', 'Size and quality: bigger and Final look better and take much longer. Try Preview first');
     h += chip('durationPop(this)', 'clock', s.seconds === 'auto' ? (c.max_seconds < 20 ? `Auto, up to ${c.max_seconds} s` : 'Auto length') : s.seconds + ' s', false, `Length, up to ${c.max_seconds} s`);
   }
-  if (!director() && models().length > 1) h += chip('modelPop(this)', 'layers', modelName(s.model), !['flux', 'ltx'].includes(s.model), 'Model: which one makes it. Each is good at different things');
+  if (!director() && models().length > 1) h += chip('modelPop(this)', 'layers', modelName(s.model), s.model !== dflt(kind()), 'Model: which one makes it. Each is good at different things');
   if (!director() && ((picked(kind()).guide || {}).how || []).length) h += chip('tipsPop(this)', 'book', 'Tips', false, `How to get the best from ${picked(kind()).name}, with an example`);
   if (mode !== 'image') h += chip('cameraPop(this)', 'camera', p.camera === 'auto' ? 'Camera' : camLabel(p.camera), p.camera !== 'auto', 'Camera move: adds one move to your idea, such as a push in or a pan');
   h += chip('stylePop(this)', 'palette', look.length ? look.map(v => lab(['style', 'genre', 'color'][[p.style, p.genre, p.color].indexOf(v)], v)).join(' · ') : 'Look', look.length > 0, 'Look, mood and colors: the style of the picture, added to your idea');
@@ -235,7 +238,7 @@ function videoHint() {
 }
 function currentParams() {
   const s = S[kind()], p = S.preset;
-  return kind() === 'image' ? { quality: s.quality, size: s.aspect, model: s.model } : { quality: s.quality, model: director() ? 'ltx' : s.model, res: s.res, size: s.aspect, seconds: s.seconds, fps: s.fps, ...p };
+  return kind() === 'image' ? { quality: s.quality, size: s.aspect, model: s.model } : { quality: s.quality, model: director() ? dflt('video') : s.model, res: s.res, size: s.aspect, seconds: s.seconds, fps: s.fps, ...p };
 }
 function setCount(d) { const s = S[kind()]; s.count = Math.min(4, Math.max(1, s.count + d)); drawBar(); }
 // One setter for every picker choice: group is image, video or kind (the current one).
@@ -257,13 +260,6 @@ function aspectPop(el) {
   if (mode === 'image' && can().refs) html += optList([{ label: 'Same shape as my first photo', on: set('image', 'aspect', 'ref'), active: cur === 'ref' }]);
   openPop(el, html);
 }
-const MODEL_SUB = { flux: 'follows sentences, Elements and reference images', noobai: 'anime, works best with comma-separated tags, text only',
-  realvis: 'photorealistic, from text only', wai: 'anime, comma-separated tags, text only',
-  obsession: 'anime, detailed, tags or sentences, text only', fineporn: 'photorealistic, full sentences, text only',
-  ltx: 'from text or frames, with sound', wan: 'cleaner motion, needs a start frame, up to 5 s, slow, no sound',
-  wan5b: 'quick tests from text or a start frame, up to 5 s, rougher, no sound',
-  dasiwa: 'tuned for people, needs a start frame, up to 5 s, no sound',
-  h3: 'with sound, from text and a look reference, up to 10 s, slow' };
 // How to get the best from the chosen model, with an example to try (each model's "guide" in /api/options).
 function tipsPop(el) {
   const m = picked(kind()), g = m.guide || { how: [], examples: [] }, eg = g.examples[0];
@@ -274,7 +270,7 @@ function tipsPop(el) {
 function useTipExample() { const g = picked(kind()).guide; closePop(); if (g && g.examples[0]) { setPrompt(g.examples[0]); $('prompt').focus(); } }
 function modelPop(el) {
   openPop(el, '<h4>Model</h4>' + optList(models().map(m =>
-    ({ label: m.name, sub: MODEL_SUB[m.id] || '', on: set('kind', 'model', m.id), active: S[kind()].model === m.id }))));
+    ({ label: m.name, sub: m.about || '', on: set('kind', 'model', m.id), active: S[kind()].model === m.id }))));
 }
 function qualityPop(el) {
   if (mode === 'image') {
@@ -534,10 +530,10 @@ function loadFromJob(job) {
   $('prompt').value = p.edit_of ? p.instruction : p.prompt;
   if (job.type === 'image') {
     const a = aspectName(p.size);
-    S.image.aspect = a === 'ref' || store.opt.aspects.includes(a) ? a : '1:1'; S.image.quality = p.quality || 'fast'; S.image.model = p.model || 'flux';
+    S.image.aspect = a === 'ref' || store.opt.aspects.includes(a) ? a : '1:1'; S.image.quality = p.quality || 'fast'; S.image.model = p.model || dflt('image');
     refs = (p.refs || []).filter(() => !p.edit_of).map(x => ({ path: x, url: fileUrl(x) }));
   } else {
-    Object.assign(S.video, { aspect: aspectName(p.size), res: p.res || '720p', quality: p.quality, model: p.model || 'ltx', seconds: p.seconds, fps: p.fps || 24 });
+    Object.assign(S.video, { aspect: aspectName(p.size), res: p.res || '720p', quality: p.quality, model: p.model || dflt('video'), seconds: p.seconds, fps: p.fps || 24 });
     for (const [slot, key] of [['start', 'image'], ['end', 'end_image'], ['look', 'look_image']]) slots[slot] = p[key] ? { path: p[key], url: fileUrl(p[key]) } : null;
   }
   setMode(job.type);
@@ -562,10 +558,10 @@ function loadRecipe(kindName, q) {
   for (const k of PRESET_KEYS) if (q[k] !== undefined) S.preset[k] = q[k] || 'auto';
   if (q.seed !== undefined) S.seed = q.seed;
   if (kindName === 'image') {
-    Object.assign(S.image, { aspect: q.size || '1:1', quality: q.quality || 'fast', model: q.model || 'flux', count: 1 }); refs = [];
+    Object.assign(S.image, { aspect: q.size || '1:1', quality: q.quality || 'fast', model: q.model || dflt('image'), count: 1 }); refs = [];
     $('prompt').value = q.prompt; setMode('image');
   } else if (kindName === 'video') {
-    Object.assign(S.video, { aspect: q.size, res: q.res, quality: q.quality, model: q.model || 'ltx', seconds: String(q.seconds), fps: q.fps, count: 1 });
+    Object.assign(S.video, { aspect: q.size, res: q.res, quality: q.quality, model: q.model || dflt('video'), seconds: String(q.seconds), fps: q.fps, count: 1 });
     slots.start = slots.end = slots.look = null; $('prompt').value = q.prompt; setMode('video');
   } else {
     Object.assign(S.video, { aspect: q.size, res: q.res, quality: q.quality, seconds: String(q.seconds), fps: q.fps });

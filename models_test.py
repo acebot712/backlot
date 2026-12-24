@@ -50,10 +50,10 @@ def run():
     image_keys = {"refs", "elements", "looks", "qualities"}
     video_keys = {"start", "end", "look", "sound", "sizes", "max_seconds", "fps"}
     whole = {k: m for k, m in models.MODELS.items()
-             if not ({"name", "kind", "can", "guide"} <= set(m) and m["kind"] in ("image", "video")
+             if not ({"name", "kind", "about", "can", "guide"} <= set(m) and m["about"] and m["kind"] in ("image", "video")
                      and (image_keys if m["kind"] == "image" else video_keys) <= set(m["can"])
                      and m["guide"]["how"] and m["guide"]["examples"])}
-    r.append(check("models: every Model has a name, a kind, everything it can do and a guide", not whole, str(list(whole))))
+    r.append(check("models: every Model has a name, a kind, a line about it, everything it can do and a guide", not whole, str(list(whole))))
     looks = [l for m in models.MODELS.values() if m["kind"] == "image" for l in (m["can"]["looks"] or []) if l not in STYLES]
     sizes = [s for m in models.MODELS.values() if m["kind"] == "video" for s in m["can"]["sizes"] if s not in VIDEO_SIZES]
     r.append(check("models: every Look and size a Model lists is one the studio has", not looks and not sizes, str(looks + sizes)))
