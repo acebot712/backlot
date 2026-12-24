@@ -860,6 +860,68 @@ print("RESULT " + json.dumps({"one": {"calls": one_calls, "seconds": m["seconds"
                   and "Rusty (animal)" in o.get("shots_brief", ""), json.dumps(o.get("cast")) + o.get("shots_brief", "")[:300])]
 
 
+def admission_checks():
+    """The rules a request must pass, asked of the modules that own them, with no server: each refuses in plain words
+    before anything is queued. (What a Model can do is models_test.py's; these are about the request itself.)"""
+    from studio import films, generations, llm, models, presets, scenes
+    from studio.errors import Refused
+    models.use(models.everything)
+
+    def why(fn, *a, **kw):
+        try:
+            fn(*a, **kw)
+        except Refused as e:
+            return e.detail if e.status == 400 else f"status {e.status}"
+        return None
+
+    image = {"prompt": "a fox", "size": "1:1", "quality": "fast", "model": "flux", "seed": -1, "refs": []}
+    video = {"prompt": "a fox runs", "size": "16:9", "res": "720p", "quality": "draft", "fps": 24, "seconds": "4", "model": "ltx",
+             "seed": -1, "image": None, "end_image": None, "look_image": None}
+    film = {"seconds": 20, "size": "16:9", "res": "480p", "fps": 24, "quality": "draft", "video_model": "ltx", "auto": False}
+    scene = {"settings": {"who": "a fox", "where": "a hill", "size": "16:9", "res": "480p", "fps": 24, "quality": "draft",
+                          "seconds": "4", "elements": []}}
+    make = generations.make
+    return [
+        check("admission: an image or video request needs a prompt, settings the studio knows and a count it allows",
+              why(make, "image", dict(image, prompt="  ")) == "Prompt is empty." and why(make, "video", dict(video, prompt="")) == "Prompt is empty."
+              and why(make, "image", dict(image, quality="ultra")) == "Unknown size or quality."
+              and why(make, "image", dict(image, size="5:7")) == "Unknown size or quality."
+              and why(make, "video", dict(video, res="4k")) == "Unknown aspect ratio, resolution or quality."
+              and why(make, "video", dict(video, seconds="21")) == "Length must be 1 to 20 seconds."
+              and why(make, "image", image, 0) == "Count must be 1 to 4." and why(make, "image", image, 5) == "Count must be 1 to 4."
+              and why(make, "plan", image) == "Kind must be image or video."),
+        check("admission: a picture a request names must exist, and matching a reference needs one",
+              why(make, "image", dict(image, size="ref")) == "\"Match first reference\" needs at least one reference image."
+              and why(make, "image", dict(image, refs=["/nowhere/a.png"])) == "Reference image not found: /nowhere/a.png"
+              and why(make, "video", dict(video, image="/nowhere/s.png")) == "Start image not found."
+              and why(make, "video", dict(video, end_image="/nowhere/e.png")) == "End frame not found."
+              and why(make, "video", dict(video, look_image="/nowhere/l.png")) == "Look reference not found."),
+        check("admission: what the Model cannot do is refused by the same call, before the pictures are looked for",
+              "makes images from text only" in (why(make, "image", dict(image, model="wai", refs=["/nowhere/a.png"])) or "")
+              and "add a start frame" in (why(make, "video", dict(video, model="wan")) or "")),
+        check("admission: a Film needs an idea, a length the studio makes and a video Model that can open a Shot on a picture",
+              why(films.check_start, " ", film) == "Describe the film."
+              and why(films.check_start, "a fox", dict(film, seconds=3)) == "A Film is from 4 seconds to 3 hours long."
+              and why(films.check_start, "a fox", dict(film, seconds=3 * 3600 + 1)) == "A Film is from 4 seconds to 3 hours long."
+              and why(films.check_start, "a fox", dict(film, video_model="nope")) == "Unknown video model."
+              and "cannot make a Film" in (why(films.check_start, "a fox", dict(film, video_model="h3")) or "")
+              and "at 320p or 480p or 720p" in (why(films.check_start, "a fox", dict(film, video_model="wan", res="1080p")) or "")
+              and "adult characters only" in (why(films.check_start, "a child and a fox", dict(film, video_model="dasiwa")) or "")
+              and why(films.check_start, "a fox lifts a lantern", film) is None
+              and why(films.check_start, "a fox lifts a lantern", dict(film, seconds=None, size=None)) is None),
+        check("admission: a Scene's next Shot needs what happens, a Join and a camera move the studio knows",
+              why(scenes.plan_next_shot, scene, " ") == "Say what happens next."
+              and why(scenes.plan_next_shot, scene, "it runs", "fade") == "Join must be one of: " + ", ".join(scenes.JOINS) + "."
+              and why(scenes.plan_next_shot, scene, "it runs", "cut", None, "spin") == "Unknown camera move."
+              and why(scenes.plan_next_shot, scene, "it runs", "cut", "99") == "Length must be 1 to 20 seconds."),
+        check("admission: an Improve needs a prompt of a length the planner takes, a kind and a Model of that kind",
+              why(llm.queue_enhance, " ", "image") == "Write a prompt to enhance."
+              and why(llm.queue_enhance, "a fox", "film") == "Kind must be image or video."
+              and why(llm.queue_enhance, "x" * (presets.PROMPT_MAX + 1), "image") == "That prompt is too long to enhance."
+              and why(llm.queue_enhance, "a fox", "image", "ltx") == "Unknown model."),
+    ]
+
+
 def installed_checks():
     """A Job whose Model is not on this Mac is refused before it is queued, and a server knows what is here from the
     moment its runners are chosen. In a test-mode Python of its own; what counts as installed is checked in models_test.py."""
@@ -1228,6 +1290,7 @@ def main():
     results += setup_test.run()
     import models_test
     results += models_test.run()
+    results += admission_checks()
     results += install_test.run()
     results += stall_checks()
     results += installed_checks()
@@ -1331,7 +1394,9 @@ def main():
         offered = {m["id"]: m["can"]["qualities"] for m in call("/api/options")["image_models"]}
         results.append(check("each image model says which qualities it offers (in test mode, all of them), and each kind has its default Model",
                              offered["flux"] == ["draft", "fast", "max"] and offered["realvis"] == ["draft", "fast", "max"]
-                             and call("/api/options")["default"] == {"image": "flux", "video": "ltx"}, json.dumps(offered)))
+                             and call("/api/options")["default"] == {"image": "flux", "video": "ltx"}
+                             and call("/api/options")["limits"] == {"count": [1, 4], "prompt": 4000, "clip_seconds": [1, 20],
+                                                                    "film_seconds": [4, 10800]}, json.dumps(offered)))
         # every model comes with how to use it and examples in its own way of reading; Improve rewrites for the chosen model
         guides = {m["id"]: m["guide"] for m in call("/api/options")["image_models"] + call("/api/options")["video_models"]}
         from studio.llm import ENHANCE_SYSTEM, enhance_system

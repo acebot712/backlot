@@ -91,6 +91,16 @@ def save_mask(data_url):
     return str(dest)
 
 
+def filed(job, names):
+    """Put a Job just queued into Collections (none: left as it is); returns the Job."""
+    names = collection_names(names or [])
+    if names:
+        with lock:
+            job["collections"] = names
+        save_state()
+    return job
+
+
 def collection_names(raw):
     """Trimmed, at most 40 characters, no empty names, no duplicates ignoring case (the first spelling wins)."""
     names = []

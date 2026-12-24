@@ -22,6 +22,8 @@ const modelName = id => (models().find(m => m.id === id) || models()[0] || {}).n
 const NO_LIMITS = { image: { refs: 10, elements: true }, video: { start: 'optional', end: true, look: true, sound: true, sizes: ['480p', '720p', '1080p'], max_seconds: 20, fps: [24, 25, 30] } };
 // The Model a request gets when it names none: the server says which ("default" in /api/options).
 const dflt = k => store.opt.default[k];
+// A limit a request must keep (how many at once, a Film's length in seconds): the server says each ("limits" in /api/options).
+const limit = k => store.opt.limits[k];
 function can(k = kind()) {
   const list = (k === 'image' ? store.opt.image_models : store.opt.video_models) || [], id = k === 'video' && director() ? dflt('video') : S[k].model;
   return (list.find(m => m.id === id) || {}).can || NO_LIMITS[k];
@@ -148,10 +150,10 @@ function filmLengthPop(el) {
   const p = openPop(el, `<h4>Film length</h4>` + optList([{ label: 'Auto', sub: 'what your prompt says, else about 20 s', on: 'app.setFilmLength(null)', active: S.film.seconds === null }]) +
     `<div class="grid2">${FILM_LENGTHS.map(([n, l]) =>
       `<button class="opt ${S.film.seconds === n ? 'active' : ''}" onclick="app.setFilmLength(${n})">${l}<small>about ${Math.max(1, Math.round(n / 4))} shots</small></button>`).join('')}</div>` +
-    `<div class="row"><input class="field num" id="filmIn" type="number" min="4" max="10800" step="1" placeholder="Other, in seconds" style="width:170px"></div>`);
+    `<div class="row"><input class="field num" id="filmIn" type="number" min="${limit('film_seconds')[0]}" max="${limit('film_seconds')[1]}" step="1" placeholder="Other, in seconds" style="width:170px"></div>`);
   if (!p) return;
   const inp = p.querySelector('#filmIn');
-  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { const n = Math.round(Number(inp.value)); if (n >= 4 && n <= 10800) setFilmLength(n); } });
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { const n = Math.round(Number(inp.value)); if (n >= limit('film_seconds')[0] && n <= limit('film_seconds')[1]) setFilmLength(n); } });
 }
 function setFilmLength(n) { S.film.seconds = n; drawComposer(); closePop(); }
 function toggleFilmAuto() { S.film.auto = !S.film.auto; drawBar(); }
@@ -193,7 +195,7 @@ function drawBar() {
     if (c.sound) h += chip('languagePop(this)', 'globe', p.language === 'auto' ? 'Dialogue' : p.language, p.language !== 'auto', 'Dialogue: the language any spoken words are in');
   }
   if (mode === 'image') h += chip(`openLib('templates')`, 'book', 'Templates', false, 'Templates: ready-made ideas to start from, some using your own photo');
-  if (!director()) h += `<span class="stepper" title="How many to make at once, each a little different (up to 4)"><button onclick="app.setCount(-1)" aria-label="Fewer">${ic('minus', 'sm')}</button><span class="num">${s.count}×</span><button onclick="app.setCount(1)" aria-label="More">${ic('plus', 'sm')}</button></span>`;
+  if (!director()) h += `<span class="stepper" title="How many to make at once, each a little different (up to ${limit('count')[1]})"><button onclick="app.setCount(-1)" aria-label="Fewer">${ic('minus', 'sm')}</button><span class="num">${s.count}×</span><button onclick="app.setCount(1)" aria-label="More">${ic('plus', 'sm')}</button></span>`;
   const rates = kind() === 'video' && c.fps.length > 1;
   h += `<button class="chip ${S.seed >= 0 || (rates && S.video.fps !== 24) ? 'set' : ''}" onclick="app.advPop(this)" title="Fine-tuning: seed${rates ? ' and frame rate' : ''}">${ic('sliders')}<span class="lbl">More</span></button>`;
   h = `<div class="chips">${h}</div><div class="end">`;
@@ -240,7 +242,7 @@ function currentParams() {
   const s = S[kind()], p = S.preset;
   return kind() === 'image' ? { quality: s.quality, size: s.aspect, model: s.model } : { quality: s.quality, model: director() ? dflt('video') : s.model, res: s.res, size: s.aspect, seconds: s.seconds, fps: s.fps, ...p };
 }
-function setCount(d) { const s = S[kind()]; s.count = Math.min(4, Math.max(1, s.count + d)); drawBar(); }
+function setCount(d) { const s = S[kind()]; s.count = Math.min(limit('count')[1], Math.max(limit('count')[0], s.count + d)); drawBar(); }
 // One setter for every picker choice: group is image, video or kind (the current one).
 function setSetting(group, key, value) { S[group === 'kind' ? kind() : group][key] = value; drawComposer(); closePop(); }
 function randomSeed() { S.seed = -1; $('seedIn').value = -1; drawBar(); }

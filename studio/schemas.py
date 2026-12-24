@@ -1,0 +1,185 @@
+"""Request shapes: what each route of the API takes, as the page and a script send it. Shapes and defaults only; the
+rules a request must pass belong to the module that makes the thing (generations, films, scenes, edits)."""
+from pydantic import BaseModel, Field
+
+
+class Presets(BaseModel):
+    style: str = "auto"
+    genre: str = "auto"
+    color: str = "auto"
+    tempo: str = "auto"
+    language: str = "auto"
+    camera: str = "auto"  # a CAMERAS key, video only
+
+
+class PlannedStep(BaseModel):
+    step: str = Field(max_length=80)
+    group: str = Field("", max_length=80)
+
+
+class Workflow(BaseModel):
+    """Marks a Job as one step of a workflow: several Jobs queued as one piece of work, shown together in the queue."""
+    id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_.-]+$")  # the same on every Job of the workflow
+    name: str = Field("", max_length=80)  # shown to the Creator
+    step: str = Field("", max_length=80)  # this Job's label within the workflow
+    group: str = Field("", max_length=80)  # the part of the workflow this Job belongs to ("views", "background"), if any
+    total: int | None = Field(None, ge=1, le=200)  # how many steps the workflow will have, when not all are queued at once
+    # every step of the workflow in order, so steps not queued yet show with their names; enough to send with one Job
+    plan: list[PlannedStep] | None = Field(None, max_length=200)
+
+
+class ImageReq(Presets):
+    prompt: str
+    size: str = "1:1"  # an aspect ratio, or "ref": match the first reference image
+    count: int = 1
+    quality: str = "fast"  # draft = distilled at storyboard speed, fast = distilled, max = base
+    model: str = "flux"  # an image Model's id (models.py); only FLUX Klein reads reference images
+    seed: int = -1
+    refs: list[str] = []  # absolute paths of reference images, up to 10
+    edit_of: str | None = None  # job id of the image being edited (its current version is ref 0)
+    workflow: Workflow | None = None
+    collections: list[str] = []  # Collections the new Generation goes into as it is queued
+
+
+class VideoReq(Presets):
+    prompt: str
+    size: str = "16:9"  # aspect ratio
+    res: str = "720p"
+    fps: int = 24
+    count: int = 1
+    quality: str = "draft"  # draft = distilled, final = two-stage
+    seconds: str = "4"  # 1 to 20, or "auto"
+    model: str = "ltx"  # a video Model's id (models.py); Wan 2.2 needs a start image
+    seed: int = -1
+    image: str | None = None  # absolute path of a start image (first frame)
+    end_image: str | None = None  # last frame the video should arrive at
+    look_image: str | None = None  # look/identity reference, guides without being shown
+    workflow: Workflow | None = None
+    collections: list[str] = []  # Collections the new Generation goes into as it is queued
+
+
+class DirectorReq(Presets):
+    who: str
+    where: str
+    what: str
+    size: str = "16:9"
+    res: str = "720p"
+    fps: int = 24
+    quality: str = "draft"
+    seconds: str = "5"
+    seed: int = -1
+
+
+class RenderReq(DirectorReq):
+    plan_id: str | None = None
+    plan: dict
+    workflow: Workflow | None = None
+    collections: list[str] = []  # Collections the new Generation goes into as it is queued
+    retry_of: str | None = None  # a failed or cancelled director job: frames it finished are reused when still valid
+
+
+class RecipeReq(BaseModel):
+    text: str
+
+
+class SceneReq(BaseModel):
+    from_job: str  # a finished director job: the Scene's first Shot
+    name: str = ""
+
+
+class SceneShotReq(BaseModel):
+    what: str  # what happens next; who, where, Elements and Presets come from the Scene
+    join: str = "cut"
+    seconds: str | None = None  # this Shot's length; the Scene's (the first Shot's) by default
+    camera: str = "auto"  # a CAMERAS key for this Shot only
+    seed: int = -1
+
+
+class FilmReq(BaseModel):
+    prompt: str  # the whole idea, and all a Film needs; @Name uses a saved character Element as cast
+    seconds: int | None = None  # the Film's length; None: what the prompt says, else 20 s
+    name: str = ""
+    size: str | None = None  # the shape; None: what the prompt says, else 16:9
+    res: str = "480p"
+    fps: int = 24
+    quality: str = "draft"
+    video_model: str = "ltx"
+    auto: bool = False  # render straight through, with no pause at the Storyboard
+
+
+class FilmRedrawReq(BaseModel):
+    scene: int  # 0-based
+    shot: int  # 0-based
+    which: str = "start"  # start | end
+    caption: str | None = None  # a new caption for that frame; the old one when left out
+
+
+class SceneNameReq(BaseModel):
+    name: str
+
+
+class SceneOrderReq(BaseModel):
+    shots: list[str]  # the Scene's Shot ids (its entries' "shot"), every one exactly once, in the new order
+
+
+class SceneReplaceReq(BaseModel):
+    take: str  # a finished director job: the new take
+    confirm: bool = False  # proceed even though the Shot after this one is a Continue
+
+
+class EditReq(BaseModel):
+    instruction: str = ""  # empty with a mask is a Remove
+    quality: str = "fast"
+    mask: str | None = None  # data:image/png;base64 at the image's own size: white = change, black = keep
+
+
+class EnhanceReq(BaseModel):
+    prompt: str
+    kind: str = "image"  # image or video
+    model: str = ""  # the image model the prompt is for: one that reads tags gets tags back
+
+
+class ExtendReq(BaseModel):
+    seconds: float = 4  # seconds to add, 1 to 20
+    prompt: str = ""  # what happens in the added seconds; empty keeps the source's own prompt
+    seed: int = -1
+
+
+class CollectionsReq(BaseModel):
+    names: list[str]
+
+
+class ElementReq(BaseModel):
+    name: str
+    kind: str  # character, location, prop
+    image: str  # absolute path of an upload or a generated image
+
+
+class ElementChange(BaseModel):
+    """What to change on an Element; leave out what stays."""
+    name: str | None = None
+    kind: str | None = None  # character, location, prop
+    image: str | None = None  # absolute path of an upload or a generated image
+
+
+class CollectionRename(BaseModel):
+    name: str  # the Collection as it is called now
+    to: str  # its new name; an existing Collection's name merges the two
+
+
+class FilmShotReq(BaseModel):
+    scene: int  # 0-based
+    shot: int  # 0-based
+    action: str | None = None  # what happens in the Shot; unchanged when left out
+    camera: str | None = None  # one of the Film's "cameras"
+    seconds: int | None = None  # within the Film's "shot_seconds"
+
+
+class FilmTakeReq(BaseModel):
+    scene: int  # 0-based
+    shot: int  # 0-based
+
+
+class FilmExtendReq(FilmTakeReq):
+    seconds: int = 2  # whole seconds to add, 1 to 20
+    prompt: str = ""  # what happens in the added seconds; the Shot's own action when left out

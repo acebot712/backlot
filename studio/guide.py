@@ -11,7 +11,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from .api import app
 from .jobs import jobs, lock
 from . import models
-from .presets import ASPECTS, CAMERAS, VIDEO_SIZES
+from .presets import ASPECTS, CAMERAS, IMAGE_QUALITIES, VIDEO_QUALITIES, VIDEO_SIZES
 from .settings import APP_DIR, NAME
 
 GUIDE = APP_DIR / "docs" / "api.md"
@@ -53,10 +53,10 @@ async def http_error(_request, e: StarletteHTTPException):
 # ---------------------------------------------------------------- the schema, with what the request shapes leave out
 
 ENUMS = {  # request shape -> field -> allowed values
-    "ImageReq": {"size": ASPECTS + ["ref"], "quality": ["draft", "fast", "max"], "model": list(models.names("image"))},
-    "VideoReq": {"size": ASPECTS, "res": list(VIDEO_SIZES), "quality": ["draft", "final"], "model": list(models.names("video"))},
-    "DirectorReq": {"size": ASPECTS, "res": list(VIDEO_SIZES), "quality": ["draft", "final"]},
-    "RenderReq": {"size": ASPECTS, "res": list(VIDEO_SIZES), "quality": ["draft", "final"]},
+    "ImageReq": {"size": ASPECTS + ["ref"], "quality": list(IMAGE_QUALITIES), "model": list(models.names("image"))},
+    "VideoReq": {"size": ASPECTS, "res": list(VIDEO_SIZES), "quality": list(VIDEO_QUALITIES), "model": list(models.names("video"))},
+    "DirectorReq": {"size": ASPECTS, "res": list(VIDEO_SIZES), "quality": list(VIDEO_QUALITIES)},
+    "RenderReq": {"size": ASPECTS, "res": list(VIDEO_SIZES), "quality": list(VIDEO_QUALITIES)},
     "SceneShotReq": {"join": ["cut", "continue"], "camera": ["auto"] + list(CAMERAS)},
     "EditReq": {"quality": ["draft", "fast", "max"]},
     "EnhanceReq": {"kind": ["image", "video"]},

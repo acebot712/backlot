@@ -7,8 +7,9 @@ jobs                                   the Job store, queue and worker loop
 flux, wan, ltx, llm, assembly,         runners (real ones, and the test-mode stand-ins); flux also holds the
 standins                               ComfyUI calls that wan shares
 runners                                which runner each Job type uses, and what says which Models are here, chosen once
-director, extend, edits, library,      domain: Director, Extend, Edits, the Library, Scenes, Recipes
-scenes, recipes
+director, extend, edits, library,      domain: Director, Extend, Edits, the Library, Scenes, Recipes, Films, and
+scenes, recipes, films, generations    making the images and videos the Creator asks for (generations)
 pipeline                               the worker's runner table, what happens after a Job, Cancel and Quit
-api                                    the FastAPI app and its routes
+schemas                                the shape of each request the API takes
+api                                    the FastAPI app and its routes, which parse a request and call the domain
 """

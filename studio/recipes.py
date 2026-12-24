@@ -10,7 +10,7 @@ from .director import PLAN_KEYS
 from .elements import MENTION_RE, elements
 from .errors import Refused
 from . import models
-from .presets import CAMERAS, COLORS, GENRES, IMAGE_SIZES, LANGUAGES, LEGACY_VIDEO, STYLES, TEMPOS, check_video_settings
+from .presets import CAMERAS, COLORS, GENRES, LANGUAGES, LEGACY_VIDEO, STYLES, TEMPOS, check_image_settings, check_video_settings
 
 RECIPE_VERSION = 1
 RECIPE_HEADER_RE = re.compile(r"Backlot Recipe v(\S+)", re.I)
@@ -189,7 +189,9 @@ def recipe_parse(text):
 
     # settings must be ones the studio accepts, same rules as making the Generation
     if kind == "image":
-        if (req["size"] not in IMAGE_SIZES and req["size"] != "ref") or req["quality"] not in ("draft", "fast", "max"):
+        try:
+            check_image_settings(req)
+        except Refused:
             recipe_fail("the Aspect ratio or Quality is not one Backlot knows.")
     else:
         try:
