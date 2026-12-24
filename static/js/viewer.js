@@ -1,10 +1,10 @@
 // The viewer: one Generation large, with "What next?", Edits (the whole picture or a Region edit),
 // versions, details and tools.
 import { app, provide } from './app.js';
-import { post } from './api.js';
+import { api, post } from './api.js';
 import { store } from './store.js';
 import { $, esc, ic, toast, fail, fmtTime, copyText } from './ui.js';
-import { isActive, describe, took, canExtend, sceneOf } from './jobs.js';
+import { isActive, describe, took } from './jobs.js';
 import { frameNo, markSeen } from './marks.js';
 import { refresh } from './poll.js';
 
@@ -40,51 +40,47 @@ const KIND_LABEL = { image: 'Image', video: 'Video', director: 'Director shot', 
 const nx = (icon, t, d, on, cls = '') => `<button class="nextstep ${cls}" onclick="${on}">${ic(icon)}<span><b>${t}</b><small>${d}</small></span></button>`;
 const editingOverlay = ej => `<div class="editing">${ej.status === 'queued' ? 'Edit waiting in queue' : esc(ej.stage || 'Editing')}<div class="bar"><div style="width:${Math.round((ej.progress || 0) * 100)}%"></div></div></div>`;
 
-// what next: every frame is a doorway to the next creative step
-// The model that made a Generation, as /api/options describes it (a Director Shot's video is always LTX-2.5).
-export function madeBy(job) {
-  const image = job.type === 'image', list = (image ? store.opt.image_models : store.opt.video_models) || [];
-  const id = image ? job.params.model || 'flux' : job.type === 'video' ? job.params.model || 'ltx' : 'ltx';
-  return list.find(m => m.id === id) || { id, name: id, installed: false, can: {} };
+// what next: every frame is a doorway to the next creative step. The server says which steps a Generation has and, for
+// one that cannot be taken, why ("next" in GET /api/jobs/{id}); the page only draws them, so an offer here and the
+// refusal behind it cannot disagree.
+let steps = { id: null, key: '', list: null };
+function loadSteps(id, key) {
+  if (steps.id === id && steps.key === key) return;
+  steps = { id, key, list: steps.id === id ? steps.list : null };   // the same Generation keeps its last answer on show while asking again
+  api('/api/jobs/' + id).then(j => {
+    if (steps.id !== id || steps.key !== key) return;   // a newer question is out
+    steps.list = j.next || [];
+    if (vid === id) drawViewer(true);
+  }).catch(() => { if (steps.id === id && steps.key === key) steps.key = ''; });   // so the next refresh asks again
 }
 // A step that cannot be taken says why, in place of a button that would only be refused.
-const off = (icon, t, why) => nx(icon, t, why, '', 'off');
+const off = (icon, t, why, detail) => nx(icon, t, why, '', 'off').replace('<button ', `<button title="${esc(detail || why)}" `);
+// How each step looks and what a click does: [icon, title, line under it, onclick, extra class]. s is the server's step.
+const STEP = {
+  animate: (s, job) => ['play', 'Bring it to life', 'Turn this picture into a video', `app.closeViewer();app.animateJob('${job.id}')`],
+  edit_region: s => ['brush', 'Change one part', 'Paint over it, say what to change' + (s.by ? ` (${s.by} draws it)` : ''), `app.openEdit(true)`, editMode === 'region' ? 'on mark' : ''],
+  edit_all: s => ['wand', 'Change the whole picture', 'Describe it, keep the rest' + (s.by ? ` (${s.by} draws it)` : ''), `app.openEdit(false)`, editMode === 'all' ? 'on' : ''],
+  restyle: (s, job) => ['palette', 'Try another look', s.looks ? `The looks ${(job.made_by || {}).name} draws` : 'Same idea in a new style', `app.restylePop(this,'${job.id}')`],
+  variation: (s, job) => ['shuffle', 'More like this', 'Same idea, a new take', `app.variationPop(this,'${job.id}')`],
+  element: (s, job) => ['user', 'Make it a character', 'Reuse it anywhere with @', `app.makeElement('${job.id}')`],
+  extend: (s, job) => ['clock', 'Make it longer', s.by ? `${s.by} adds the seconds` : 'Keep it, add more seconds', `app.extendPop(this,'${job.id}')`],
+  scene: (s, job) => ['film', 'Make it a scene', 'Grow this shot into a story', `app.startScene('${job.id}')`],
+  open_scene: (s, job) => job.type === 'assemble' ? ['film', 'Open the scene', 'Change shots, make it again', `app.closeViewer();app.openScenes('${s.scene}')`]
+    : ['film', 'Open its scene', 'Add the next shot', `app.closeViewer();app.openScenes('${s.scene}')`],
+  reuse: (s, job) => ['reuse', job.type === 'director' ? 'Plan a new take' : 'Start from this idea', 'Load it into the composer', `app.closeViewer();app.reuse('${job.id}')`],
+};
 function nextSteps(job) {
-  const id = job.id, isVideoLike = ['video', 'director'].includes(job.type);
-  const m = madeBy(job), setup = store.opt.setup || {}, again = m.installed !== false;
-  const more = again ? nx('shuffle', 'More like this', 'Same idea, a new take', `app.variationPop(this,'${id}')`)
-                     : off('shuffle', 'More like this', `${m.name} is not installed`);
-  if (job.type === 'image') {
-    // every change to a picture is drawn by FLUX Klein, whatever made the picture
-    const flux = setup.image !== false, by = m.id === 'flux' ? '' : ' (FLUX Klein draws it)';
-    const others = m.can.looks ? m.can.looks.filter(v => v !== job.params.style).length : 1;
-    return nx('play', 'Bring it to life', 'Turn this picture into a video', `app.closeViewer();app.animateJob('${id}')`) +
-      (flux ? nx('brush', 'Change one part', 'Paint over it, say what to change' + by, `app.openEdit(true)`, editMode === 'region' ? 'on mark' : '')
-            : off('brush', 'Change one part', 'Needs FLUX Klein, not installed yet')) +
-      (flux ? nx('wand', 'Change the whole picture', 'Describe it, keep the rest' + by, `app.openEdit(false)`, editMode === 'all' ? 'on' : '')
-            : off('wand', 'Change the whole picture', 'Needs FLUX Klein, not installed yet')) +
-      (!again ? off('palette', 'Try another look', `${m.name} is not installed`)
-        : others ? nx('palette', 'Try another look', m.can.looks ? `The looks ${m.name} draws` : 'Same idea in a new style', `app.restylePop(this,'${id}')`)
-        : off('palette', 'Try another look', `${m.name} draws this look only`)) +
-      more +
-      nx('user', 'Make it a character', 'Reuse it anywhere with @', `app.makeElement('${id}')`);
-  }
-  const sc = job.type === 'director' && sceneOf(id);
-  // more seconds are always made by LTX-2.5, whatever made the clip
-  const ltx = setup.video !== false;
-  return (isVideoLike ? more +
-                        (again ? nx('palette', 'Try another look', 'Same idea in a new style', `app.restylePop(this,'${id}')`)
-                               : off('palette', 'Try another look', `${m.name} is not installed`)) : '') +
-    (!ltx ? off('clock', 'Make it longer', 'Needs LTX-2.5, not installed yet')
-      : canExtend(job) ? nx('clock', 'Make it longer', m.id !== 'ltx' ? 'LTX-2.5 adds the seconds' : 'Keep it, add more seconds', `app.extendPop(this,'${id}')`)
-                       : off('clock', 'Make it longer', 'Not at this size; Medium 16:9 works')) +
-    (job.type === 'director' ? (sc ? nx('film', 'Open its scene', 'Add the next shot', `app.closeViewer();app.openScenes('${sc.id}')`)
-                                   : nx('film', 'Make it a scene', 'Grow this shot into a story', `app.startScene('${id}')`)) : '') +
-    (job.type === 'assemble' && job.params.scene_id ? nx('film', 'Open the scene', 'Change shots, make it again', `app.closeViewer();app.openScenes('${job.params.scene_id}')`) : '') +
-    (isVideoLike ? nx('reuse', job.type === 'director' ? 'Plan a new take' : 'Start from this idea', 'Load it into the composer', `app.closeViewer();app.reuse('${id}')`) : '');
+  const list = steps.id === job.id ? steps.list : null;
+  if (!list) return '';
+  return list.filter(s => STEP[s.step]).map(s => {
+    const [icon, title, line, on, cls] = STEP[s.step](s, job);
+    return s.ok ? nx(icon, title, line, on, cls || '') : off(icon, title, s.why, s.detail);
+  }).join('');
 }
 function editBox(ej, instr) {
-  const m = madeBy(store.byId[vid]), editBy = m.id === 'flux' ? '' : ` The change is drawn by FLUX Klein, not ${esc(m.name)}, and is written as a plain sentence.`;
+  // every change to a picture is drawn by the default image Model, whichever Model made the picture
+  const m = store.byId[vid].made_by || {}, drawer = (store.opt.image_models.find(x => x.id === store.opt.default.image) || {}).name;
+  const editBy = m.id === store.opt.default.image ? '' : ` The change is drawn by ${esc(drawer)}, not ${esc(m.name)}, and is written as a plain sentence.`;
   return `<div class="psec editbox"><h3>${ic(brush ? 'brush' : 'wand', 'sm')}${brush ? 'Change one part' : 'Change the picture'}</h3>
     <textarea class="field" id="editIn" placeholder="${brush ? 'What goes in the painted area? e.g. a red umbrella' : 'What should change? e.g. make the sky stormy'}" ${ej ? 'disabled' : ''}>${esc(instr)}</textarea>
     ${brush ? `<div class="row"><span class="muted" style="font-size:12px">Brush size</span><input type="range" min="10" max="160" value="${brushSize}" oninput="app.setBrushSize(+this.value)" aria-label="Brush size"><button class="btn ghost" onclick="app.clearMask()">Clear</button></div>` : ''}
@@ -161,6 +157,7 @@ export function drawViewer(force = false) {
   if (!job) { closeViewer(); return; }
   const ej = Object.values(store.byId).find(j => j.params.edit_of === vid && isActive(j));
   const key = app.tileKey(job, ej) + (brush ? 'b' : '');
+  loadSteps(vid, app.tileKey(job, ej));
   if (!force && key === viewerKey) return;
   const instr = v.querySelector('#editIn') ? v.querySelector('#editIn').value : '';
   viewerKey = key;

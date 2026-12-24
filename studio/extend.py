@@ -22,21 +22,34 @@ def extend_estimate(p):
     return {"frames": 0, "video": round(video), "total": round(video)}
 
 
-def extend_params(job_id, seconds, prompt):
-    """Check an Extend request against its source and build the new job's params."""
-    src = jobs.get(job_id)
+def cannot_extend(src):
+    """Why this Generation cannot be made longer, as one sentence, or None when it can. (Whether LTX-2.5, which adds
+    the seconds, is on this Mac is the queue's question: models.require.)"""
     if not src or src["type"] not in EXTEND_FROM or src["status"] != "done" or not src.get("result"):
-        raise Refused(400, "Only finished videos can be extended.")
-    path = VIDEO_DIR / src["result"]["file"]
-    if not path.is_file():
-        raise Refused(400, "The video file for this Generation is missing.")
-    if not CLIP_SECONDS[0] <= seconds <= CLIP_SECONDS[1]:
-        raise Refused(400, f"Add {CLIP_SECONDS[0]} to {CLIP_SECONDS[1]} seconds.")
+        return "Only finished videos can be extended."
+    if not (VIDEO_DIR / src["result"]["file"]).is_file():
+        return "The video file for this Generation is missing."
     sp = src["params"]
     W, H = video_dims({"size": sp.get("size", "16:9"), "res": sp.get("res") or "720p"})
     if W % 64 or H % 64:  # LTX's distilled extend renders at the source size on its two-stage grid
-        raise Refused(400, "This video can't be made longer at its size. Videos made at 720p in 16:9, 9:16 or 1:1, "
-                           "or at 1080p in 16:9, can be.")
+        return ("This video can't be made longer at its size. Videos made at 720p in 16:9, 9:16 or 1:1, "
+                "or at 1080p in 16:9, can be.")
+    return None
+
+
+def unavailable(src):
+    """Why "Make it longer" is not offered for this Generation, in a few words or a sentence, or None when it is."""
+    return (None if models.here("ltx") else models.needs_said("ltx")) or cannot_extend(src)
+
+
+def extend_params(job_id, seconds, prompt):
+    """Check an Extend request against its source and build the new job's params."""
+    src = jobs.get(job_id)
+    if cannot_extend(src):
+        raise Refused(400, cannot_extend(src))
+    path, sp = VIDEO_DIR / src["result"]["file"], src["params"]
+    if not CLIP_SECONDS[0] <= seconds <= CLIP_SECONDS[1]:
+        raise Refused(400, f"Add {CLIP_SECONDS[0]} to {CLIP_SECONDS[1]} seconds.")
     desc = prompt.strip()
     if len(desc) > PROMPT_MAX:
         raise Refused(400, "That description is too long.")

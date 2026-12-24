@@ -102,6 +102,10 @@ _Avoid_: Preset (presets are the style, genre, color and tempo pickers), effect
 A named choice of style, genre, color, tempo, frame rate or spoken language that is added to a prompt.
 _Avoid_: Template, filter
 
+**Next step**:
+Something the Creator can do with a finished Generation: bring a picture to life, change it, try another Look, make more like it, make a video longer, grow a Shot into a Scene. The studio says which Next steps a Generation has and, for one that cannot be taken, why.
+_Avoid_: Action, option, follow-up
+
 **Recipe**:
 The prompt, settings and seed of a Generation as plain text the Creator can copy, keep or paste anywhere, and paste back into the studio to reproduce it. It names Elements but does not carry their images. The only form of sharing the studio has.
 _Avoid_: Share link, community prompt, published prompt

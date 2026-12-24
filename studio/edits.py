@@ -10,16 +10,29 @@ REMOVE_INSTRUCTION = ("remove what is in the painted area and fill it with what 
                       "matching the surroundings")
 
 
+def cannot_edit(job):
+    """Why this Generation cannot be edited now, as one sentence, or None when it can. (Whether FLUX Klein, which draws
+    every Edit, is on this Mac is the queue's question: models.require.)"""
+    if not job or job["type"] != "image" or job["status"] != "done":
+        return "Only finished images can be edited."
+    if any(j.get("params", {}).get("edit_of") == job["id"] and j["status"] in ("queued", "running") for j in jobs.values()):
+        return "This image already has an edit in progress."
+    return None
+
+
+def unavailable(job):
+    """Why a change to this picture is not offered, in a few words or a sentence, or None when it is."""
+    return (None if models.here("flux") else models.needs_said("flux")) or cannot_edit(job)
+
+
 def queue_edit(job_id, instruction, quality, mask):
     """Queue an Edit of a finished image; mask (a PNG data URL) makes it a Region edit, and with no instruction a Remove."""
     root = jobs.get(job_id)
-    if not root or root["type"] != "image" or root["status"] != "done":
-        raise Refused(400, "Only finished images can be edited.")
+    if cannot_edit(root):
+        raise Refused(400, cannot_edit(root))
     instruction = instruction.strip()
     if not instruction and not mask:
         raise Refused(400, "Describe the edit, or paint over something to remove it.")
-    if any(j.get("params", {}).get("edit_of") == job_id and j["status"] in ("queued", "running") for j in jobs.values()):
-        raise Refused(400, "This image already has an edit in progress.")
     runs_at = models.offered_quality("flux", quality)  # every Edit is made by FLUX Klein, whichever Model made the picture
     changes = [] if runs_at == quality else ["FLUX Klein cannot make Best detail on this Mac, so this change is made at Quick."]
     quality = runs_at

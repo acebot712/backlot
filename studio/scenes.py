@@ -19,6 +19,7 @@ import uuid
 from . import director, library, media
 from .errors import Refused
 from .extend import extend_params
+from .extend import unavailable as extend_unavailable
 from .jobs import enqueue, jobs, lock
 from .presets import CAMERAS, check_video_settings
 from .schemas import DirectorReq
@@ -147,7 +148,9 @@ def scene_view(sc):
                                 what=sp.get("what", ""), prompt=p.get("prompt", ""), url=r.get("url"),
                                 final=(r.get("final") or {}).get("url"),
                                 broken=bool(i and e["join"] == "continue" and j and started_after(j) != sc["entries"][i - 1]["shot"])))
-    return dict(sc, entries=entries, collections=sc.get("collections", []), pending=pending)
+    last = jobs.get(sc["entries"][-1]["shot"]) if sc["entries"] else None
+    why = extend_unavailable(last)  # whether the last Shot can be made longer, and why not: the page offers it from this
+    return dict(sc, entries=entries, collections=sc.get("collections", []), pending=pending, extend={"ok": why is None, "why": why})
 
 
 def list_views(q="", collection=""):
@@ -168,11 +171,25 @@ def list_views(q="", collection=""):
 
 # ---------------------------------------------------------------- making a Scene and its Shots
 
+def cannot_start(job):
+    """Why a Scene cannot be started from this Generation, as one sentence, or None when it can."""
+    if not job or job["type"] != "director" or job["status"] != "done":
+        return "A Scene starts from a finished Director Shot."
+    return None
+
+
+def scene_of(shot_id):
+    """The Scene a Shot is in (the most recently updated, when it is in several), or None."""
+    with lock:
+        found = [sc for sc in scenes.values() if any(e["shot"] == shot_id for e in sc["entries"])]
+    return max(found, key=lambda sc: sc["updated"]) if found else None
+
+
 def create(from_job, name):
     """Start a Scene from a finished Director Shot."""
     job = jobs.get(from_job)
-    if not job or job["type"] != "director" or job["status"] != "done":
-        raise Refused(400, "A Scene starts from a finished Director Shot.")
+    if cannot_start(job):
+        raise Refused(400, cannot_start(job))
     now = time.time()
     name = name.strip() or job["result"].get("title") or job["params"].get("prompt") or "Untitled Scene"
     sc = {"id": uuid.uuid4().hex, "name": name[:120], "created": now, "updated": now, "settings": scene_settings(job["params"]),

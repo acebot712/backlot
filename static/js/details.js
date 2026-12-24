@@ -11,19 +11,13 @@ import { onRefresh } from './poll.js';
 
 const KIND = { image: 'Image', video: 'Video', director: 'Director shot', plan: 'Shot plan', extend: 'Longer video', assemble: 'Scene film', enhance: 'Improve' };
 const IMG_QUALITY = { draft: 'Draft', fast: 'Quick', max: 'Best detail' };
-const nameOf = (list, id) => ((store.opt[list] || []).find(m => m.id === id) || { name: id }).name;
 const when = t => t ? new Date(t * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' }) : '';
 const pics = paths => `<span class="spics">${paths.map(p => `<img src="${esc(fileUrl(p))}" alt="" loading="lazy" onclick="app.zoom('${esc(fileUrl(p))}')">`).join('')}</span>`;
 
-function modelOf(job) {
-  const p = job.params;
-  if (job.type === 'image') return p.edit_of ? 'FLUX Klein (every change to a picture is drawn by it)' : nameOf('image_models', p.model || 'flux');
-  if (job.type === 'video') return nameOf('video_models', p.model || 'ltx');
-  if (job.type === 'director') return 'FLUX Klein for the two frames, LTX-2.5 for the video';
-  if (job.type === 'extend') return 'LTX-2.5';
-  if (job.type === 'plan' || job.type === 'enhance') return 'The planner (a local language model)';
-  return '';
-}
+// The Model that made a Job, as the server says it (made_by on the Job).
+const modelOf = job => (job.made_by || {}).said || '';
+// Whether that Model makes its clips at one frame rate, whatever is asked.
+const fixedRate = job => (((store.opt.video_models || []).find(m => m.id === (job.made_by || {}).id) || {}).can || { fps: [] }).fps.length === 1;
 function statusOf(job) {
   if (job.status === 'queued') return `Waiting, number ${queuePos(job) + 1} in the queue`;
   if (job.status === 'running') return `${friendlyStage(job.stage) || 'Working'}, ${Math.round((job.progress || 0) * 100)}%, about ${approx(remaining(job))} left`;
@@ -47,7 +41,7 @@ export function settingsRows(job) {
     ['Shape', p.size === 'ref' ? 'Same as the first reference image' : size ? size + (dims ? `, ${dims[0]} x ${dims[1]} pixels${job.type === 'image' && p.quality === 'draft' ? ' (Draft renders at two thirds of that)' : ''}` : '') : ''],
     ['Size', video && p.res ? `${SIZE_NAME[p.res] || p.res} (${p.res})` : ''],
     ['Length', job.type === 'extend' ? `${p.extend_seconds} s added` : video && p.seconds ? (p.seconds === 'auto' ? 'Left to the model' : p.seconds + ' s') : ''],
-    ['Frame rate', job.type === 'video' && (p.model || 'ltx') !== 'ltx' ? 'Fixed by the model' : video && p.fps ? p.fps + ' frames a second' : ''],
+    ['Frame rate', job.type === 'video' && fixedRate(job) ? `${p.fps} frames a second, fixed by the model` : video && p.fps ? p.fps + ' frames a second' : ''],
     ['Seed', job.seed, false, true],
     ['Look', auto(p.style) ? lab('style', p.style) : ''], ['Mood', auto(p.genre) ? lab('genre', p.genre) : ''], ['Colors', auto(p.color) ? lab('color', p.color) : ''],
     ['Camera', auto(p.camera) ? lab('camera', p.camera) : ''], ['Pacing', auto(p.tempo) ? lab('tempo', p.tempo) : ''], ['Dialogue', auto(p.language) ? p.language : ''],
@@ -65,7 +59,7 @@ export function settingsRows(job) {
     ['Job id', job.id, false, true],
   ].filter(r => r[1] !== undefined && r[1] !== null && String(r[1]).trim() !== '');
 }
-const hasRecipe = job => job.status === 'done' && ['image', 'video', 'director'].includes(job.type);   // what /api/jobs/{id}/recipe gives
+const hasRecipe = job => job.status === 'done' && (store.opt.recipe_kinds || []).includes(job.type);   // what /api/jobs/{id}/recipe gives
 const canReuse = job => ['image', 'video', 'director', 'plan'].includes(job.type);
 const rawOf = job => JSON.stringify({ type: job.type, seed: job.seed, ...job.params }, null, 1);
 function asText(job) {

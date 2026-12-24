@@ -273,6 +273,12 @@ def here(key):
     return bool(_probe(key))
 
 
+def needs_said(key):
+    """A missing Model in a few words, for a step that cannot be taken: Needs FLUX Klein, not installed yet."""
+    name = MODELS[key]["name"] if key in MODELS else {"flux_base": "FLUX Klein's Best detail model", "planner": "the planner"}.get(key, key)
+    return f"Needs {name}, not installed yet"
+
+
 def setup_command(profile=None):
     """The command that gets the models, written so it works even when `backlot` is not on PATH yet."""
     return f"{shlex.quote(str(APP_DIR / 'bin' / 'backlot'))} setup" + (f" --profile {profile}" if profile else "")

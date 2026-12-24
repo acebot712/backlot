@@ -922,6 +922,80 @@ def admission_checks():
     ]
 
 
+def next_step_checks():
+    """What can be done with a finished Generation, asked of studio/nextsteps.py with no server: which steps, and for
+    one that cannot be taken the same sentence its refusal gives."""
+    from studio import edits, extend, models, nextsteps, recipes, scenes
+    from studio.errors import Refused
+
+    def job(kind, status="done", **p):
+        return {"id": "nx", "type": kind, "status": status, "params": p, "result": {"file": "missing.mp4"}}
+
+    def steps(j):
+        return {s["step"]: s for s in nextsteps.next_steps(j)}
+
+    def refused(fn, *a):
+        try:
+            fn(*a)
+        except Refused as e:
+            return e.detail
+        return None
+
+    models.use(models.everything)
+    img, vid, shot = job("image", model="wai", style="shoujo", size="1:1"), job("video", model="dasiwa", size="16:9", res="720p"), job("director", size="16:9", res="480p")
+    si, sv, sd = steps(img), steps(vid), steps(shot)
+    from studio.settings import VIDEO_DIR   # test mode: .test/
+    probe = VIDEO_DIR / "missing.mp4"       # with its file there, only the size decides
+    probe.write_bytes(b"x")
+    try:
+        odd = dict(steps(job("director", size="4:3", res="480p"))["extend"])
+        fits = steps(job("director", size="16:9", res="720p"))["extend"]["ok"]
+    finally:
+        probe.unlink()
+    out = [
+        check("next steps: each kind of Generation has its own steps, in the viewer's order, and a Job that is not finished has none",
+              list(si) == ["animate", "edit_region", "edit_all", "restyle", "variation", "element", "recipe"]
+              and list(sv) == ["variation", "restyle", "extend", "reuse", "recipe"]
+              and list(sd) == ["variation", "restyle", "extend", "scene", "reuse", "recipe"]
+              and list(steps(job("extend", size="16:9", res="720p"))) == ["extend"] and list(steps(job("assemble", scene_id="s1"))) == ["open_scene"]
+              and nextsteps.next_steps(job("image", "running")) == [] and nextsteps.next_steps(job("plan")) == []),
+        check("next steps: a step carries what it offers: the other Looks its Model draws, the sizes it makes, and who does the step",
+              si["restyle"]["looks"] == [v for v in models.MODELS["wai"]["can"]["looks"] if v != "shoujo"] and sv["restyle"]["looks"] is None
+              and sv["variation"]["sizes"] == models.MODELS["dasiwa"]["can"]["sizes"]
+              and si["edit_all"]["by"] == "FLUX Klein" and steps(job("image", size="1:1"))["edit_all"]["by"] is None
+              and sv["extend"]["by"] == "LTX-2.5" and steps(job("video", size="16:9", res="720p"))["extend"]["by"] is None),
+        check("next steps: a step that cannot be taken gives the sentence its refusal gives",
+              sv["extend"]["ok"] is False and sv["extend"]["why"] == extend.cannot_extend(vid) == "The video file for this Generation is missing."
+              and sd["extend"]["why"] == extend.cannot_extend(shot)
+              and odd["ok"] is False and odd["why"] == "This video can't be made longer at its size."
+              and odd["detail"].startswith(odd["why"] + " Videos made at 720p") and fits is True
+              and refused(extend.extend_params, "no-such-job", 2, "") == extend.cannot_extend(None) == "Only finished videos can be extended."
+              and refused(edits.queue_edit, "no-such-job", "x", "fast", None) == edits.cannot_edit(None) == "Only finished images can be edited."
+              and refused(scenes.create, "no-such-job", "") == scenes.cannot_start(None) == "A Scene starts from a finished Director Shot."
+              and recipes.cannot_copy(job("extend")) == "Only finished images, videos and Director Shots have a Recipe."
+              and si["edit_region"]["ok"] and sd["scene"]["ok"] and si["recipe"]["ok"]),
+        check("next steps: every Job says which Model made it, and a change to a picture is always FLUX Klein's",
+              nextsteps.made_by(img) == {"id": "wai", "name": "WAI-illustrious", "said": "WAI-illustrious"}
+              and nextsteps.made_by(job("image", edit_of="x", model="wai"))["id"] == "flux"
+              and nextsteps.made_by(shot)["said"].startswith("FLUX Klein for the two frames")
+              and nextsteps.made_by(job("extend"))["id"] == "ltx" and nextsteps.made_by(job("plan"))["said"].startswith("The planner")
+              and nextsteps.made_by(job("assemble")) is None
+              and nextsteps.made_by(job("video", model="retired")) == {"id": "retired", "name": None, "said": "retired"}),
+    ]
+    models.use(models.only("ltx"))
+    gone, old = steps(img), steps(job("video", model="retired", size="16:9", res="720p"))
+    out.append(check("next steps: a step whose Model is not on this Mac says which one it needs, in a few words",
+                     gone["edit_region"]["why"] == gone["edit_all"]["why"] == "Needs FLUX Klein, not installed yet"
+                     and gone["variation"]["why"] == gone["restyle"]["why"] == "Needs WAI-illustrious, not installed yet"
+                     and gone["animate"]["ok"] and gone["element"]["ok"]
+                     and old["variation"]["ok"] is False and "retired" in old["variation"]["why"] and old["variation"]["sizes"] == []))
+    models.use(models.only("flux"))
+    out.append(check("next steps: making a clip longer needs LTX-2.5, whichever Model made the clip",
+                     steps(vid)["extend"]["why"] == "Needs LTX-2.5, not installed yet"))
+    models.use(models.everything)
+    return out
+
+
 def installed_checks():
     """A Job whose Model is not on this Mac is refused before it is queued, and a server knows what is here from the
     moment its runners are chosen. In a test-mode Python of its own; what counts as installed is checked in models_test.py."""
@@ -1291,6 +1365,7 @@ def main():
     import models_test
     results += models_test.run()
     results += admission_checks()
+    results += next_step_checks()
     results += install_test.run()
     results += stall_checks()
     results += installed_checks()

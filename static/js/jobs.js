@@ -16,10 +16,11 @@ export const searchText = j => [j.params.prompt, j.params.instruction, j.params.
   j.params.plan && j.params.plan.title, (j.collections || []).join(' ')].filter(Boolean).join(' ').toLowerCase();
 export const shotThumb = j => j && j.result ? (j.result.final || j.result.start || {}).url : '';
 
-// The name of a Job's model when it is not the default one for its kind.
-function modelLabel(p, type) {
-  const list = ((store.opt || {})[type + '_models'] || []), m = list.find(x => x.id === p.model);
-  return m && m !== list[0] && m.name;
+// The name of the Model that made a Job when it is not the default one for its kind (the server says both:
+// made_by on the Job, default in /api/options).
+function modelLabel(job, type) {
+  const m = job.made_by, usual = ((store.opt || {}).default || {})[type];
+  return m && m.id && m.id !== usual && m.name;
 }
 export function describe(job) {
   const p = job.params;
@@ -27,13 +28,13 @@ export function describe(job) {
   const vlook = [p.camera && p.camera !== 'auto' && camLabel(p.camera), p.tempo && p.tempo !== 'auto' && lab('tempo', p.tempo), p.language && p.language !== 'auto' && p.language];
   if (job.type === 'image') {
     const n = (p.refs || []).length;
-    const model = modelLabel(p, 'image');
+    const model = modelLabel(job, 'image');
     return [model, p.quality === 'max' ? 'Base model' : p.quality === 'draft' ? 'Draft' : 'Standard', p.size === 'ref' ? 'Match ref' : aspectName(p.size), n && `${n} ref${n > 1 ? 's' : ''}`, p.mask && 'Region edit', ...look].filter(Boolean);
   }
   if (job.type === 'plan' || job.type === 'director')
     return [cap(p.quality), p.res, p.size, p.seconds === 'auto' ? 'Auto length' : p.seconds + ' s', p.plan && p.plan.camera_move, ...look, ...vlook].filter(Boolean);
   const imgs = ['image', 'end_image', 'look_image'].filter(k => p[k]).length;
-  return [modelLabel(p, 'video'), cap(p.quality), p.res || '720p', aspectName(p.size), p.seconds === 'auto' ? 'Auto length' : p.seconds + ' s',
+  return [modelLabel(job, 'video'), cap(p.quality), p.res || '720p', aspectName(p.size), p.seconds === 'auto' ? 'Auto length' : p.seconds + ' s',
           p.fps && p.fps !== 24 ? p.fps + ' fps' : '', imgs && `${imgs} frame${imgs > 1 ? 's' : ''}`, ...look, ...vlook].filter(Boolean);
 }
 
@@ -141,17 +142,12 @@ export function workflowView(w) {
 export const workflowOf = job => job && job.workflow ? store.workflows.find(w => w.id === job.workflow.id) : null;
 
 // Make it longer (Extend): LTX extends only at sizes on its 64 px grid
-export function canExtend(job) {
-  if (!VIDEO_KINDS.includes(job.type)) return false;
-  const dims = store.opt.video_sizes[job.params.res || '720p'], wh = dims && dims[aspectName(job.params.size)];
-  return !!wh && wh[0] % 64 === 0 && wh[1] % 64 === 0;
-}
+
 
 // Collection names in use, on Generations and Scenes
 export const allCollections = () => [...new Set([...store.jobs.flatMap(j => j.collections || []), ...store.scenes.flatMap(x => x.collections || [])])].sort((a, b) => a.localeCompare(b));
 
 // Scenes a shot belongs to, and Scene search
-export const sceneOf = shotId => store.scenes.find(sc => sc.entries.some(e => e.shot === shotId));
 // Every word of the query appears in the Scene's name, collections or one of its shots.
 export function sceneMatches(x, query) {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);

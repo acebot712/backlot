@@ -26,11 +26,10 @@ async function remake(job, changes) {
   delete body.edit_of; delete body.instruction; delete body.mask;
   return post('/api/' + job.type, body);
 }
-// The sizes the model that made a video can make (a Director Shot renders with LTX-2.5).
-function sizesOf(job) {
-  const id = job.type === 'video' ? job.params.model || 'ltx' : 'ltx';
-  return ((store.opt.video_models.find(m => m.id === id) || {}).can || {}).sizes || ['480p', '720p', '1080p'];
-}
+// What the Model that made a Generation can do (made_by on the Job, each Model's "can" in /api/options).
+const canOf = job => ((store.opt[job.type === 'image' ? 'image_models' : 'video_models'].find(m => m.id === (job.made_by || {}).id) || {}).can || {});
+// The sizes the Model that made a video can make.
+const sizesOf = job => canOf(job).sizes || [job.params.res || '720p'];
 function variationPop(el, id) {
   const job = store.byId[id], cur = aspectName(job.params.size);
   const opts = [...store.opt.aspects, ...(job.type === 'image' && (job.params.refs || []).length ? ['ref'] : [])];
@@ -49,7 +48,7 @@ function variationPop(el, id) {
 function restylePop(el, id) {
   const job = store.byId[id];
   // an image made by a model that draws only some Looks is offered only those
-  const mine = job.type === 'image' ? ((store.opt.image_models.find(m => m.id === (job.params.model || 'flux')) || {}).can || {}).looks : null;
+  const mine = job.type === 'image' ? canOf(job).looks : null;
   openPop(el, '<h4>Try another look</h4>' + optList(store.opt.styles.filter(v => v !== job.params.style && (!mine || mine.includes(v)))
     .map(v => ({ html: `${esc(lab('style', v))}<small>${esc(STYLE_DESC[v] || '')}</small>`, on: `app.restyle('${id}','${v}')` }))));
 }
@@ -93,7 +92,7 @@ async function reveal(id) { try { await post(`/api/reveal/${id}`); } catch (e) {
 
 // ---------- Make it longer (Extend), for one video or for a Scene's last shot
 function extendPop(el, id, sceneId = null) {
-  const src = store.byId[id], other = src && src.type === 'video' && (src.params.model || 'ltx') !== 'ltx';
+  const src = store.byId[id], other = src && src.type === 'video' && (src.made_by || {}).id !== store.opt.default.video;   // LTX-2.5, the default, adds the seconds
   const p = openPop(el, `<h4>Make it longer</h4><div class="note">The video you have stays as it is. Backlot adds seconds after its last moment and saves a new, longer video.${other ? ' The added seconds are made by LTX-2.5, not the model that made this clip.' : ''}</div>
     <div class="row"><select class="field" id="xSec" style="width:auto">${[2, 3, 4, 5, 6, 8, 10].map(n => `<option value="${n}" ${n === 4 ? 'selected' : ''}>${n} more seconds</option>`).join('')}</select></div>
     <div class="row"><textarea class="field" id="xWhat" rows="2" placeholder="What happens next? Optional. Leave empty to carry on as it is."></textarea></div>

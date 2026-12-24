@@ -10,7 +10,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .api import app
 from .jobs import jobs, lock
-from . import models
+from . import models, nextsteps
 from .presets import ASPECTS, CAMERAS, IMAGE_QUALITIES, VIDEO_QUALITIES, VIDEO_SIZES
 from .settings import APP_DIR, NAME
 
@@ -35,12 +35,15 @@ def llms_txt():
 
 @app.get("/api/jobs/{job_id}")
 def one_job(job_id: str):
-    """One Job by id: poll this until status is done (then fetch result.url), failed (see error) or cancelled."""
+    """One Job by id: poll this until status is done (then fetch result.url), failed (see error) or cancelled. A finished
+    Generation also says what can be done with it next ("next"), and every Job which Model made it ("made_by")."""
     with lock:
         job = jobs.get(job_id)
         if not job:
             raise HTTPException(404, "No such Job.")
-        return dict(job)
+        job = dict(job)
+    # the Model that made it, and what can be done with it next (each step says why when it cannot be taken)
+    return dict(job, made_by=nextsteps.made_by(job), next=nextsteps.next_steps(job))
 
 
 @app.exception_handler(StarletteHTTPException)

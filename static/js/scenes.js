@@ -4,7 +4,7 @@ import { raw, post, patch, del } from './api.js';
 import { store, loadScenes } from './store.js';
 import { CAMS, cap } from './catalog.js';
 import { $, esc, ic, toast, fail, ask, askText, askChoices, openPop, closePop, optList, openDrawer, closeDrawer, approx } from './ui.js';
-import { isActive, isMedia, remaining, shotThumb, canExtend, sceneMatches } from './jobs.js';
+import { isActive, isMedia, remaining, shotThumb, sceneMatches } from './jobs.js';
 import { refresh, keepScenesFresh } from './poll.js';
 
 const DRAWER = 'sdrawer';
@@ -92,7 +92,7 @@ function nextShotForm(sc) {
     </div>
     <div class="row"><select class="field" id="sCam" style="width:auto"><option value="auto">Camera: let Backlot choose</option>${CAMS.slice(1).map(([k, l]) => `<option value="${k}">Camera: ${l}</option>`).join('')}</select>
       <button class="btn primary" style="margin-left:auto" onclick="app.addSceneShot('${sc.id}')">${ic('clap', 'sm')}Plan the next shot</button></div>
-    ${lastJob && lastDone && !extending ? `<button class="btn ghost" style="align-self:flex-start" onclick="app.extendPop(this,'${last.shot}','${sc.id}')" ${canExtend(lastJob) ? '' : 'disabled title="Not at this size; Medium 16:9 works"'}>${ic('clock', 'sm')}Or make the last shot longer</button>` : ''}
+    ${lastJob && lastDone && !extending ? `<button class="btn ghost" style="align-self:flex-start" onclick="app.extendPop(this,'${last.shot}','${sc.id}')" ${!sc.extend || sc.extend.ok ? '' : `disabled title="${esc(sc.extend.why)}"`}>${ic('clock', 'sm')}Or make the last shot longer</button>` : ''}
   </div>`;
 }
 function filmSection(sc) {

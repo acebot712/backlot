@@ -7,7 +7,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import director, edits, elements, films, generations, library, llm, media, models, pipeline, recipes, scenes
+from . import director, edits, elements, films, generations, library, llm, media, models, nextsteps, pipeline, recipes, scenes
 from .errors import Refused
 from .extend import extend_estimate, extend_params
 from .flux import comfy_up
@@ -95,8 +95,8 @@ def get_recipe(job_id: str):
     job = jobs.get(job_id)
     if not job:
         raise HTTPException(404, "No such Generation.")
-    if job["type"] not in recipes.RECIPE_KINDS or job["status"] != "done":
-        raise HTTPException(400, "Only finished images, videos and Director Shots have a Recipe.")
+    if recipes.cannot_copy(job):
+        raise HTTPException(400, recipes.cannot_copy(job))
     return {"recipe": recipes.recipe_text(job), "kind": job["type"]}
 
 
@@ -442,6 +442,7 @@ def options():
             # which of setup's models are here, and for each mode that cannot run yet, the sentence that says how to get it
             "setup": models.status(),
             # the limits a request must keep, each from the module that owns it, so the page and a script need no copy
+            "recipe_kinds": list(recipes.RECIPE_KINDS),  # the kinds of Generation that have a Recipe
             "limits": {"count": list(generations.COUNT), "prompt": PROMPT_MAX, "clip_seconds": list(CLIP_SECONDS),
                        "film_seconds": [MIN_SECONDS, MAX_SECONDS]}}
 
@@ -449,7 +450,7 @@ def options():
 @app.get("/api/jobs")
 def list_jobs():
     with lock:
-        data = sorted(jobs.values(), key=lambda j: j["created"], reverse=True)
+        data = [dict(j, made_by=nextsteps.made_by(j)) for j in sorted(jobs.values(), key=lambda j: j["created"], reverse=True)]
         order = planned_order()  # the waiting Jobs in the order they will run: the shortest first (jobs._pick)
     return {"jobs": data, "queue": order, "workflows": workflows(), "comfy": comfy_up(), "memory": media.memory_tight()}
 

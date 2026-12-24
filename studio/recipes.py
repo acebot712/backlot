@@ -84,6 +84,13 @@ def recipe_text(job):
     return "\n".join(lines) + "\n"
 
 
+def cannot_copy(job):
+    """Why this Generation has no Recipe, as one sentence, or None when it has one."""
+    if not job or job["type"] not in RECIPE_KINDS or job["status"] != "done":
+        return "Only finished images, videos and Director Shots have a Recipe."
+    return None
+
+
 def recipe_fail(reason):
     raise Refused(400, "Not loaded: " + reason)
 
