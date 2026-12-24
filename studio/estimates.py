@@ -16,7 +16,9 @@ VIDEO_SIZES = {"320p": (576, 320), "480p": (864, 480), "720p": (1280, 704), "108
 FRAME_SECONDS = 75  # one Director frame drawn by FLUX Klein
 TILED = 1.15  # LTX-2.5 renders a 1080p clip, or a Director Shot longer than 8 s, in tiles: that much slower
 EXTEND_CARRY = 25  # frames of the source an Extend renders again before the new ones (extend.EXTEND_CARRY)
-FIXED = {"enhance": 25, "plan": 25, "outline": 180, "assemble": 30}  # the kinds whose time does not depend on their settings
+# The kinds whose time does not depend on their settings. Measured on real Films: an Outline 39 to 51 s (two or three
+# planner calls), a join 3 s.
+FIXED = {"enhance": 25, "plan": 25, "outline": 45, "assemble": 5}
 OTHER = 60  # a kind this module does not know
 
 

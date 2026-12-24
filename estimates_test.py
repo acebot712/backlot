@@ -33,7 +33,7 @@ def run():
                    not whole and all(v > 0 for t in takes.values() for v in t.values()), str(whole)))
     r.append(check("estimates: an image's starting guess is its Model's time for the quality, Quick when none is named",
                    [expect("image"), expect("image", quality="draft"), expect("image", quality="max"), expect("image", model="wai"),
-                    expect("image", model="obsession", quality="max")] == [90, 40, 600, 60, 150]
+                    expect("image", model="obsession", quality="max")] == [90, 40, 600, 75, 235]
                    and expect("image", model="retired") == expect("image")))
     clip = dict(seconds="4", res="720p", fps=24)
     r.append(check("estimates: a video's starting guess is its Model's load time plus its rate for the work, and grows with size and length",
@@ -42,6 +42,9 @@ def run():
                    and round(expect("video", model="h3", quality="final", seconds="5", res="320p")) == 1280
                    and expect("video", seconds="8", res="720p") > expect("video", **clip) > expect("video", seconds="4", res="480p")
                    and expect("video", seconds="auto") == expect("video", seconds="5")
+                   and round(expect("video", model="dasiwa", seconds="2", res="320p", fps=16)) == 215
+                   and round(expect("video", model="dasiwa", seconds="4", res="320p", fps=16)) == 331
+                   and round(expect("video", model="dasiwa", quality="final", seconds="2", res="320p", fps=16)) == 335
                    and expect("video", model="retired", **clip) == expect("video", **clip)))
     shot = estimates.director_estimate(dict(clip, quality="draft"))
     joined = estimates.director_estimate(dict(clip, quality="draft", scene={"join": "continue"}))
@@ -59,14 +62,14 @@ def run():
                    and estimates.extend_estimate({"extend_seconds": 2, "res": "1080p", "fps": 24})["total"]
                    == round((30 + 192 * 1920 * 1088 * 73 / models.MEDIUM_CLIP) * 1.15)))
     r.append(check("estimates: the kinds whose time does not depend on settings have one figure each",
-                   [expect(k) for k in ("enhance", "plan", "outline", "assemble", "something-new")] == [25, 25, 180, 30, 60]))
+                   [expect(k) for k in ("enhance", "plan", "outline", "assemble", "something-new")] == [25, 25, 45, 5, 60]))
 
     # ---- this Mac's finished Jobs
     images = [done("image", t, model="wai") for t in (400, 500, 900)] + [done("image", 30, model="wai", quality="draft"),
                                                                          done("image", 70), {"type": "image", "status": "failed", "params": {"model": "wai"}}]
     r.append(check("estimates: an image goes by the middle time of finished images of the same Model and quality, and by nothing else",
                    expect("image", images, model="wai") == 500 and expect("image", images, model="wai", quality="draft") == 30
-                   and expect("image", images) == 70 and expect("image", images, model="noobai") == 60
+                   and expect("image", images) == 70 and expect("image", images, model="noobai") == 60 and expect("image", [], model="wai") == 75
                    and expect("image", images, quality="max") == 600))
     videos = [done("video", 400, quality="draft", **clip), done("video", 600, quality="draft", **clip), done("video", 800, quality="draft", **clip),
               done("video", 50, quality="draft", model="h3", **clip)]

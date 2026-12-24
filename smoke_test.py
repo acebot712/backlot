@@ -690,7 +690,8 @@ def planned(kinds):
     while jobs.queue:
         j = jobs.jobs[jobs.next_job()]; jobs.last_engine["name"] = jobs.engine(j); out.append(int(j["id"]))
     return [ahead, out, untouched]
-img, vid, wan, plan, shot = ("image", {}), ("video", {}), ("video", {"model": "wan"}), ("plan", {}), ("director", {})
+# the Wan clip is a small one, so it and the LTX-2.5 clip take about as long and only the loaded Model decides between them
+img, vid, wan, plan, shot = ("image", {}), ("video", {}), ("video", {"model": "wan", "res": "320p", "seconds": "2", "fps": 16}), ("plan", {}), ("director", {})
 print("RESULT " + json.dumps({
     "grouped": order([img, vid, img, vid, img], None),
     "loaded_first": order([vid, img, vid], "image:flux:fast"),
