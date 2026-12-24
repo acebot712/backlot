@@ -70,14 +70,17 @@ def cast_of(film, names):
 
 def specs(cast):
     """Each drawn character's fixed description, pasted word for word into every picture's prompt."""
-    return " ".join(f"{c['name']}: {c['spec']}." for c in cast if c["spec"])
+    def named(c):  # a character that is not a person is named with its kind, so a frame draws it as that
+        kind = c.get("kind", "person")
+        return c["name"] if kind == "person" else f"{c['name']} (the {kind})"
+    return " ".join(f"{named(c)}: {c['spec']}." for c in cast if c["spec"])
 
 
 def counted(cast):
     if not cast:
-        return "There are no people in the picture."
-    return (f"Exactly {len(cast)} {'person is' if len(cast) == 1 else 'people are'} in the picture: {', '.join(c['name'] for c in cast)}. "
-            "Each appears exactly once.")
+        return "There are no people or other characters in the picture."
+    return (f"Exactly {len(cast)} {'character is' if len(cast) == 1 else 'characters are'} in the picture: "
+            f"{', '.join(c['name'] for c in cast)}. Each appears exactly once.")
 
 
 def point_at(caption, cast, offset):
@@ -89,9 +92,23 @@ def point_at(caption, cast, offset):
     return caption
 
 
+# How each kind of character is posed for its reference picture. A person is an adult; anything else keeps its own body.
+CAST_POSE = {
+    "person": ("one adult", "Full body, standing, facing the camera, arms relaxed, neutral expression"),
+    "animal": ("one animal", "Its whole body in its natural stance, on the ground as that animal stands, seen from the side and "
+                             "slightly from the front. It has an animal's body and stance, never upright like a human"),
+    "creature": ("one creature", "Its whole body in its natural stance, seen from the side and slightly from the front. If it "
+                                 "is shaped like a human, it is an adult"),
+    "machine": ("one machine", "The whole machine, upright and at rest, seen from a three-quarter view. If it is shaped like a "
+                               "human, it has an adult's proportions"),
+    "object": ("one object", "The whole object, upright and at rest, seen from a three-quarter view"),
+}
+
+
 def cast_prompt(film, c):
-    return (f"Character reference picture of one adult: {c['spec']} Full body, standing, facing the camera, arms relaxed, neutral "
-            f"expression, plain light grey background, even soft light, nothing else in the picture. {film['outline']['look']}")
+    what, pose = CAST_POSE.get(c.get("kind"), CAST_POSE["person"])  # a Film from before kinds: every character is a person
+    return (f"Character reference picture of {what}: {c['spec']} {pose}, plain light grey background, even soft light, "
+            f"nothing else in the picture. {film['outline']['look']}")
 
 
 def place_prompt(film, place, light):
@@ -113,7 +130,7 @@ def end_prompt(film, sc, shot):
     """A Shot's last frame, drawn from its first frame so the framing holds, with the one change the ending needs."""
     cast = cast_of(film, shot["cast"])
     return ("This is the same shot as <ref_image_0> a few seconds later: the same framing, camera position, place, light and "
-            f"drawing style. Only this has changed: {point_at(shot['end'], cast, 1)} {specs(cast)} {counted(cast)} "
+            f"visual style. Only this has changed: {point_at(shot['end'], cast, 1)} {specs(cast)} {counted(cast)} "
             f"{film['outline']['look']}")
 
 

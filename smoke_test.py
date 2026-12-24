@@ -11,6 +11,7 @@ Add STUDIO_PLANNER_MODEL=/path/to/tiny-mlx-model to also check the planner's JSO
 """
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -701,6 +702,57 @@ print("RESULT " + json.dumps({
                   and o.get("capped") == [1, 2, 3, 4, 5, 6, 0, 7, 8, 9], json.dumps(o))]
 
 
+def outline_checks():
+    """The real Outline code (studio/outline.py run_outline), with the planner's replies canned: what the stand-in
+    Outline never runs. In a test-mode Python of its own; no model, nothing saved."""
+    code = """
+import json
+from studio import outline
+story = {"title": "The Lantern", "logline": "A fox finds a lantern.", "look": "Soft greens and gold, lit from the left, Pixar style.",
+         "cast": [{"name": "Rusty", "kind": "animal", "spec": "a small red fox with a Ghibli-style scarf"},
+                  {"name": "Bolt", "kind": "robot", "spec": "a short round robot"}, {"name": "Mira", "kind": "", "spec": "a tall woman"},
+                  {"name": "Wisp", "kind": "ghost", "spec": "a pale wisp"}],
+         "parts": [{"title": "The find", "place_name": "Forest", "place": "a snowy pine forest", "light": "dusk", "summary": "Rusty finds it."}]}
+shots = {"shots": [{"seconds": 4, "size": "wide", "camera": "static frame", "cast": ["Rusty"], "start": "Rusty stands left.", "action": "Rusty walks right.", "end": ""}]}
+sent = []
+def fake(job, req, what):
+    sent.append(req)
+    reply = ({"medium": "live action", "look": "like a Pixar film", "light": "soft illumination studio lighting"} if "one_moment" in req["system"]
+             else story if '"logline"' in req["system"] else shots)
+    return {"raw": json.dumps(reply)}
+outline.ask, outline.update, outline.comfy_free = fake, (lambda *a, **k: None), (lambda: None)
+r = outline.run_outline({"id": "x", "seed": 1, "params": {"prompt": "a 12 second film: a fox finds a lantern, like a Pixar film", "seconds": None, "size": None}})
+d = outline.describe_style
+print("RESULT " + json.dumps({"brief": r["brief"], "seconds": r["seconds"], "look": r["outline"]["look"], "cast": r["outline"]["cast"],
+    "idea": sent[1]["brief"], "shots_brief": sent[2]["brief"],
+    "styles": [d("like a 1990s Disney film"), d("a family visits Disney World"), d("the story of Laika the space dog"), d("Ghibliesque"),
+               d("in the style of Hayao Miyazaki"), d("a modern Disney look"), d("Disney", True), d("soft global illumination", True)],
+    "kept": [outline.keep_stated("Live-action, shot on 35mm.", {"medium": "live action", "look": "35 mm."}),
+             outline.keep_stated("Soft greens.", {"medium": "anime.", "look": ""})]}))
+"""
+    r = subprocess.run([sys.executable, "-c", code], cwd=APP, capture_output=True, text=True, timeout=60,
+                       env=dict(os.environ, STUDIO_TEST="1"))
+    line = next((l for l in r.stdout.splitlines() if l.startswith("RESULT ")), "RESULT {}")
+    o, detail = json.loads(line[7:]), r.stdout[-300:] + r.stderr[-900:]
+    cast = {c["name"]: c for c in o.get("cast", [])}
+    st = o.get("styles") or [""] * 8
+    low = json.dumps([o.get("look"), o.get("cast"), o.get("idea"), o.get("brief")]).lower()
+    return [check("outline: the real Outline code runs, and returns what was read in the prompt with the Film's length",
+                  isinstance(o.get("brief"), dict) and o["brief"].get("medium") == "live action" and o.get("seconds") == 12
+                  and o["brief"].get("light") == "soft illumination studio lighting", detail),
+            check("outline: the look keeps the stated medium and style, and no studio's name reaches the planner's story or a picture",
+                  o.get("look", "").lower().startswith("live action") and "3d animated feature" in o.get("look", "").lower()
+                  and not re.search(r"pixar|ghibli", low) and "STATED BY THE WRITER" in o.get("shots_brief", ""), json.dumps(o)[:700] + detail),
+            check("outline: a studio is read as a style only where it is named as one, and stated words are added once",
+                  st[0].startswith("1990s classic hand-drawn") and st[1] == "a family visits Disney World" and st[2] == "the story of Laika the space dog"
+                  and "hand-painted anime" in st[3] and "hayao" not in st[4].lower() and "3D animated" in st[5] and "hand-drawn" in st[6]
+                  and st[7] == "soft global illumination" and o.get("kept") == ["Live-action, shot on 35mm.", "Anime. Soft greens."],
+                  json.dumps([st, o.get("kept")])),
+            check("outline: each character keeps its kind, and the planner's later calls are told it",
+                  [cast.get(n, {}).get("kind") for n in ("Rusty", "Bolt", "Mira", "Wisp")] == ["animal", "machine", "person", "creature"]
+                  and "Rusty (animal)" in o.get("shots_brief", ""), json.dumps(o.get("cast")) + o.get("shots_brief", "")[:300])]
+
+
 def installed_checks():
     """A Job whose model is not installed is refused in plain words before it is queued. Runs installed.py against
     temporary folders in a test-mode Python of its own, with the test-mode pass switched off."""
@@ -830,6 +882,36 @@ def film_checks(videos):
                          (chips["settings"]["seconds"], chips["settings"]["size"]) == (8, "1:1") and chips["brief"]["seconds"] == 40
                          and (story["settings"]["seconds"], story["settings"]["size"]) == (20, "16:9"),
                          json.dumps([chips["settings"], story["settings"], story["brief"]])))
+        from studio import outline as planning
+        anime = settled({"prompt": "an anime film about a hero and a lantern"})
+        studio = settled({"prompt": "a Pixar-style film about a hero and a lantern"})
+        prompts = planning.STORY_SYSTEM + planning.SCENES_SYSTEM + planning.SHOTS_SYSTEM
+        out.append(check("film: the medium comes from the prompt, and no planner prompt assumes animation",
+                         anime["brief"]["medium"] == "anime" and "anime" in anime["outline"]["look"].lower()
+                         and "animated film" not in prompts and "drawing style" not in prompts
+                         and planning.keep_stated("Soft greens and gold, lit from the left.", {"medium": "live action", "look": "shot on 35 mm"})
+                         .startswith("Live action, shot on 35 mm.")
+                         and planning.keep_stated("Live action, shot on 35 mm, soft greens.", {"medium": "live action", "look": "shot on 35 mm"})
+                         == "Live action, shot on 35 mm, soft greens.", json.dumps([anime["brief"], anime["outline"]])))
+        look = studio["outline"]["look"].lower()
+        out.append(check("film: a studio named for its style becomes a description of that style, never the name",
+                         "pixar" not in look and "3d animated feature" in look and "pixar" not in json.dumps(studio["brief"]).lower()
+                         and "ghibli" not in planning.describe_style("like a Studio Ghibli film, soft and green").lower()
+                         and "hand-painted" in planning.describe_style("like a Studio Ghibli film, soft and green")
+                         and planning.describe_style("watercolour, muted") == "watercolour, muted", json.dumps([studio["brief"], look])))
+        from studio import films as film_rules
+        fox = settled({"prompt": "a fox finds a lantern in the snow"})
+        fjobs = {j["params"]["film"]["key"]: j["run"]["prompt"] for j in call("/api/jobs")["jobs"]
+                 if (j["params"].get("film") or {}).get("id") == fox["id"] and j.get("run")}
+        words = " ".join(fjobs.get(k, "") for k in ("cast:0", "start:0.0", "end:0.1")).lower()
+        person = film_rules.cast_prompt({"outline": {"look": "L"}}, {"name": "Ada", "kind": "person", "spec": "a tall woman"})
+        old_cast = film_rules.cast_prompt({"outline": {"look": "L"}}, {"name": "Ada", "spec": "a tall woman"})
+        out.append(check("film: a character that is not a person is drawn as what it is, and people are still adults",
+                         fox["cast"][0].get("kind") == "animal" and fjobs.get("cast:0") and "start:0.0" in fjobs
+                         and not re.search(r"\b(adult|person|people|arms relaxed)\b", words) and "natural stance" in fjobs["cast:0"]
+                         and "exactly 1 character is" in words
+                         and "one adult" in person and person == old_cast
+                         and "Every person is an adult" in planning.STORY_SYSTEM, json.dumps(fjobs)[:600]))
         for fid in made:
             call_delete(f"/api/films/{fid}")
         out.append(check("film: bad requests are refused",
@@ -947,6 +1029,7 @@ def main():
     results += stall_checks()
     results += installed_checks()
     results += queue_order_checks()
+    results += outline_checks()
     srv = start_server()
     try:
         test_cfg = APP / ".test" / "config.json"

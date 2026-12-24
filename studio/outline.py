@@ -4,7 +4,7 @@ story, its Scenes and each Scene's Shots, one small call at a time.
 A brief: {"seconds": int or None, "shape": an aspect or None, "medium", "look", "light", "camera", "pacing": the
 Creator's own words or "", "one_moment": bool}. None and "" mean the prompt did not say, and Backlot decides.
 
-An Outline: {"title", "logline", "look", "cast": [{"name", "spec"}], "places": [{"name", "spec"}],
+An Outline: {"title", "logline", "look", "cast": [{"name", "kind": one of CAST_KINDS, "spec"}], "places": [{"name", "spec"}],
   "scenes": [{"title", "place": index into places, "light", "summary", "seconds",
               "shots": [{"seconds", "size", "camera", "cast": [names], "start", "action", "end"}]}]}
 A Shot's "start" is the caption of its first frame, "action" the one thing that happens, and "end" the caption of its
@@ -26,6 +26,11 @@ PART_LIMIT = 10  # most Scenes (or story beats) the planner is asked for in one 
 CAMERAS = ["static frame", "slow push in", "pull back", "pan left", "pan right", "tilt up", "tilt down",
            "tracking alongside", "orbit left", "orbit right", "crane up", "handheld follow"]
 SIZES = ["wide", "full", "medium", "close-up", "extreme close-up"]
+CAST_KINDS = ("person", "animal", "creature", "machine", "object")  # what a character is; it is drawn and counted as that
+KIND_WORDS = {"human": "person", "man": "person", "woman": "person", "boy": "person", "girl": "person", "adult": "person",
+              "robot": "machine", "android": "machine", "vehicle": "machine", "car": "machine", "drone": "machine",
+              "bird": "animal", "fish": "animal", "insect": "animal", "pet": "animal", "beast": "animal",
+              "thing": "object", "toy": "object", "prop": "object"}
 DEFAULT_SECONDS = 20  # a story's length when neither the Creator nor the prompt gives one: about five Shots
 MIN_SECONDS, MAX_SECONDS = 4, 3 * 60 * 60
 SHAPES = ("16:9", "9:16", "1:1", "4:3", "3:4", "21:9")
@@ -45,38 +50,39 @@ RULES
 - pacing: any tempo asked for, such as "slow and quiet" or "fast cuts". Empty when not said.
 - one_moment: true only when the idea is a single continuous moment in one place, with no change of scene. false for a story with several events or places.
 Copy the writer's words. An empty string or null is the right answer whenever the idea does not say."""
-STORY_SYSTEM = f"""You are the writer and director of a short animated film made by AI image and video models. From the idea and the length, write the story plan.
+STORY_SYSTEM = f"""You are the writer and director of a short film made by AI image and video models. It can be in any medium: drawn, painted, 3D animated, stop motion, or photographed live action. From the idea and the length, write the story plan.
 {JSON_RULES}
 {{
  "title": "2 to 5 words",
  "logline": "one sentence: who wants what, what stands in the way, how it ends",
- "look": "ONE sentence that fixes the look of every picture: the medium and drawing style, 3 to 5 named palette colours, and one lighting rule",
- "cast": [{{"name": "one word, letters only", "spec": "under 40 words: age group, build, hair, face, exact garments with their colours, one prop. Only what can be seen."}}],
+ "look": "ONE sentence that fixes the look of every picture: the medium (the one the idea asks for, else the one that suits it best) and its visual style, 3 to 5 named palette colours, and one lighting rule",
+ "cast": [{{"name": "one word, letters only", "kind": "one of: {', '.join(CAST_KINDS)}", "spec": "under 40 words, only what can be seen. For a person: age group, build, hair, face, exact garments with their colours, one prop. For anything else: what it is, its size, body shape, colours and markings."}}],
  "parts": [{{"title": "2 to 5 words", "place_name": "1 to 3 words", "place": "under 40 words: the empty location, its layout and two or three anchor objects. No people.", "light": "time of day and light, under 12 words", "summary": "2 or 3 sentences: what happens here, in order, and how it ends"}}]
 }}
 RULES
 - Write exactly the number of parts asked for. Each part is one place and one unbroken stretch of time. Reuse the same place_name, spelled the same, whenever the story returns to a place.
 - Give the story a beginning, a turn and an ending the pictures can show without words. Prefer action and reaction to talk.
-- Two to four characters unless the idea asks for more. Every character is an adult unless the idea says otherwise. Characters named in GIVEN CAST already exist: list them in cast with exactly that name and an empty spec.
+- Two to four characters unless the idea asks for more. Every person is an adult unless the idea says otherwise. A character keeps its kind: an animal in the idea is that animal, with its own body and the way it stands and moves, wearing nothing unless the idea says so, never a person in costume. Characters named in GIVEN CAST already exist: list them in cast with exactly that name and an empty spec.
 - Keep every subject, place and event the idea gives. Decide everything left open.
+- A studio, film or series the idea mentions is a request for a visual style only. Invent your own characters, places and story; never use the characters, titles or places of an existing film or series.
 - Lines under STATED BY THE WRITER are fixed for the whole film: the look sentence keeps the stated MEDIUM and LOOK in the writer's words, and every part's light follows a stated LIGHT."""
 BEATS_NOTE = ("\nThis film is long, so each part here is a story BEAT covering several scenes, not one scene: give title and summary "
               "(4 to 6 sentences), and leave place_name, place and light as empty strings.")
-SCENES_SYSTEM = f"""You are the writer of one stretch of a short animated film. From the film's plan and this beat's summary, write the scenes of this beat.
+SCENES_SYSTEM = f"""You are the writer of one stretch of a short film. From the film's plan and this beat's summary, write the scenes of this beat.
 {JSON_RULES}
 {{"parts": [{{"title": "2 to 5 words", "place_name": "1 to 3 words", "place": "under 40 words: the empty location, its layout and two or three anchor objects. No people.", "light": "time of day and light, under 12 words", "summary": "2 or 3 sentences: what happens here, in order, and how it ends"}}]}}
 RULES
 - Write exactly the number of parts asked for. Each part is one place and one unbroken stretch of time.
 - Use only the characters in CAST, by exactly those names. Reuse a place_name from KNOWN PLACES, spelled the same, when the story is there again.
 - Pick up from WHAT CAME BEFORE and end where this beat's summary ends."""
-SHOTS_SYSTEM = f"""You are the director of one scene of a short animated film. Each shot is made in two steps: an image model draws its first frame, then a video model animates that frame for a few seconds. Break the scene into shots.
+SHOTS_SYSTEM = f"""You are the director of one scene of a short film. Each shot is made in two steps: an image model draws its first frame, then a video model animates that frame for a few seconds. Break the scene into shots.
 {JSON_RULES}
 {{"shots": [{{"seconds": 4, "size": "wide", "camera": "static frame", "cast": ["names of the characters visible in this shot"], "start": "caption of the FIRST frame as a still picture, 30 to 60 words", "action": "what moves during the shot, 15 to 40 words", "end": ""}}]}}
 RULES
 - seconds is one whole number from {SHOT_MIN} to {SHOT_MAX}. size is one of: {', '.join(SIZES)}. camera is one of: {', '.join(CAMERAS)}.
 - Write exactly the number of shots asked for, and make their seconds add up to the scene's length.
 - ONE action and ONE camera move per shot. If two things happen, they are two shots. A fast or complex action gets a static frame.
-- start: the shot size and angle, each visible character by name with their pose and where they stand (left, right, centre, near, far), what their hands hold, and where in the place this is. It shows the moment BEFORE the action: nothing that happens later is in it. Do not describe faces, hair or clothes; reference pictures supply those. No text or captions in the picture.
+- start: the shot size and angle, each visible character by name with their pose and where they stand (left, right, centre, near, far), what they hold or carry, and where in the place this is. It shows the moment BEFORE the action: nothing that happens later is in it. Do not describe faces, hair or clothes; reference pictures supply those. No text or captions in the picture.
 - action: only motion, in time order, as one or two beats ("she takes two steps, then raises the lantern"). Say who moves and where to. Do not describe appearance or the place again.
 - end: leave it as an empty string, except when the scene needs this shot to finish on an exact picture (a reveal, an object now in a hand, a door now open). Then write the LAST frame in under 40 words: the same framing and camera position as start, with only that one change.
 - Each shot is a new camera setup on the same place. Vary the shot size from one shot to the next, keep each character on the same side of the frame through the scene, and open the scene with a wide shot that shows where everyone is.
@@ -110,6 +116,53 @@ def ask_json(job, system, brief, check, what, tries=3):
         if got is not None:
             return got
     raise RuntimeError(f"{what}: the planner did not return a usable plan after {tries} tries. Its last reply began: {raw.strip()[:300]}")
+
+
+# A studio or film named for its look is turned into a description of that look: the pictures get the style, never the
+# name, and never that studio's characters (ADR 0003).
+STUDIO_STYLES = (
+    (r"pixar", "3D animated feature film style, rounded stylized characters, rich detailed textures, soft global illumination"),
+    (r"dreamworks", "3D animated feature film style, expressive caricatured characters, bold cinematic lighting"),
+    (r"(?:studio )?ghibli|(?:hayao )?miyazaki", "hand-painted anime feature film style, lush watercolour backgrounds, soft natural light, gentle clean linework"),
+    (r"(?:walt )?disney", "classic hand-drawn animated feature film style, fluid expressive characters, painted storybook backgrounds"),
+    (r"aardman|wallace (?:and|&) gromit", "clay stop-motion style, handmade sets, visible fingerprints in the clay"),
+    (r"laika", "stop-motion puppet film style, handmade miniature sets, moody directional light"),
+    (r"spider[ -]?verse", "comic-book 3D animation style, halftone dots, ink lines, offset print colours"),
+)
+RECENT_DISNEY = "3D animated feature film style, expressive rounded characters, rich colour, soft cinematic lighting"
+_NAMES = "|".join(f"(?P<s{i}>{name})" for i, (name, _) in enumerate(STUDIO_STYLES))
+_ERA = r"(?P<era>19\d0s|20\d0s|classic|old|early|modern|new|recent)"
+_LEAD = r"(?P<lead>\b(?:in the style of|like|inspired by) (?:an? |the )?)"
+_TAIL = r"(?P<tail>[ -]?(?:styled?|esque|inspired|like)\b| (?:animated |animation |feature )*(?:film|movie|look|animation)s?\b)"
+# anywhere in a text, a name counts only when it is named as a style ("like a Pixar film", "Ghibli-style"); a name on
+# its own may be a place or a dog ("Disney World", "Laika the space dog")
+STYLE_NAMED = re.compile(rf"(?:{_LEAD})?(?:{_ERA} )?\b(?:{_NAMES})(?:'s)?(?:{_TAIL})?(?(lead)|(?(tail)|(?!)))", re.I)
+# in a field that is already a statement of style (the brief's medium and look), the bare name is enough
+STYLE_BARE = re.compile(rf"(?:{_LEAD})?(?:{_ERA} )?\b(?:{_NAMES})\b(?:'s)?(?:{_TAIL})?", re.I)
+
+
+def describe_style(words, bare=False):
+    """The same words with a studio or film that is named as a style replaced by a description of that style. A decade
+    the Creator gave is kept. One pass, so a description is never read again as a name."""
+    def swap(m):
+        style = STUDIO_STYLES[int(next(k for k, v in m.groupdict().items() if k[0] == "s" and k[1:].isdigit() and v)[1:])][1]
+        era = (m.group("era") or "").lower()
+        if "disney" in m.group(0).lower() and (era in ("modern", "new", "recent") or era[:3] in ("201", "202")):
+            style = RECENT_DISNEY
+        return f"{era} {style}" if era[:2] in ("19", "20") else style
+    return (STYLE_BARE if bare else STYLE_NAMED).sub(swap, words)
+
+
+def _plain(words):
+    return re.sub(r"[^a-z0-9]+", "", words.lower())
+
+
+def keep_stated(look, brief):
+    """The Film's look sentence, with the medium and look the Creator stated put in front when the planner left them
+    out. Spacing, hyphens and case do not count as a difference ("35mm" is "35 mm")."""
+    missing = [v for v in (text(brief.get(k), 160).rstrip(" .") for k in ("medium", "look")) if v and _plain(v) not in _plain(look)]
+    lead = ", ".join(missing)
+    return f"{lead[0].upper()}{lead[1:]}. {look}" if lead else look
 
 
 UNIT_SECONDS = {"s": 1, "sec": 1, "second": 1, "min": 60, "minute": 60, "hr": 3600, "hour": 3600}
@@ -155,6 +208,11 @@ def clean_brief(d, prompt=""):
              "one_moment": d.get("one_moment") is True}
     for _, key in STATED:
         brief[key] = text(d.get(key), 200)
+    for key in ("medium", "look"):  # a statement of style: a studio's name in it is that studio's style
+        brief[key] = text(describe_style(brief[key], bare=True), 320)
+    if not brief["medium"] and not brief["look"]:  # the planner missed a style the prompt names outright
+        named = STYLE_NAMED.search(prompt)
+        brief["look"] = describe_style(named.group(0)) if named else ""
     return brief
 
 
@@ -185,12 +243,19 @@ def text(v, limit=600):
 
 
 def clean_parts(d, n, beats=False):
-    parts = [{"title": text(p.get("title"), 80), "place_name": text(p.get("place_name"), 40), "place": text(p.get("place")),
+    parts = [{"title": text(p.get("title"), 80), "place_name": text(p.get("place_name"), 40), "place": text(describe_style(text(p.get("place")))),
               "light": text(p.get("light"), 120), "summary": text(p.get("summary"), 900)}
              for p in d.get("parts") or [] if isinstance(p, dict) and text(p.get("summary"))]
     if not parts or (not beats and any(not p["place"] for p in parts)):
         return None
     return parts[:n]
+
+
+def cast_kind(said):
+    """One of CAST_KINDS from what the planner wrote. Left empty it is a person; a word that is not a kind ("ghost",
+    "dragon") is a creature, which is posed in its natural stance and never called an adult person by mistake."""
+    kind = text(said, 20).lower()
+    return kind if kind in CAST_KINDS else KIND_WORDS.get(kind, "creature" if kind else "person")
 
 
 def clean_story(d, n, given, beats):
@@ -199,13 +264,13 @@ def clean_story(d, n, given, beats):
     for c in d.get("cast") or []:
         name = re.sub(r"[^A-Za-z0-9_]", "", str((c or {}).get("name", "")))[:32] if isinstance(c, dict) else ""
         if name and name.lower() not in (x["name"].lower() for x in cast):
-            cast.append({"name": name, "spec": text(c.get("spec"), 320)})
+            cast.append({"name": name, "kind": cast_kind(c.get("kind")), "spec": text(describe_style(text(c.get("spec"), 320)), 320)})
     for name in given:  # an Element the Creator named is always in the cast, under its own name and picture
         hit = next((c for c in cast if c["name"].lower() == name.lower()), None)
         if hit:
             hit.update(name=name, spec="")
         else:
-            cast.append({"name": name, "spec": ""})
+            cast.append({"name": name, "kind": "person", "spec": ""})
     if not parts or not cast or not text(d.get("look")):
         return None
     return {"title": text(d.get("title"), 80) or "Untitled film", "logline": text(d.get("logline"), 300),
@@ -235,7 +300,8 @@ def clean_shots(d, n, seconds, names):
         cast += [x for x in names if x not in cast and re.search(rf"\b{re.escape(x)}\b", text(s.get("start")), re.I)]
         shots.append({"seconds": s.get("seconds"), "size": size if size in SIZES else "medium",
                       "camera": camera if camera in CAMERAS else "static frame", "cast": cast[:4],
-                      "start": text(s.get("start")), "action": text(s.get("action"), 400), "end": text(s.get("end"), 400)})
+                      "start": text(describe_style(text(s.get("start")))), "action": text(s.get("action"), 400),
+                      "end": text(describe_style(text(s.get("end"), 400)), 400)})
     if not shots:
         return None
     shots = shots[:max(n, 1) + 2]
@@ -253,7 +319,8 @@ def scene_count(seconds):
 
 
 def cast_lines(cast):
-    return "\n".join(f"- {c['name']}: {c['spec'] or 'an existing character with its own reference picture'}" for c in cast)
+    return "\n".join(f"- {c['name']} ({c.get('kind', 'person')}): {c['spec'] or 'an existing character with its own reference picture'}"
+                     for c in cast)
 
 
 def add_scenes(outline, parts, seconds):
@@ -276,6 +343,7 @@ def run_outline(job):
     idea = plain_names(p["prompt"])
     update(job["id"], stage="Reading your prompt", progress=0.01)
     brief = read_brief(job, idea)
+    idea = describe_style(idea)  # from here on the planner works from the style, not from a studio's name
     seconds, size = settle(p, brief)
     wishes = stated_lines(brief)
     given = [e["name"] for e in mentioned(p["prompt"]) if e["kind"] == "character"]
@@ -283,11 +351,12 @@ def run_outline(job):
     beats = n > PART_LIMIT
     n_parts = min(math.ceil(n / PART_LIMIT), 2 * PART_LIMIT) if beats else n
     update(job["id"], stage="Writing the story", progress=0.02)
-    brief = (f"IDEA: {idea}\nLENGTH: {seconds} seconds\nPARTS: exactly {n_parts}"
+    asked = (f"IDEA: {idea}\nLENGTH: {seconds} seconds\nPARTS: exactly {n_parts}"
              + (f"\nGIVEN CAST: {', '.join(given)}" if given else "") + wishes)
-    story = ask_json(job, STORY_SYSTEM + (BEATS_NOTE if beats else ""), brief,
+    story = ask_json(job, STORY_SYSTEM + (BEATS_NOTE if beats else ""), asked,
                      lambda d: clean_story(d, n_parts, given, beats), "Story")
-    outline = {"title": story["title"], "logline": story["logline"], "look": story["look"], "cast": story["cast"],
+    outline = {"title": story["title"], "logline": story["logline"], "look": keep_stated(describe_style(story["look"]), brief),
+               "cast": story["cast"],
                "places": [], "scenes": []}
     film = f"FILM: {outline['title']}. {outline['logline']}\nLOOK: {outline['look']}\nCAST:\n{cast_lines(outline['cast'])}{wishes}"
     if beats:
