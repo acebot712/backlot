@@ -27,10 +27,10 @@ from pathlib import Path
 from . import models
 from .elements import mentioned
 from .errors import Refused
-from .extend import extend_params
+from .extend import extend_params, unavailable
 from .jobs import drop_waiting, enqueue, jobs
 from .outline import MAX_SECONDS, MIN_SECONDS, SHOT_MAX, SHOT_MIN
-from .presets import check_video_settings, video_dims
+from .presets import check_video_settings
 from .settings import IMAGE_DIR, STATE_FILE, VIDEO_DIR
 from .storage import write_json
 
@@ -562,14 +562,28 @@ def revise(film, s, n, action=None, camera=None, seconds=None):
     advance(film)
 
 
-def can_extend(film):
-    """Whether a Shot of this Film can be made longer from its last moment: LTX-2.5 does that, at the sizes its
-    distilled extend renders (extend.py)."""
-    set_ = film["settings"]
-    if set_["video_model"] != "ltx" or not set_["size"]:
-        return False
-    w, h = video_dims({"size": set_["size"], "res": set_["res"]})
-    return w % 64 == 0 and h % 64 == 0
+LENGTH_INSTEAD = " Change the Shot's length instead: its video is then made again."
+
+
+def cannot_extend(film, s, n):
+    """Why this Shot cannot be made longer from its last moment, as a sentence, or None when it can (call with flock
+    held). The Film's own reasons come first: it has no video yet, another Model than LTX-2.5 made it, or it is already
+    as long as its Model's longest clip. Whether the video itself can be extended is extend.py's answer."""
+    st = film["steps"].get(f"video:{s}.{n}") or {}
+    if st.get("was"):
+        return "That Shot is being made longer right now. Try again when it finishes."
+    if not st.get("file"):
+        return "This Shot has no video yet."
+    model = models.MODELS[film["settings"]["video_model"]]
+    if film["settings"]["video_model"] != "ltx":
+        return f"{model['name']} cannot add seconds to a clip it made." + LENGTH_INSTEAD
+    why = unavailable(jobs.get(st["job"]))
+    if why:
+        return why.rstrip(".") + "." + LENGTH_INSTEAD
+    longest = models.can("video", film["settings"]["video_model"])["max_seconds"]
+    if shot_at(film, s, n)["seconds"] >= longest:
+        return f"This Shot is already as long as {model['name']} makes a clip ({longest} seconds)."
+    return None
 
 
 def finished_video(film, s, n):
@@ -596,9 +610,9 @@ def extend_shot(film, s, n, seconds, prompt=""):
     fails or is cancelled the Shot keeps the video it had."""
     with flock:
         st = finished_video(film, s, n)
-        if not can_extend(film):
-            raise Refused(400, "A Shot can be made longer only in a Film rendered by LTX-2.5 at 720p (16:9, 9:16 or 1:1) or at "
-                               "1080p in 16:9. Change the Shot's length instead: its video is then made again.")
+        why = cannot_extend(film, s, n)
+        if why:
+            raise Refused(400, why)
         if live(film, "join"):
             raise Refused(409, "The Film is being joined right now. Try again when it finishes.")
         shot, longest = shot_at(film, s, n), models.can("video", film["settings"]["video_model"])["max_seconds"]
@@ -633,7 +647,6 @@ def film_view(film):
         v["brief"] = film.get("brief")
         v["error"] = v["error"] or film.get("note", "")  # a note: something the Creator asked for did not happen, the Film is fine
         v["cameras"], v["shot_seconds"] = list(CAMERA_WORDS), shot_seconds(film)  # what a Shot can be changed to
-        v["can_extend"] = can_extend(film)
         v["can_end"] = takes_end(film)  # whether a Shot can be given a last frame (the video Model takes one)
         o = film["outline"]
         v["video"] = f"/files/videos/{film['video']}" if film["video"] else None
@@ -660,7 +673,8 @@ def film_view(film):
                 frames[0] += done(film, f"start:{at}") + (done(film, f"end:{at}") if ending else 0)
                 vids[1] += 1
                 vids[0] += done(film, f"video:{at}")
-                shots.append(dict(shot, end=ending, start_url=url(f"start:{at}"), end_url=url(f"end:{at}") if ending else None,
+                why = cannot_extend(film, s, n)  # whether "Make longer" works on this Shot, and the reason when not
+                shots.append(dict(shot, extend={"ok": why is None, "why": why or ""}, end=ending, start_url=url(f"start:{at}"), end_url=url(f"end:{at}") if ending else None,
                                   video_url=url(f"video:{at}", "videos"),
                                   start_state=state(f"start:{at}"), end_state=state(f"end:{at}") if ending else None,
                                   video_state=state(f"video:{at}")))

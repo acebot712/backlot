@@ -141,11 +141,8 @@ async function deleteFilm(id) {
 }
 const retakeFilmShot = (id, s, n) => act(`/api/films/${id}/take-again`, { scene: s, shot: n }, 'Taking that Shot again, then joining the film.');
 async function extendFilmShot(id, s, n) {
-  const f = films.find(x => x.id === id);
-  if (!f.can_extend) {  // say why, and what does work
-    toast('A Shot can be made longer only in a film rendered by LTX-2.5 at Medium size (wide, tall or square). Use Change Shot to set a new length: the Shot is then made again.', '', null, 9000);
-    return;
-  }
+  const can = films.find(x => x.id === id).scenes[s].shots[n].extend || { ok: true };
+  if (!can.ok) { toast(can.why, '', null, 9000); return; }  // the studio's own reason, and what does work
   const said = await askText('Make this Shot longer', 'Whole seconds to add, 1 to 20', 'Make longer', false, '2');
   if (said === null || said === undefined) return;
   const seconds = Number(said);

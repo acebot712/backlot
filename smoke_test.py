@@ -1142,7 +1142,10 @@ def film_checks(videos):
         grew = until(big["id"], ("done", "failed"))
         b2 = [(sh["start_url"], sh["video_url"], sh["seconds"]) for sh in grew["scenes"][0]["shots"]]
         out.append(check("film: a finished Shot can be taken again or made longer, and the Film is joined again around it",
-                         big["status"] == "done" and big["can_extend"] is True and f["can_extend"] is False and small_extend[0] == 400
+                         big["status"] == "done" and big["scenes"][0]["shots"][0]["extend"] == {"ok": True, "why": ""}
+                         and f["scenes"][0]["shots"][0]["extend"]["ok"] is False and "720p" in f["scenes"][0]["shots"][0]["extend"]["why"]
+                         and "Change the Shot's length instead" in f["scenes"][0]["shots"][0]["extend"]["why"]
+                         and small_extend == (400, f["scenes"][0]["shots"][0]["extend"]["why"]) and "can_extend" not in big
                          and took["status"] == "done" and b1[0] == b0[0] and b1[1][0] == b0[1][0] and b1[1][1] not in (None, b0[1][1])
                          and took["video"] not in (None, big["video"])
                          and grew["status"] == "done" and b2[1] == b1[1] and b2[0][1] not in (None, b1[0][1]) and b2[0][2] == b1[0][2] + 2

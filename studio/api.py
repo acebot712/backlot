@@ -154,7 +154,7 @@ def take_film_shot_again(film_id: str, r: FilmTakeReq):
 
 @app.post("/api/films/{film_id}/extend")
 def extend_film_shot(film_id: str, r: FilmExtendReq):
-    """Make one finished Shot longer from its last moment (see the Film's "can_extend"), then join the Film again."""
+    """Make one finished Shot longer from its last moment (each Shot's "extend" says whether it can, and why not), then join the Film again."""
     film = films.film_or_404(film_id)
     films.extend_shot(film, r.scene, r.shot, r.seconds, r.prompt)
     return films.film_view(film)

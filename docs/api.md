@@ -99,7 +99,7 @@ once its Storyboard is drawn).
 3. Approve: `POST /api/films/{id}/approve`. Each Shot renders, then the Film is joined; `video` is its URL.
 
 Afterwards `POST /api/films/{id}/take-again` `{"scene", "shot"}` renders one Shot again, and
-`POST /api/films/{id}/extend` `{"scene", "shot", "seconds"}` makes one longer where the Film's `can_extend` is true.
+`POST /api/films/{id}/extend` `{"scene", "shot", "seconds"}` makes one longer; each Shot's `extend` (`{"ok", "why"}`) says whether it can be, and why not.
 Only what depends on a change is made again. `POST /api/films/{id}/stop` and `/resume` stop and carry on;
 `DELETE /api/films/{id}` removes the Film and keeps what it made.
 
