@@ -1,5 +1,7 @@
 # Backlot
 
+[![Smoke test](https://github.com/acebot712/backlot/actions/workflows/smoke-test.yml/badge.svg?branch=master)](https://github.com/acebot712/backlot/actions/workflows/smoke-test.yml)
+
 **A private image and video studio that runs entirely on your Mac.** Make images, edit them, and direct short films with open models. No Backlot account, no credits, no cloud: nothing you make leaves your machine.
 
 <!-- DEMO -->
