@@ -20,7 +20,9 @@ def queue_edit(job_id, instruction, quality, mask):
         raise Refused(400, "Describe the edit, or paint over something to remove it.")
     if any(j.get("params", {}).get("edit_of") == job_id and j["status"] in ("queued", "running") for j in jobs.values()):
         raise Refused(400, "This image already has an edit in progress.")
-    quality = models.offered_quality("flux", quality)  # every Edit is made by FLUX Klein, whichever Model made the picture
+    runs_at = models.offered_quality("flux", quality)  # every Edit is made by FLUX Klein, whichever Model made the picture
+    changes = [] if runs_at == quality else ["FLUX Klein cannot make Best detail on this Mac, so this change is made at Quick."]
+    quality = runs_at
     change = instruction.rstrip(".") if instruction else REMOVE_INSTRUCTION
     prompt = (f"In <ref_image_0>, {change}. "
               "Keep everything else in the image unchanged: composition, lighting, colors and all other details.")
@@ -28,7 +30,7 @@ def queue_edit(job_id, instruction, quality, mask):
               "refs": [str(IMAGE_DIR / root["result"]["file"])], "edit_of": job_id, "instruction": instruction or "Remove"}
     if mask:
         params["mask"] = library.save_mask(mask)
-    return enqueue("image", params, -1, resolve("image", params))
+    return enqueue("image", params, -1, resolve("image", params), changes=changes)
 
 
 def set_version(root, idx):

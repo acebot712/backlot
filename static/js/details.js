@@ -59,6 +59,7 @@ export function settingsRows(job) {
     ['Start frame', p.image ? pics([p.image]) : '', true], ['End frame', p.end_image ? pics([p.end_image]) : '', true],
     ['Look reference', p.look_image ? pics([p.look_image]) : '', true], ['Element pictures', guides.filter(g => g !== p.look_image).length ? pics(guides.filter(g => g !== p.look_image)) : '', true],
     ['Painted area', p.mask ? 'Only the painted part was changed' : ''],
+    ['Changed for you', (job.changes || []).join(' ')],
     ['Collections', (job.collections || []).join(', ')],
     ['Asked', when(job.created)], ['Started', when(job.started)], ['Finished', job.finished && !isActive(job) ? when(job.finished) : ''], ['Took', took(job) ? fmtTime(took(job)) : ''],
     ['Job id', job.id, false, true],

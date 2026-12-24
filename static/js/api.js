@@ -23,10 +23,18 @@ export async function api(path, opts = {}) {
 // One hook on every JSON request the page sends: before(method, path, body) may return a changed body. The Collections
 // sidebar uses it to file whatever is made into the open Collection, wherever in the page it was started.
 export const outgoing = { before: null };
-const send = method => (path, body) => {
+// And one on every answer: a Job that was changed to make it runnable (a quality this Mac cannot make becomes Quick)
+// carries the sentences in "changes". said(sentence) shows each once per request, wherever in the page it was started.
+export const incoming = { said: null };
+function tell(answer) {
+  const jobs = Array.isArray(answer) ? answer : [answer];
+  if (incoming.said) new Set(jobs.flatMap(j => (j && j.changes) || [])).forEach(s => incoming.said(s));
+  return answer;
+}
+const send = method => async (path, body) => {
   body = body || {};
   if (outgoing.before) body = outgoing.before(method, path, body) || body;
-  return api(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  return tell(await api(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
 };
 export const post = send('POST');
 export const patch = send('PATCH');

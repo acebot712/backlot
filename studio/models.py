@@ -352,6 +352,11 @@ def refused_word(prompt):
     return next((w for w in REFUSED_WORDS if f" {w} " in text), None)
 
 
+def rates_said(rates):
+    """Frame rates as words: 24, 25 or 30."""
+    return ", ".join(str(r) for r in rates[:-1]) + (" or " if len(rates) > 1 else "") + str(rates[-1])
+
+
 def offered_quality(model, quality):
     """The quality a picture is made at: the one asked for, or Quick where this Mac cannot make it (FLUX Klein's Best
     detail without its base model)."""
@@ -377,6 +382,11 @@ def _admit_image(p):
                            f"\"{style}\". Choose Auto or one of: {', '.join(can['looks']) or 'none'}. FLUX Klein draws every Look.")
     if len(refs) > can["refs"]:
         raise Refused(400, f"Use at most {can['refs']} reference images.")
+    model, quality = p.get("model") or DEFAULT["image"], p.get("quality") or "fast"
+    if offered_quality(model, quality) != quality:  # a quality this Mac cannot make: made at Quick, and said
+        p["quality"] = offered_quality(model, quality)
+        return [f"{name} cannot make Best detail on this Mac, so this one is made at Quick."]
+    return []
 
 
 def _admit_video(p):
@@ -398,19 +408,23 @@ def _admit_video(p):
         seconds = 0.0  # not a number: the caller's own check says so
     if (p.get("res") or "720p") not in can["sizes"] or seconds > can["max_seconds"]:
         raise Refused(400, f"{name} makes clips of up to {can['max_seconds']} seconds, at {' or '.join(can['sizes'])}.")
+    rates = can["fps"]
+    if len(rates) == 1:  # a Model with one frame rate makes its clips at it whatever is asked, so that is what is stored
+        p["fps"] = rates[0]
+    elif "fps" in p and p["fps"] not in rates:
+        raise Refused(400, f"Frame rate must be {rates_said(rates)}.")
+    return []
 
 
 def admit(kind, params):
     """Check a request against the Model it names and against what is on this Mac. Returns the params as they will run
     and a sentence for each thing that was changed to make it runnable; raises Refused (HTTP 400) with a plain sentence
-    when it cannot run. Nothing is changed yet: the frame rate and quality changes are step 3 of .scratch/model-capability."""
+    when it cannot run. Two things are changed: a quality this Mac cannot make becomes Quick (with a sentence), and a
+    Model with one frame rate gets that rate (without one: the Creator never chose it)."""
     p = dict(params or {})
-    if kind == "image":
-        _admit_image(p)
-    elif kind == "video":
-        _admit_video(p)
+    changes = _admit_image(p) if kind == "image" else _admit_video(p) if kind == "video" else []
     require(kind, p)
-    return p, []
+    return p, changes
 
 
 # ---------------------------------------------------------------- what a stored Job was

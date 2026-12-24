@@ -1297,6 +1297,11 @@ def main():
         wp = {"size": "16:9", "res": "480p", "quality": "draft", "seconds": "2"}
         wd, wf = wan_graph(wp, 1, "x", "a.png", "b.png"), wan_graph(dict(wp, quality="final"), 1, "x", "a.png")
         wj = wait(call("/api/video", {"prompt": "a test clip", "seconds": "2", "model": "wan", "image": wstart})[0]["id"])
+        fj = call("/api/video", {"prompt": "she turns", "model": "wan", "image": wstart, "fps": 30, "seconds": "3", "res": "480p"})[0]
+        results.append(check("a Wan 2.2 clip is stored at Wan's own 16 frames a second whatever is asked; LTX-2.5 keeps the rate asked and refuses others",
+                             fj["params"]["fps"] == 16 and "changes" not in fj
+                             and http_error(lambda: call("/api/video", {"prompt": "x", "fps": 16}))[0] == 400
+                             and call("/api/video", {"prompt": "x", "fps": 30})[0]["params"]["fps"] == 30, json.dumps(fj["params"])))
         results.append(check("Wan 2.2 video model: start frame required, 4-step preview and full final graphs",
                              (wan_frames("2"), wan_frames("auto"), wan_frames("5")) == (33, 81, 81)
                              and wd["i2v"]["class_type"] == "WanFirstLastFrameToVideo" and wd["i2v"]["inputs"]["length"] == 33

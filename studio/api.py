@@ -206,12 +206,17 @@ def check_count(count):
         raise HTTPException(400, "Count must be 1 to 4.")
 
 
-def queue_copies(kind, r):
-    """Queue r.count Generations of one image or video request; a fixed seed counts up from the given one."""
-    params = r.model_dump(exclude={"count", "workflow", "collections"})
+def asked(r):
+    """The settings of one image or video request, as a Job keeps them."""
+    return r.model_dump(exclude={"count", "workflow", "collections"})
+
+
+def queue_copies(kind, r, params, changes):
+    """Queue r.count Generations of one image or video request, with the params and changes models.admit gave for it;
+    a fixed seed counts up from the given one."""
     run = resolve(kind, params)
     workflow = r.workflow.model_dump() if r.workflow else None
-    return [filed(enqueue(kind, params, r.seed + i if r.seed >= 0 else -1, run, workflow=workflow), r.collections)
+    return [filed(enqueue(kind, params, r.seed + i if r.seed >= 0 else -1, run, workflow=workflow, changes=changes), r.collections)
             for i in range(r.count)]
 
 
@@ -231,14 +236,14 @@ def new_image(r: ImageReq):
         raise HTTPException(400, "Prompt is empty.")
     if (r.size not in IMAGE_SIZES and r.size != "ref") or r.quality not in ("draft", "fast", "max"):
         raise HTTPException(400, "Unknown size or quality.")
-    models.admit("image", r.model_dump())  # what this Model takes and makes, and whether it is on this Mac
+    params, changes = models.admit("image", asked(r))  # what this Model takes and makes, and whether it is on this Mac
     if r.size == "ref" and not r.refs:
         raise HTTPException(400, "\"Match first reference\" needs at least one reference image.")
     for f in r.refs:
         if not Path(f).is_file():
             raise HTTPException(400, f"Reference image not found: {f}")
     check_count(r.count)
-    return queue_copies("image", r)
+    return queue_copies("image", r, params, changes)
 
 
 @app.post("/api/video")
@@ -247,11 +252,11 @@ def new_video(r: VideoReq):
         raise HTTPException(400, "Prompt is empty.")
     check_video_settings(r.model_dump())
     check_count(r.count)
-    models.admit("video", r.model_dump())  # what this Model takes and makes, and whether it is on this Mac
+    params, changes = models.admit("video", asked(r))  # what this Model takes and makes, and whether it is on this Mac
     for f, label in ((r.image, "Start image"), (r.end_image, "End frame"), (r.look_image, "Look reference")):
         if f and not Path(f).is_file():
             raise HTTPException(400, f"{label} not found.")
-    return queue_copies("video", r)
+    return queue_copies("video", r, params, changes)
 
 
 @app.post("/api/director/plan", deprecated=True)  # the old way to plan one Shot: POST /api/films does it now (ADR 0004)

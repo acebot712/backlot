@@ -20,17 +20,8 @@ async function animateJob(id) {
 function reuse(id) { app.closeViewer(); app.loadFromJob(store.byId[id]); }
 
 // The same request again with a new seed: a variation, or a restyle with another Look.
-// A picture made at a quality its model no longer offers here (FLUX Klein's Best detail without its base model) is made
-// again at Quick, and says so, instead of being refused with nothing on screen to change.
-function offeredQuality(type, body) {
-  if (type !== 'image') return body;
-  const m = (store.opt.image_models || []).find(x => x.id === (body.model || 'flux')), q = m && m.can && m.can.qualities;
-  if (!q || q.includes(body.quality || 'fast')) return body;
-  toast(`${m.name} cannot make Best detail on this Mac, so this one is made at Quick.`);
-  return { ...body, quality: 'fast' };
-}
 async function remake(job, changes) {
-  const body = offeredQuality(job.type, { ...job.params, seed: -1, count: 1, ...changes });
+  const body = { ...job.params, seed: -1, count: 1, ...changes };
   if (job.type === 'director') return post('/api/director/render', { ...body, plan_id: null });
   delete body.edit_of; delete body.instruction; delete body.mask;
   return post('/api/' + job.type, body);
@@ -72,7 +63,7 @@ async function retryJob(id) {
     if (job.type === 'plan') await post('/api/director/plan', p);
     else if (job.type === 'director') await post('/api/director/render', { ...p, retry_of: id });
     else if (p.edit_of) await post(`/api/jobs/${p.edit_of}/edit`, { instruction: p.instruction, quality: p.quality });
-    else await post('/api/' + job.type, offeredQuality(job.type, p));
+    else await post('/api/' + job.type, p);
     await del(`/api/jobs/${id}`); refresh();
   } catch (e) { fail(e); }
 }

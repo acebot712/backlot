@@ -121,8 +121,9 @@ def check_video_settings(p):
         raise Refused(400, "Unknown aspect ratio, resolution or quality.")
     if p["res"] == "320p" and p.get("model", "ltx") == "ltx":
         raise Refused(400, "The Draft size is for Wan 2.2. LTX-2.5 starts at 480p.")
-    if p["fps"] not in (24, 25, 30):
-        raise Refused(400, "Frame rate must be 24, 25 or 30.")
+    rates = models.can("video", p.get("model"))["fps"]
+    if len(rates) > 1 and p["fps"] not in rates:  # a Model with one frame rate uses it whatever is asked (models.admit)
+        raise Refused(400, f"Frame rate must be {models.rates_said(rates)}.")
     if p["seconds"] != "auto":
         try:
             s = float(p["seconds"])

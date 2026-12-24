@@ -221,24 +221,37 @@ def run():
                    and refusal("video", dict(VIDEO, model="wan", image="s.png", seconds=5, res="320p")) is None
                    and refusal("video", dict(VIDEO, res="320p")) == "LTX-2.5 makes clips of up to 20 seconds, at 480p or 720p or 1080p."
                    and refusal("video", dict(VIDEO, seconds="auto", res="1080p")) is None))
-    # every Model accepts what its own record says it makes (frame rates join this in step 3: see .scratch/model-capability)
+    models.use(models.everything)
+    wan_p, wan_said = models.admit("video", dict(VIDEO, model="wan", image="s.png", fps=24))
+    r.append(check("models: a Model with one frame rate stores that rate whatever is asked, and says nothing: the Creator never chose it",
+                   wan_p["fps"] == 16 and wan_said == [] and models.admit("video", dict(VIDEO, model="wan5b", fps=30))[0]["fps"] == 24
+                   and models.admit("video", dict(VIDEO, model="wan", image="s.png", fps=16))[0]["fps"] == 16))
+    r.append(check("models: a Model with several frame rates keeps the one asked and refuses any other",
+                   models.admit("video", dict(VIDEO, fps=30))[0]["fps"] == 30
+                   and refusal("video", dict(VIDEO, fps=16)) == "Frame rate must be 24, 25 or 30."
+                   and models.rates_said([16]) == "16" and models.rates_said([24, 30]) == "24 or 30"))
+    # every Model accepts what its own record says it makes
     own = {}
     for k, m in models.MODELS.items():
         if m["kind"] == "video":
             base = dict(VIDEO, model=k, image="s.png" if m["can"]["start"] else None)
-            own[k] = [refusal("video", dict(base, res=s, seconds=m["can"]["max_seconds"])) for s in m["can"]["sizes"]]
+            own[k] = [refusal("video", dict(base, res=s, seconds=m["can"]["max_seconds"], fps=f)) for s in m["can"]["sizes"] for f in m["can"]["fps"]]
         else:
             own[k] = [refusal("image", dict(IMAGE, model=k, quality=q, style=l)) for q in m["can"]["qualities"] for l in (m["can"]["looks"] or STYLES)]
-    r.append(check("models: every Model accepts every size, length, quality and Look its own record lists",
+    r.append(check("models: every Model accepts every size, length, frame rate, quality and Look its own record lists",
                    all(x is None for v in own.values() for x in v), str({k: [x for x in v if x] for k, v in own.items() if any(v)})))
 
     models.use(models.only("flux", "ltx"))
     r.append(check("models: a request for a Model that is not here is refused with that Model's sentence",
-                   refusal("image", dict(IMAGE, quality="max")) == models.message("flux_base")
-                   and refusal("image", dict(IMAGE, model="noobai")) == "NoobAI-XL is not installed on this Mac."
+                   refusal("image", dict(IMAGE, model="noobai")) == "NoobAI-XL is not installed on this Mac."
                    and refusal("video", dict(VIDEO, model="wan", image="s.png")) == "Wan 2.2 is not installed on this Mac."
                    and refusal("plan", {}) == models.message("planner") and refusal("outline", {}) == models.message("planner")
                    and refusal("image", IMAGE) is None and refusal("director", {}) is None and refusal("assemble", {}) is None))
+    made, said = models.admit("image", dict(IMAGE, quality="max"))
+    kept, quiet = models.admit("image", dict(IMAGE, quality="draft"))
+    r.append(check("models: Best detail without the base model is made at Quick and says so, instead of being refused",
+                   made["quality"] == "fast" and said == ["FLUX Klein cannot make Best detail on this Mac, so this one is made at Quick."]
+                   and kept["quality"] == "draft" and quiet == [] and models.loads("image", made) == ("flux",)))
     r.append(check("models: what a Model cannot do is said before whether it is installed",
                    "add a start frame" in (refusal("video", dict(VIDEO, model="wan")) or "")))
 

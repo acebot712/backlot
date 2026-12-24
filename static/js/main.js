@@ -5,9 +5,9 @@
 // Layers: core modules (app, api, store, catalog, ui, jobs, marks, poll) import only each other and
 // never a feature; feature modules import only core and reach each other through app.
 import { app, provide } from './app.js';
-import { post } from './api.js';
+import { incoming, post } from './api.js';
 import { store, loadOptions, loadElements } from './store.js';
-import { $, ask, closePop, pop, copyText, zoom } from './ui.js';
+import { $, ask, closePop, pop, copyText, toast, zoom } from './ui.js';
 import { isActive } from './jobs.js';
 import { refresh, onRefresh } from './poll.js';
 import * as composer from './composer.js';
@@ -25,6 +25,8 @@ import './sidebar.js';
 import './select.js';
 import './tips.js';
 import './details.js';
+
+incoming.said = s => toast(s);   // what the server changed to make a request runnable, said where the Creator is
 
 async function quitStudio() {
   const busy = store.jobs.some(isActive);

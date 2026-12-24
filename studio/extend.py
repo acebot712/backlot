@@ -1,4 +1,5 @@
 """Extend: a finished video made longer from its last moment. The result is a new Generation; the source is unchanged."""
+from . import models
 from .elements import plain_names
 from .errors import Refused
 from .jobs import jobs
@@ -43,4 +44,4 @@ def extend_params(job_id, seconds, prompt):
     seconds = int(seconds) if float(seconds).is_integer() else seconds
     return {"prompt": plain_names(desc) if desc else base, "description": desc, "extend_of": job_id,
             "extend_source": str(path), "extend_seconds": seconds,
-            "size": sp.get("size", "16:9"), "res": sp.get("res") or "720p", "fps": video_fps(sp), "quality": "draft"}
+            "size": sp.get("size", "16:9"), "res": sp.get("res") or "720p", "fps": models.facts(src)["fps"], "quality": "draft"}

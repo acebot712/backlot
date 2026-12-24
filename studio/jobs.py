@@ -41,9 +41,9 @@ def update(job_id, **kw):
     save_state()
 
 
-def enqueue(kind, params, seed, run=None, front=False, workflow=None):
+def enqueue(kind, params, seed, run=None, front=False, workflow=None, changes=None):
     """Queue a Job. workflow ({"id", "name", "step", "group", "total", "plan"}) marks it as one step of a workflow (see
-    workflows). A Job whose Model is not on this Mac is refused here, before it is queued (models.py)."""
+    workflows). changes: sentences saying what was changed to make the request runnable. A Job whose Model is not on this Mac is refused here, before it is queued (models.py)."""
     if kind != "outline":  # an Outline was never checked: step 3 of .scratch/model-capability does it with the rest of a Film
         models.require(kind, params)
     job_id = uuid.uuid4().hex
@@ -53,6 +53,8 @@ def enqueue(kind, params, seed, run=None, front=False, workflow=None):
         job["run"] = run
     if workflow:
         job["workflow"] = workflow
+    if changes:  # what was changed to make the request runnable, a sentence each (models.admit)
+        job["changes"] = list(changes)
     with lock:
         jobs[job_id] = job
         if front:  # runs next, after the job in progress (never at the same time)

@@ -62,7 +62,7 @@ ENUMS = {  # request shape -> field -> allowed values
     "EnhanceReq": {"kind": ["image", "video"]},
 }
 NOTES = {  # request shape -> field -> what the bare type does not say
-    "VideoReq": {"seconds": 'A string: "1" to "20", or "auto".', "fps": "24, 25 or 30.",
+    "VideoReq": {"seconds": 'A string: "1" to "20", or "auto".', "fps": "24, 25 or 30 for LTX-2.5. A Model with one frame rate uses its own, whatever is sent.",
                  "image": "Absolute path of a start frame (POST /api/upload gives one for a file of yours)."},
     "DirectorReq": {"seconds": 'A string: "1" to "20", or "auto".'},
     "RenderReq": {"seconds": 'A string: "1" to "20", or "auto".', "plan": "The plan Job\'s result.plan, edited or not.",
