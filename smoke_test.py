@@ -776,7 +776,8 @@ print("RESULT " + json.dumps({"one": {"calls": one_calls, "seconds": m["seconds"
                                                                                       "the hunter fires a single shot", "a single shot of espresso", "a story in three scenes")],
                                       "wan_calls": len(sent) - n2, "action_kept": len(outline.clean_one(dict(one, shot=dict(one["shot"], action="beat " * 150)), [], [], 12)["shot"]["action"]),
                                       "empty_cast": bool(outline.clean_one(dict(one, cast=[], shot=dict(one["shot"], cast=[])), [], [], 8)),
-                                      "rules": all(x in outline.ONE_SYSTEM for x in ("BEFORE", "The ending first", "end of the camera move", "CHECK BEFORE ANSWERING"))},
+                                      "rules": all(x in outline.ONE_SYSTEM for x in ("BEFORE", "The ending first", "end of the camera move", "CHECK BEFORE ANSWERING"))
+                                               and all("alone and at rest" in x for x in (outline.ONE_SYSTEM, outline.STORY_SYSTEM))},
                               "own": {"cast": g["cast"], "places": g["places"], "scene_place": g["scenes"][0]["place"], "asked": sent[n_before + 1]["brief"],
                                       "named": [[pl["name"] for pl in g2["places"]], g2["places"][0]["spec"], g2["scenes"][0]["shots"][0]["cast"]],
                                       "lines": outline.cast_lines(g["cast"])},

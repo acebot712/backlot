@@ -23,3 +23,9 @@ Built 2026-12-23 on stand-ins and canned planner replies. The real check against
 - The Shot's action may be up to 900 characters (timed beats for the whole length); a story Shot's stays at 400.
 - The last frame is the end of the camera move with the earned change, as Director has it.
 - A moment may have no one in it, and uses only the first saved location named.
+
+Real run, 2026-12-23: "One continuous shot, 8 seconds: a small red fox noses a dark lantern in a snowy pine forest at dusk, and it lights up. Hand-painted storybook style." at 480p Preview on LTX-2.5, length and shape left to the prompt. One Scene, one Shot of 8 s with a last frame, in 725 s (12.1 min): Outline 39 s in two planner calls, cast picture 120 s, place 85 s, first frame 69 s, last frame 72 s, video 337 s, join 3 s. The brief read seconds 8, one_moment true and the medium. The action came back as three timed beats covering the 8 s, and the video follows them: the fox noses the lantern, it lights, the fox draws back. The look held.
+
+Fault seen: the planner wrote the fox's cast spec as "standing on hind legs holding a wooden lantern", so its reference picture is an upright fox holding a lit lantern, and the Shot shows that (the story path in ticket 09's real check gave a fox on four legs and made the lantern its own cast member). The first frame also shows the lantern faintly lit, against the "before" rule. Both planner prompts now say a cast spec describes the character alone and at rest, and that an object the story turns on is its own cast member. Not yet re-run.
+
+Still open: the same idea as a Director Shot, for the owner to compare.

@@ -65,6 +65,7 @@ RULES
 - Give the story a beginning, a turn and an ending the pictures can show without words. Prefer action and reaction to talk.
 - Two to four characters unless the idea asks for more. Every person is an adult unless the idea says otherwise. A character keeps its kind: an animal in the idea is that animal, with its own body and the way it stands and moves, wearing nothing unless the idea says so, never a person in costume. A name in GIVEN CAST marked (an object) is a thing, with kind object. Characters named in GIVEN CAST already exist: list them in cast with exactly that name and an empty spec.
 - Keep every subject, place and event the idea gives. Decide everything left open.
+- A cast spec describes the character alone and at rest: what it looks like, never its pose, what it does in the story, or a story object it holds. An object the story turns on (a lantern, a key, a letter) is its own cast member of kind object.
 - A studio, film or series the idea mentions is a request for a visual style only. Invent your own characters, places and story; never use the characters, titles or places of an existing film or series.
 - Places named in GIVEN PLACES already exist, each with its own picture. Set the parts that happen there in them, using exactly that place_name, and use every given place at least once.
 - Lines under STATED BY THE WRITER are fixed for the whole film: the look sentence keeps the stated MEDIUM and LOOK in the writer's words, and every part's light follows a stated LIGHT."""
@@ -103,6 +104,7 @@ RULES
 - end: the same place, characters, light and style as start, seen at the end of the camera move, with only the earned change. Leave it empty when the ending need not be exact.
 - One to three characters unless the idea asks for more. Every person is an adult unless the idea says otherwise. A character keeps its kind: an animal in the idea is that animal, with its own body and the way it stands and moves, wearing nothing unless the idea says so, never a person in costume. A name in GIVEN CAST marked (an object) is a thing, with kind object. Characters named in GIVEN CAST already exist: list them in cast with exactly that name and an empty spec.
 - A place named in GIVEN PLACES already exists with its own picture: set the shot there, using exactly that place_name.
+- A cast spec describes the character alone and at rest: what it looks like, never its pose, what it does in the story, or a story object it holds. An object the story turns on (a lantern, a key, a letter) is its own cast member of kind object.
 - A studio, film or series the idea mentions is a request for a visual style only. Invent your own characters and place; never use the characters, titles or places of an existing film or series.
 - Lines under STATED BY THE WRITER are fixed: the look sentence keeps the stated MEDIUM and LOOK in the writer's words, light follows a stated LIGHT, and the camera follows a stated CAMERA where one from the list fits.
 - Keep every subject, place and event the idea gives. Decide everything left open as one concrete plan.
