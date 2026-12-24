@@ -9,14 +9,14 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import director, edits, elements, films, installed, library, media, pipeline, recipes, scenes, wan
+from . import director, edits, elements, films, library, media, models, pipeline, recipes, scenes
 from .errors import Refused
 from .extend import extend_estimate, extend_params
-from .flux import comfy_up, model_installed, prompt_refusal
+from .flux import comfy_up
 from .jobs import enqueue, jobs, lock, planned_order, update, workflows
 from .llm import ENHANCE_SYSTEM
-from .presets import (ASPECTS, CAMERAS, COLORS, GENRES, IMAGE_MODELS, IMAGE_SIZES, LANGUAGES, STYLES, TEMPOS, VIDEO_MODELS, VIDEO_SIZES,
-                      check_video_settings, image_can, look_ok, model_guide, resolve, video_can)
+from .presets import (ASPECTS, CAMERAS, COLORS, GENRES, IMAGE_SIZES, LANGUAGES, STYLES, TEMPOS, VIDEO_SIZES, check_video_settings,
+                      resolve)
 from .settings import IMAGE_DIR, NAME, PORT, STATIC, TEST_MODE, UPLOAD_DIR, VIDEO_DIR
 
 app = FastAPI(title=NAME)
@@ -60,7 +60,7 @@ class ImageReq(Presets):
     size: str = "1:1"  # an aspect ratio, or "ref": match the first reference image
     count: int = 1
     quality: str = "fast"  # draft = distilled at storyboard speed, fast = distilled, max = base
-    model: str = "flux"  # an IMAGE_MODELS id; only FLUX Klein reads reference images
+    model: str = "flux"  # an image Model's id (models.py); only FLUX Klein reads reference images
     seed: int = -1
     refs: list[str] = []  # absolute paths of reference images, up to 10
     edit_of: str | None = None  # job id of the image being edited (its current version is ref 0)
@@ -76,7 +76,7 @@ class VideoReq(Presets):
     count: int = 1
     quality: str = "draft"  # draft = distilled, final = two-stage
     seconds: str = "4"  # 1 to 20, or "auto"
-    model: str = "ltx"  # a VIDEO_MODELS id; Wan 2.2 needs a start image
+    model: str = "ltx"  # a video Model's id (models.py); Wan 2.2 needs a start image
     seed: int = -1
     image: str | None = None  # absolute path of a start image (first frame)
     end_image: str | None = None  # last frame the video should arrive at
@@ -231,24 +231,9 @@ def new_image(r: ImageReq):
         raise HTTPException(400, "Prompt is empty.")
     if (r.size not in IMAGE_SIZES and r.size != "ref") or r.quality not in ("draft", "fast", "max"):
         raise HTTPException(400, "Unknown size or quality.")
-    if r.model not in IMAGE_MODELS:
-        raise HTTPException(400, "Unknown image model.")
-    if r.model != "flux":
-        name = IMAGE_MODELS[r.model]
-        if not image_can(r.model)["refs"] and (r.refs or r.size == "ref" or r.edit_of):
-            raise HTTPException(400, f"{name} makes images from text only. Remove the reference images, or use FLUX Klein.")
-        if not TEST_MODE and not model_installed(r.model):
-            raise HTTPException(400, f"{name} is not installed on this Mac.")
-        if prompt_refusal(r.model, r.prompt):
-            raise HTTPException(400, prompt_refusal(r.model, r.prompt))
-    if not look_ok(r.model, r.style):
-        can = image_can(r.model)
-        raise HTTPException(400, f"{IMAGE_MODELS[r.model]} draws {can.get('draws', 'its own look')} only, so it cannot make the Look "
-                                 f"\"{r.style}\". Choose Auto or one of: {', '.join(can['looks']) or 'none'}. FLUX Klein draws every Look.")
+    models.admit("image", r.model_dump())  # what this Model takes and makes, and whether it is on this Mac
     if r.size == "ref" and not r.refs:
         raise HTTPException(400, "\"Match first reference\" needs at least one reference image.")
-    if len(r.refs) > 10:
-        raise HTTPException(400, "Use at most 10 reference images.")
     for f in r.refs:
         if not Path(f).is_file():
             raise HTTPException(400, f"Reference image not found: {f}")
@@ -262,22 +247,7 @@ def new_video(r: VideoReq):
         raise HTTPException(400, "Prompt is empty.")
     check_video_settings(r.model_dump())
     check_count(r.count)
-    if r.model not in VIDEO_MODELS:
-        raise HTTPException(400, "Unknown video model.")
-    name, can = VIDEO_MODELS[r.model], video_can(r.model)  # what this model takes and makes (presets.VIDEO_CAN)
-    if can["start"] == "required" and not r.image:
-        raise HTTPException(400, f"{name} animates a picture: add a start frame, or use Wan 2.2 5B or LTX-2.5.")
-    if r.image and not can["start"]:
-        raise HTTPException(400, f"{name} does not take a start frame. Remove it, or use another model.")
-    if r.end_image and not can["end"]:
-        raise HTTPException(400, f"{name} does not take an end frame. Remove it, or use Wan 2.2 or LTX-2.5.")
-    if r.look_image and not can["look"]:
-        raise HTTPException(400, f"{name} does not take a look reference. Remove it, or use LTX-2.5.")
-    if r.res not in can["sizes"] or (r.seconds != "auto" and float(r.seconds) > can["max_seconds"]):
-        raise HTTPException(400, f"{name} makes clips of up to {can['max_seconds']} seconds, at {' or '.join(can['sizes'])}.")
-    if r.model != "ltx":
-        if not TEST_MODE and not wan.installed(r.model):
-            raise HTTPException(400, f"{name} is not installed on this Mac.")
+    models.admit("video", r.model_dump())  # what this Model takes and makes, and whether it is on this Mac
     for f, label in ((r.image, "Start image"), (r.end_image, "End frame"), (r.look_image, "Look reference")):
         if f and not Path(f).is_file():
             raise HTTPException(400, f"{label} not found.")
@@ -321,7 +291,7 @@ def enhance(r: EnhanceReq):
         raise HTTPException(400, "Kind must be image or video.")
     if len(r.prompt) > 4000:
         raise HTTPException(400, "That prompt is too long to enhance.")
-    if r.model and r.model not in (IMAGE_MODELS if r.kind == "image" else VIDEO_MODELS):
+    if r.model and not models.known(r.kind, r.model):
         raise HTTPException(400, "Unknown model.")
     return enqueue("enhance", {"prompt": r.prompt.strip(), "kind": r.kind, "model": r.model}, -1, front=True)
 
@@ -356,17 +326,12 @@ def create_film(r: FilmReq):
         raise HTTPException(400, "Describe the film.")
     if r.seconds is not None and not 4 <= r.seconds <= 3 * 60 * 60:
         raise HTTPException(400, "A Film is from 4 seconds to 3 hours long.")
-    if r.video_model not in VIDEO_MODELS:
-        raise HTTPException(400, "Unknown video model.")
     settings = {"seconds": r.seconds, "size": r.size, "res": r.res, "fps": r.fps, "quality": r.quality,
                 "video_model": r.video_model, "auto": r.auto}
+    models.can("video", r.video_model)  # an unknown Model is refused before its settings are read
     check_video_settings(dict(settings, seconds="4", size=r.size or "16:9", model=r.video_model))
-    if r.video_model != "ltx":
-        name = VIDEO_MODELS[r.video_model]
-        if r.res == "1080p":
-            raise HTTPException(400, f"{name} makes Shots at 720p or smaller.")
-        if not TEST_MODE and not wan.installed(r.video_model):
-            raise HTTPException(400, f"{name} is not installed on this Mac.")
+    # every Shot starts from its Storyboard frame, so the Model is asked about a clip with a start frame at this size
+    models.admit("video", {"model": r.video_model, "res": r.res, "seconds": "4", "image": "storyboard"})
     return films.film_view(films.create(r.prompt, settings, r.name))
 
 
@@ -714,27 +679,16 @@ def health():
     return {"name": NAME, "pid": os.getpid(), "port": PORT, "test": TEST_MODE}
 
 
-def image_offer(model, ready):
-    """What an image model can do on this Mac right now: FLUX Klein's Best detail only while its base model is here."""
-    can = dict(image_can(model))
-    if model == "flux" and not ready["best_detail"]:
-        can["qualities"] = [q for q in can["qualities"] if q != "max"]
-    return can
-
-
 @app.get("/api/options")
 def options():
-    ready = installed.status()
     return {"name": NAME, "styles": list(STYLES), "genres": GENRES, "colors": list(COLORS), "tempos": list(TEMPOS), "cameras": list(CAMERAS),
             "languages": LANGUAGES, "aspects": ASPECTS, "video_sizes": VIDEO_SIZES,
             "image_sizes": {a: IMAGE_SIZES[a] for a in ASPECTS},
-            # each model with what it can take and make ("can"): the page shows only the controls that apply
-            "video_models": [{"id": k, "name": v, "installed": ready["video"] if k == "ltx" else TEST_MODE or wan.installed(k),
-                              "can": video_can(k), "guide": model_guide(k)} for k, v in VIDEO_MODELS.items()],
-            "image_models": [{"id": k, "name": v, "installed": ready["image"] if k == "flux" else TEST_MODE or model_installed(k),
-                              "can": image_offer(k, ready), "guide": model_guide(k)} for k, v in IMAGE_MODELS.items()],
+            # each Model with whether it is here, what it can take and make ("can") and how to write for it, and the
+            # default Model of each kind: the page shows only the controls that apply
+            **models.offer(),
             # which of setup's models are here, and for each mode that cannot run yet, the sentence that says how to get it
-            "setup": ready}
+            "setup": models.status()}
 
 
 @app.get("/api/jobs")

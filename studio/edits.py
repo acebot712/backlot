@@ -10,12 +10,6 @@ REMOVE_INSTRUCTION = ("remove what is in the painted area and fill it with what 
                       "matching the surroundings")
 
 
-def edit_quality(quality, has_base):
-    """The quality an Edit runs at. Every Edit is made by FLUX Klein, whichever model made the picture, and its Best
-    detail is the base model: where that is not installed, a Best detail picture is edited at Quick instead of refused."""
-    return "fast" if quality == "max" and not has_base else quality
-
-
 def queue_edit(job_id, instruction, quality, mask):
     """Queue an Edit of a finished image; mask (a PNG data URL) makes it a Region edit, and with no instruction a Remove."""
     root = jobs.get(job_id)
@@ -26,7 +20,7 @@ def queue_edit(job_id, instruction, quality, mask):
         raise Refused(400, "Describe the edit, or paint over something to remove it.")
     if any(j.get("params", {}).get("edit_of") == job_id and j["status"] in ("queued", "running") for j in jobs.values()):
         raise Refused(400, "This image already has an edit in progress.")
-    quality = edit_quality(quality, models.here("flux_base"))
+    quality = models.offered_quality("flux", quality)  # every Edit is made by FLUX Klein, whichever Model made the picture
     change = instruction.rstrip(".") if instruction else REMOVE_INSTRUCTION
     prompt = (f"In <ref_image_0>, {change}. "
               "Keep everything else in the image unchanged: composition, lighting, colors and all other details.")

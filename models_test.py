@@ -11,9 +11,12 @@ sys.path.insert(0, str(APP))
 
 import checks  # noqa: E402
 from checks import check  # noqa: E402
+HAD_SETTINGS = "studio.settings" in sys.modules  # true when the smoke test runs these checks after its own imports
 from studio import models  # noqa: E402
+PURE = HAD_SETTINGS or "studio.settings" not in sys.modules
 from studio.errors import Refused  # noqa: E402
-from studio.presets import STYLES, VIDEO_SIZES  # noqa: E402
+from studio.looks import STYLES  # noqa: E402
+from studio.presets import VIDEO_SIZES  # noqa: E402
 
 IMAGE = {"prompt": "a fox", "size": "1:1", "quality": "fast"}
 VIDEO = {"prompt": "a fox runs", "size": "16:9", "res": "720p", "quality": "draft", "fps": 24, "seconds": 4}
@@ -31,7 +34,7 @@ def refusal(kind, params):
 def run():
     r = []
     r.append(check("models: the module loads without settings.py, so no config is read and no folder is made",
-                   not any(name.endswith("studio.settings") for name in sys.modules)))
+                   PURE))
 
     models.use(None)
     try:
@@ -54,6 +57,21 @@ def run():
     r.append(check("models: every Look and size a Model lists is one the studio has", not looks and not sizes, str(looks + sizes)))
     r.append(check("models: the default of each kind is a Model of that kind",
                    all(models.MODELS[models.DEFAULT[k]]["kind"] == k for k in ("image", "video"))))
+
+    asked = []
+    for kind, model in (("image", "ltx"), ("video", "dalle")):
+        try:
+            models.can(kind, model)
+            asked.append(None)
+        except Refused as e:
+            asked.append(e.detail)
+    r.append(check("models: asking by kind gives that kind's Models, the default when none is named, and refuses any other id",
+                   list(models.names("image")) == ["flux", "noobai", "realvis", "wai", "obsession", "fineporn"] and list(models.names("video")) == ["ltx", "wan", "wan5b"]
+                   and models.can("image") is models.MODELS["flux"]["can"] and models.can("video", "wan")["fps"] == [16]
+                   and models.known("video", "wan") and not models.known("image", "wan") and not models.known("image", None)
+                   and asked == ["Unknown image model.", "Unknown video model."], str(asked)))
+    r.append(check("models: every video Model names the runner that makes its clips",
+                   {m["runner"] for m in models.MODELS.values() if m["kind"] == "video"} == {"ltx", "wan"}))
 
     # ---- what a Job loads, and what it holds in memory
     r.append(check("models: each kind of Job loads its Models in order (assembling loads none)",
@@ -94,13 +112,18 @@ def run():
                    st["image"] is True and st["video"] is False and st["director"] is False
                    and st["messages"]["image"] is None and st["messages"]["director"] == models.message("ltx")))
     r.append(check("models: the offer lists every Model with whether it is here, and the default of each kind",
-                   [m["id"] for m in offer["image_models"]] == ["flux", "noobai", "realvis"]
+                   [m["id"] for m in offer["image_models"]] == ["flux", "noobai", "realvis", "wai", "obsession", "fineporn"]
                    and [m["id"] for m in offer["video_models"]] == ["ltx", "wan", "wan5b"]
                    and [k for k, m in by_id.items() if m["installed"]] == ["flux"] and offer["default"] == {"image": "flux", "video": "ltx"}))
     r.append(check("models: FLUX Klein offers Best detail only while its base model is here; the record is not changed",
                    by_id["flux"]["can"]["qualities"] == ["draft", "fast"] and models.MODELS["flux"]["can"]["qualities"] == ["draft", "fast", "max"]
                    and by_id["noobai"]["can"]["qualities"] == ["draft", "fast", "max"]))
+    r.append(check("models: a Best detail picture is made at Quick where the base model is not here; other qualities and Models keep theirs",
+                   [models.offered_quality("flux", q) for q in ("max", "fast", "draft")] == ["fast", "fast", "draft"]
+                   and models.offered_quality("noobai", "max") == "max"))
     models.use(models.only("flux", "flux_base"))
+    r.append(check("models: with the base model here, a Best detail picture stays Best detail",
+                   models.offered_quality("flux", "max") == "max"))
     r.append(check("models: with the base model here, FLUX Klein offers Best detail",
                    models.can_here("flux")["qualities"] == ["draft", "fast", "max"]))
 
@@ -124,6 +147,16 @@ def run():
                    and refusal("image", dict(IMAGE, model="noobai", style="auto")) is None
                    and refusal("image", dict(IMAGE, model="noobai", style="not-a-look")) is None
                    and refusal("image", dict(IMAGE, style="watercolor")) is None))
+    word = lambda prompt: models.refused_word(prompt)
+    adults = [k for k, m in models.MODELS.items() if m.get("adults_only")]
+    r.append(check("models: an adults-only Model is never given a prompt that names a child, and says which word; other Models are not asked",
+                   adults == ["obsession", "fineporn"]
+                   and all("adult characters only" in (refusal("image", dict(IMAGE, model=k, prompt="1girl, child, park")) or "")
+                           and '"child"' in refusal("image", dict(IMAGE, model=k, prompt="1girl, child, park")) for k in adults)
+                   and all(refusal("image", dict(IMAGE, model=k, prompt="1woman, park")) is None for k in adults)
+                   and refusal("image", dict(IMAGE, model="noobai", prompt="1girl, child, park")) is None
+                   and word("1woman, childhood friend, baby blue dress") is None and word("Little Girl, park") == "little girl"
+                   and word("a KID.") == "kid" and word("") is None))
     r.append(check("models: FLUX Klein takes 10 reference images and no more",
                    refusal("image", dict(IMAGE, refs=["r.png"] * 10)) is None
                    and refusal("image", dict(IMAGE, refs=["r.png"] * 11)) == "Use at most 10 reference images."))

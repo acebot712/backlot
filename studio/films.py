@@ -24,12 +24,13 @@ import urllib.parse
 import uuid
 from pathlib import Path
 
+from . import models
 from .elements import mentioned
 from .errors import Refused
 from .extend import extend_params
 from .jobs import enqueue, jobs
 from .outline import MIN_SECONDS, SHOT_MAX, SHOT_MIN
-from .presets import video_can, video_dims
+from .presets import video_dims
 from .settings import IMAGE_DIR, STATE_FILE, VIDEO_DIR
 from .storage import write_json
 
@@ -480,7 +481,7 @@ def total_seconds(film, s):
 def shot_seconds(film):
     """[shortest, longest] a Shot of this Film may be. A Shot of a story holds one action best at SHOT_MIN to SHOT_MAX
     seconds; a Film that is one Shot may be as long as its video Model's longest clip, and no shorter than a Film."""
-    longest = video_can(film["settings"]["video_model"])["max_seconds"]
+    longest = models.can("video", film["settings"]["video_model"])["max_seconds"]
     if film["outline"] and sum(len(sc["shots"]) for sc in film["outline"]["scenes"]) == 1:
         return [max(SHOT_MIN, MIN_SECONDS), longest]
     return [SHOT_MIN, min(SHOT_MAX, longest)]
@@ -550,7 +551,7 @@ def extend_shot(film, s, n, seconds, prompt=""):
                                "1080p in 16:9. Change the Shot's length instead: its video is then made again.")
         if live(film, "join"):
             raise Refused(409, "The Film is being joined right now. Try again when it finishes.")
-        shot, longest = shot_at(film, s, n), video_can(film["settings"]["video_model"])["max_seconds"]
+        shot, longest = shot_at(film, s, n), models.can("video", film["settings"]["video_model"])["max_seconds"]
         if shot["seconds"] + seconds > longest:
             raise Refused(400, f"A Shot of this Film can be {longest} seconds at most, and this one is {shot['seconds']}.")
         key = f"video:{s}.{n}"

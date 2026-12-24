@@ -9,7 +9,7 @@ import re
 from .director import PLAN_KEYS
 from .elements import MENTION_RE, elements
 from .errors import Refused
-from .models import IMAGE_MODELS, VIDEO_MODELS
+from . import models
 from .presets import CAMERAS, COLORS, GENRES, IMAGE_SIZES, LANGUAGES, LEGACY_VIDEO, STYLES, TEMPOS, check_video_settings
 
 RECIPE_VERSION = 1
@@ -71,7 +71,8 @@ def recipe_text(job):
         elif key in IMAGE_SLOTS:
             v = YOUR_IMAGE if v else "none"
         elif key == "model":
-            v = IMAGE_MODELS.get(v or "flux", v) if kind == "image" else VIDEO_MODELS.get(v or "ltx", v)
+            made = "image" if kind == "image" else "video"  # a Director Shot and an Extend name a video Model
+            v = models.names(made).get(v or models.DEFAULT[made], v)
         elif key == "size" and v == "ref":
             v = "match first reference"
         elif key == "size":
@@ -156,7 +157,7 @@ def recipe_parse(text):
         req["quality"] = vals["quality"].lower()
     if "model" in vals:
         m = vals["model"].strip().lower()
-        req["model"] = next((k for k, name in (IMAGE_MODELS if kind == "image" else VIDEO_MODELS).items() if m in (k, name.lower())), None)
+        req["model"] = next((k for k, name in models.names("image" if kind == "image" else "video").items() if m in (k, name.lower())), None)
         if req["model"] is None:
             recipe_fail(f"the Model \"{vals['model']}\" is not one this Backlot knows.")
     if "res" in vals:

@@ -825,57 +825,47 @@ print("RESULT " + json.dumps({"one": {"calls": one_calls, "seconds": m["seconds"
 
 
 def installed_checks():
-    """A Job whose model is not installed is refused in plain words before it is queued. Runs installed.py against
-    temporary folders in a test-mode Python of its own, with the test-mode pass switched off."""
+    """The files-on-disk answer to "is this Model here" (installed.py), against temporary folders in a test-mode Python
+    of its own with the test-mode pass switched off, and a Job refused through it. What each kind of Job needs and the
+    sentences are checked in models_test.py."""
     code = """
 import json, tempfile
 from pathlib import Path
-from studio import installed, jobs
+from studio import installed, jobs, models
 from studio.errors import Refused
 from model_files import FLUX_UNET, FLUX_TEXT_ENCODER, FLUX_VAE
 tmp = Path(tempfile.mkdtemp())
-models, ltx, planner = tmp / "models", tmp / "models" / "ltx", tmp / "models" / "planner"
-f = dict(models=models, ltx=ltx, planner=planner)
-out = {"empty": [installed.missing(k, {}, **f) for k in ("image", "video", "extend", "director", "plan", "enhance", "assemble")]}
+store, ltx, planner = tmp / "models", tmp / "models" / "ltx", tmp / "models" / "planner"
+f = dict(models=store, ltx=ltx, planner=planner)
+here = lambda: [k for k in ("flux", "flux_base", "ltx", "planner") if installed.present(k, **f)]
+out = {"empty": here()}
 for folder, name in (("diffusion_models", FLUX_UNET), ("text_encoders", FLUX_TEXT_ENCODER), ("vae", FLUX_VAE)):
-    (models / folder).mkdir(parents=True, exist_ok=True); (models / folder / name).write_bytes(b"x")
-out["images_only"] = [installed.missing(k, {}, **f) for k in ("image", "video", "director", "plan")]
-out["best_detail"] = installed.missing("image", {"quality": "max"}, **f)
-out["other_models"] = [installed.missing("image", {"model": "noobai", "quality": "max"}, **f), installed.missing("video", {"model": "wan"}, **f)]
+    (store / folder).mkdir(parents=True, exist_ok=True); (store / folder / name).write_bytes(b"x")
+out["images_only"] = here()
 ltx.mkdir(); (ltx / "model.safetensors").write_bytes(b"x"); planner.mkdir(); (planner / "config.json").write_bytes(b"{}")
-out["full"] = [installed.missing(k, {}, **f) for k in ("image", "video", "extend", "director", "plan", "enhance")]
-out["messages"] = {k: installed.message(k) for k in installed.NAMES}
+out["full"] = here()
+out["test_mode"] = [installed.here(k) for k in ("flux", "flux_base", "ltx", "planner", "noobai", "wan")]
 installed.TEST_MODE = False          # as on a real server whose models are missing
 installed.CFG = dict(installed.CFG, models=tmp / "nothing"); installed.LTX_MODEL = installed.PLANNER_MODEL = tmp / "nothing"
 before = len(jobs.jobs)
 try:
     jobs.enqueue("video", {"prompt": "x"}, -1); out["refused"] = None
 except Refused as e:
-    out["refused"] = [e.status, e.detail, len(jobs.jobs) - before]
-out["status"] = installed.status()
+    out["refused"] = [e.status, e.detail == models.message("ltx"), len(jobs.jobs) - before]
+st = models.status()
+out["status"] = [st["image"], st["video"], st["director"], st["best_detail"]]
 print("RESULT " + json.dumps(out))
 """
     r = subprocess.run([sys.executable, "-c", code], cwd=APP, capture_output=True, text=True, timeout=60,
                        env={k: v for k, v in dict(os.environ, STUDIO_TEST="1").items() if k != "STUDIO_PLANNER_MODEL"})
     line = next((x for x in r.stdout.splitlines() if x.startswith("RESULT ")), "RESULT {}")
     o, detail = json.loads(line[7:]), r.stdout[-600:] + r.stderr[-600:]
-    msgs, st = o.get("messages", {}), o.get("status", {})
-    return [check("with no models, each kind of Job names the model it lacks (assembling needs none)",
-                  o.get("empty") == ["flux", "ltx", "ltx", "flux", "planner", "planner", None], detail),
-            check("an images install can make images, and video, Director and plans name what they lack",
-                  o.get("images_only") == [None, "ltx", "ltx", "planner"], detail),
-            check("Best detail asks for the FLUX base model; NoobAI-XL and Wan 2.2 are checked where they are chosen",
-                  o.get("best_detail") == "flux_base" and o.get("other_models") == [None, None], detail),
-            check("a full install lacks nothing", o.get("full") == [None] * 6, detail),
-            check("the missing-model sentence is plain and gives the setup command by its full path",
-                  all("is not installed on this Mac" in m and "Traceback" not in m for m in msgs.values())
-                  and msgs.get("flux", "").endswith("bin/backlot setup") and msgs.get("ltx", "").endswith("setup --profile full")
-                  and "Choose Quick or Draft" in msgs.get("flux_base", ""), json.dumps(msgs)),
-            check("a Job whose model is missing is refused with HTTP 400 and never queued",
-                  (o.get("refused") or [0])[0] == 400 and o["refused"][1] == msgs.get("ltx") and o["refused"][2] == 0, detail),
-            check("the page is told which modes cannot run yet, each with its sentence",
-                  st.get("image") is False and st.get("video") is False and st.get("director") is False and st.get("best_detail") is False
-                  and st.get("messages", {}).get("image") == msgs.get("flux") and st["messages"]["video"] == msgs.get("ltx"), json.dumps(st))]
+    return [check("the model folders say what is installed: nothing, an images install, a full install (never the base model)",
+                  o.get("empty") == [] and o.get("images_only") == ["flux"] and o.get("full") == ["flux", "ltx", "planner"], detail),
+            check("test mode has every Model, so the stand-ins need no files", o.get("test_mode") == [True] * 6, detail),
+            check("a Job whose model is missing is refused with HTTP 400 and its sentence, and never queued",
+                  o.get("refused") == [400, True, 0], detail),
+            check("with the files gone the page is told no mode can run", o.get("status") == [False] * 4, detail)]
 
 
 def film_checks(videos):
@@ -1201,6 +1191,8 @@ def main():
     import install_test
     import setup_test
     results += setup_test.run()
+    import models_test
+    results += models_test.run()
     results += install_test.run()
     results += stall_checks()
     results += installed_checks()
@@ -1248,7 +1240,8 @@ def main():
         og = image_graph({"size": "16:9", "quality": "fast", "model": "obsession", "prompt": "1woman, solo"}, 1, ["a.png"])
         oj = wait(call("/api/image", {"prompt": "@Foxy on a hill", "model": "obsession", "style": "shounen"})[0]["id"])
         ocode, owhy = http_error(lambda: call("/api/image", {"prompt": "1girl, child, park", "model": "obsession"}))
-        from studio.flux import anima_refusal
+        from studio.flux import ANIMA_UNETS, SPLIT_MODELS
+        from studio.models import MODELS, refused_word as anima_refusal
         results.append(check("One obsession image model: three files, text only, its own settings, and a prompt that names a child is refused",
                              (og["101"]["class_type"], og["102"]["class_type"], og["103"]["class_type"]) == ("UNETLoader", "CLIPLoader", "VAELoader")
                              and og["101"]["inputs"]["unet_name"].startswith("One obsession") and "17" not in og
@@ -1261,6 +1254,7 @@ def main():
                              and http_error(lambda: call("/api/image", {"prompt": "x", "model": "obsession", "style": "photo"}))[0] == 400
                              and ocode == 400 and "adult characters only" in owhy and "child" in owhy
                              and anima_refusal("1woman, childhood friend, baby blue dress") is None and anima_refusal("Little Girl, park") == "little girl"
+                             and all(MODELS[m].get("adults_only") for m in list(ANIMA_UNETS) + list(SPLIT_MODELS))  # every such Model has the rule
                              and call("/api/image", {"prompt": "1girl, child, park", "model": "noobai"})[0]["type"] == "image",
                              f"{json.dumps(oj.get('run'))} | {ocode} {owhy}"))
         wg, kg = (image_graph({"size": "16:9", "quality": "fast", "model": m, "prompt": "a hiker"}, 1) for m in ("wai", "fineporn"))
@@ -1298,12 +1292,10 @@ def main():
                              and http_error(lambda: call("/api/image", {"prompt": "x", "model": "realvis", "style": "pixel-art"}))[0] == 400
                              and call("/api/image", {"prompt": "x", "model": "noobai", "style": "auto"})[0]["type"] == "image",
                              f"{aj['run']['prompt']} | {rp['run']['prompt']} | {why}"))
-        from studio.api import image_offer
         offered = {m["id"]: m["can"]["qualities"] for m in call("/api/options")["image_models"]}
-        results.append(check("each image model says which qualities it offers: FLUX Klein's Best detail only while its base model is here",
+        results.append(check("each image model says which qualities it offers (in test mode, all of them), and each kind has its default Model",
                              offered["flux"] == ["draft", "fast", "max"] and offered["realvis"] == ["draft", "fast", "max"]
-                             and image_offer("flux", {"best_detail": False})["qualities"] == ["draft", "fast"]
-                             and image_offer("realvis", {"best_detail": False})["qualities"] == ["draft", "fast", "max"], json.dumps(offered)))
+                             and call("/api/options")["default"] == {"image": "flux", "video": "ltx"}, json.dumps(offered)))
         # every model comes with how to use it and examples in its own way of reading; Improve rewrites for the chosen model
         guides = {m["id"]: m["guide"] for m in call("/api/options")["image_models"] + call("/api/options")["video_models"]}
         from studio.llm import ENHANCE_SYSTEM, enhance_system
@@ -1491,9 +1483,6 @@ def main():
                              and "slow motion" in run_prompt, run_prompt))
         en = wait(call("/api/enhance", {"prompt": "a fox in snow", "kind": "image"})["id"])
         results.append(check("enhance job", en["status"] == "done" and "a fox in snow" in en["result"]["text"], en.get("error", "")))
-        from studio.edits import edit_quality
-        results.append(check("an Edit of a Best detail picture runs at Quick where FLUX Klein's base model is not installed",
-                             (edit_quality("max", False), edit_quality("max", True), edit_quality("draft", False)) == ("fast", "max", "draft")))
         from studio.llm import ENHANCE_SYSTEM, ENHANCE_TAGS, enhance_system
         et = wait(call("/api/enhance", {"prompt": "a fox in snow", "kind": "image", "model": "noobai"})["id"])
         results.append(check("Improve writes tags for an image model that reads tags, sentences for the others",

@@ -24,6 +24,10 @@ _Avoid_: Asset, output, render (as a noun), media
 A request waiting for or running on the machine. Jobs run one at a time, in order, because they share the GPU.
 _Avoid_: Task, run
 
+**Model**:
+An image or video model the studio can run, such as FLUX Klein or Wan 2.2. Each Model has things it can take and make (reference images, a start or end frame, sizes, lengths, a frame rate, qualities, Looks), and it is either on this Mac or not. A request a Model cannot do is refused in plain words before it is queued.
+_Avoid_: Checkpoint, engine, backend
+
 **Workflow**:
 Several Jobs queued as one piece of work, such as the images of a Character sheet. Each Job is one step, and steps can be gathered into named groups; the studio shows them together, live: the step it is on, each result as it finishes, how long each step took and the time left for all of them.
 _Avoid_: Batch, pipeline, run

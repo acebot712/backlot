@@ -11,15 +11,16 @@ The interface:
 Rules that do not depend on the Model (an empty prompt, how many copies, whether a file exists) are the caller's.
 Loads without settings.py, so it can be tested in a plain Python (models_test.py).
 """
+import re
 import shlex
 from pathlib import Path
 
 from .errors import Refused
-from .presets import STYLES
+from .looks import STYLES
 
 APP_DIR = Path(__file__).resolve().parent.parent  # Backlot's folder, as settings.APP_DIR (not imported: see above)
 
-# The Looks (presets.STYLES keys) a checkpoint can draw. An anime checkpoint stays anime whatever it is asked, and a
+# The Looks (looks.STYLES keys) a checkpoint can draw. An anime checkpoint stays anime whatever it is asked, and a
 # photo checkpoint stays a photo, so each is offered only the Looks it follows.
 ANIME_LOOKS = ["modern-anime", "retro-cel", "shoujo", "shounen", "dark-sakuga", "dark-fantasy"]
 PHOTO_LOOKS = ["photo", "cinematic"]
@@ -52,24 +53,30 @@ MODELS = {
     "wai": {"name": "WAI-illustrious", "kind": "image",
             "can": {"refs": 0, "elements": False, "looks": ANIME_LOOKS, "draws": "anime", "tags": True,
                     "qualities": ["draft", "fast", "max"]}},
-    "obsession": {"name": "One obsession", "kind": "image",
+    "obsession": {"name": "One obsession", "kind": "image", "adults_only": True,
                   "can": {"refs": 0, "elements": False, "looks": ANIME_LOOKS, "draws": "anime", "tags": True,
                           "qualities": ["draft", "fast", "max"]}},
     # a Krea 2 model reads sentences, so Improve writes sentences for it (no "tags")
-    "fineporn": {"name": "FinePorn", "kind": "image",
+    "fineporn": {"name": "FinePorn", "kind": "image", "adults_only": True,
                  "can": {"refs": 0, "elements": False, "looks": PHOTO_LOOKS, "draws": "photos",
                          "qualities": ["draft", "fast", "max"]}},
     # LTX-2.5 makes clips from text or frames, with sound; Wan 2.2 animates a start frame, silent
-    "ltx": {"name": "LTX-2.5", "kind": "video",
+    # runner: which video runner makes its clips (runners.py)
+    "ltx": {"name": "LTX-2.5", "kind": "video", "runner": "ltx",
             "can": {"start": "optional", "end": True, "look": True, "sound": True, "sizes": ["480p", "720p", "1080p"],
                     "max_seconds": 20, "fps": [24, 25, 30]}},
-    "wan": {"name": "Wan 2.2", "kind": "video",
+    "wan": {"name": "Wan 2.2", "kind": "video", "runner": "wan",
             "can": {"start": "required", "end": True, "look": False, "sound": False, "sizes": ["320p", "480p", "720p"],
                     "max_seconds": 5, "fps": [16]}},
-    "wan5b": {"name": "Wan 2.2 5B", "kind": "video",
+    "wan5b": {"name": "Wan 2.2 5B", "kind": "video", "runner": "wan",
               "can": {"start": "optional", "end": False, "look": False, "sound": False, "sizes": ["320p", "480p", "720p"],
                       "max_seconds": 5, "fps": [24]}},
 }
+# adults_only (on a record): an unfiltered Model that can run where its negative prompt is not read, so nothing in the
+# graph keeps its characters adult. Such a Model is never given a prompt with one of these words (refused_word).
+REFUSED_WORDS = ("loli", "lolicon", "shota", "shotacon", "child", "children", "toddler", "aged down", "kid", "kids", "minor",
+                 "underage", "preteen", "young girl", "young boy", "little girl", "little boy", "schoolgirl", "schoolboy",
+                 "elementary school", "middle school", "kindergarten", "infant")
 DEFAULT = {"image": "flux", "video": "ltx"}  # the Model a request gets when it names none
 
 # How to get the best from each model: "how" is a few plain tips the page shows beside the model, "examples" are prompts
@@ -158,36 +165,23 @@ SETUP_NAMES = {"flux": "The image model (FLUX Klein)", "flux_base": "The Best de
 LOADS = {"extend": ("ltx",), "director": ("flux", "ltx"), "plan": ("planner",), "enhance": ("planner",), "outline": ("planner",)}
 
 
-# ---------------------------------------------------------------- the old names, until every caller asks this module
-# (step 2 of .scratch/model-capability removes them, and CAN_LEAST with them: an unknown Model is then refused)
 
-IMAGE_MODELS = {k: m["name"] for k, m in MODELS.items() if m["kind"] == "image"}
-VIDEO_MODELS = {k: m["name"] for k, m in MODELS.items() if m["kind"] == "video"}
-IMAGE_CAN = {k: MODELS[k]["can"] for k in IMAGE_MODELS}
-VIDEO_CAN = {k: MODELS[k]["can"] for k in VIDEO_MODELS}
-MODEL_GUIDE = GUIDE
-# A model with no entry yet is given the least: text only, short and silent. The page then promises nothing it may not do.
-CAN_LEAST = {"image": {"refs": 0, "elements": False, "looks": [], "qualities": ["draft", "fast"]},
-             "video": {"start": "optional", "end": False, "look": False, "sound": False, "sizes": ["480p", "720p"], "max_seconds": 5,
-                       "fps": [24]}}
+def names(kind):
+    """The Models of one kind, id -> name, in the order the page lists them."""
+    return {k: m["name"] for k, m in MODELS.items() if m["kind"] == kind}
 
 
-def model_guide(model):
-    return GUIDE.get(model, {"how": [], "examples": []})
+def known(kind, model):
+    """Whether this id is a Model of this kind."""
+    return model in MODELS and MODELS[model]["kind"] == kind
 
 
-def image_can(model):
-    return IMAGE_CAN.get(model, CAN_LEAST["image"])
-
-
-def video_can(model):
-    return VIDEO_CAN.get(model, CAN_LEAST["video"])
-
-
-def look_ok(model, style):
-    """Whether an image model can draw a Look. Auto (or a name that is not a Look) asks for nothing, so it always is."""
-    looks = image_can(model)["looks"]
-    return style not in STYLES or looks is None or style in looks
+def can(kind, model=None):
+    """What a Model of this kind can take and make; no id means the default Model of the kind."""
+    model = model or DEFAULT[kind]
+    if not known(kind, model):
+        raise Refused(400, f"Unknown {kind} model.")
+    return MODELS[model]["can"]
 
 
 # ---------------------------------------------------------------- is it here: the seam
@@ -263,6 +257,13 @@ def missing(kind, params=None):
     return next((key for key in loads(kind, params) if not here(key)), None)
 
 
+def require(kind, params=None):
+    """Refuse a Job whose Model is not here (HTTP 400, with message() as the detail)."""
+    key = missing(kind, params)
+    if key:
+        raise Refused(400, message(key))
+
+
 def engine(job):
     """The model a Job needs in memory, as a name to compare; None for a Job that loads several or none (a Director
     Shot, an assembly). The queue keeps Jobs with the same engine together."""
@@ -296,11 +297,21 @@ def offer():
     return {"image_models": listed("image"), "video_models": listed("video"), "default": dict(DEFAULT)}
 
 
+def refused_word(prompt):
+    """The word in a prompt that an adults-only Model is not given, or None. Characters are always adults."""
+    text = " " + re.sub(r"[^a-z0-9]+", " ", prompt.lower()) + " "
+    return next((w for w in REFUSED_WORDS if f" {w} " in text), None)
+
+
+def offered_quality(model, quality):
+    """The quality a picture is made at: the one asked for, or Quick where this Mac cannot make it (FLUX Klein's Best
+    detail without its base model)."""
+    return "fast" if quality in MODELS[model]["can"]["qualities"] and quality not in can_here(model)["qualities"] else quality
+
+
 def _known(kind, p):
-    model = p.get("model") or DEFAULT[kind]
-    if model not in MODELS or MODELS[model]["kind"] != kind:
-        raise Refused(400, f"Unknown {kind} model.")
-    return MODELS[model]["name"], MODELS[model]["can"]
+    abilities = can(kind, p.get("model"))  # refuses an id that is not a Model of this kind
+    return MODELS[p.get("model") or DEFAULT[kind]]["name"], abilities
 
 
 def _admit_image(p):
@@ -308,6 +319,9 @@ def _admit_image(p):
     refs = p.get("refs") or []
     if not can["refs"] and (refs or p.get("size") == "ref" or p.get("edit_of")):
         raise Refused(400, f"{name} makes images from text only. Remove the reference images, or use FLUX Klein.")
+    word = refused_word(p.get("prompt") or "") if MODELS[p.get("model") or DEFAULT["image"]].get("adults_only") else None
+    if word:
+        raise Refused(400, f"{name} draws adult characters only, so it is not given the word \"{word}\". Take it out of the prompt.")
     style = p.get("style")
     if style in STYLES and can["looks"] is not None and style not in can["looks"]:
         raise Refused(400, f"{name} draws {can.get('draws', 'its own look')} only, so it cannot make the Look "
@@ -343,9 +357,7 @@ def admit(kind, params):
         _admit_image(p)
     elif kind == "video":
         _admit_video(p)
-    key = missing(kind, p)
-    if key:
-        raise Refused(400, message(key))
+    require(kind, p)
     return p, []
 
 

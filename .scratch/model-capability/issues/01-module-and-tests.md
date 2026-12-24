@@ -17,7 +17,7 @@ Spec: `.scratch/model-capability/spec.md`
 
 ## Comments
 
-Built 2026-12-23, not committed yet. `studio/models.py` holds one record per Model and `admit`, `offer`, `loads`,
+Built 2026-12-23. `studio/models.py` holds one record per Model and `admit`, `offer`, `loads`,
 `engine`, `facts`, `use`, plus `status`, `message` and `missing`. `installed.py` is now the files-on-disk probe and keeps
 its old function names, which call the module. `presets.py` answers the moved names (`image_can`, `IMAGE_MODELS` and the
 rest) through a module `__getattr__`, because `api.py` still imports them from there; `presets.py` no longer imports

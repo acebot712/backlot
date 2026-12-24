@@ -10,7 +10,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .api import app
 from .jobs import jobs, lock
-from .models import IMAGE_MODELS, VIDEO_MODELS
+from . import models
 from .presets import ASPECTS, CAMERAS, VIDEO_SIZES
 from .settings import APP_DIR, NAME
 
@@ -53,8 +53,8 @@ async def http_error(_request, e: StarletteHTTPException):
 # ---------------------------------------------------------------- the schema, with what the request shapes leave out
 
 ENUMS = {  # request shape -> field -> allowed values
-    "ImageReq": {"size": ASPECTS + ["ref"], "quality": ["draft", "fast", "max"], "model": list(IMAGE_MODELS)},
-    "VideoReq": {"size": ASPECTS, "res": list(VIDEO_SIZES), "quality": ["draft", "final"], "model": list(VIDEO_MODELS)},
+    "ImageReq": {"size": ASPECTS + ["ref"], "quality": ["draft", "fast", "max"], "model": list(models.names("image"))},
+    "VideoReq": {"size": ASPECTS, "res": list(VIDEO_SIZES), "quality": ["draft", "final"], "model": list(models.names("video"))},
     "DirectorReq": {"size": ASPECTS, "res": list(VIDEO_SIZES), "quality": ["draft", "final"]},
     "RenderReq": {"size": ASPECTS, "res": list(VIDEO_SIZES), "quality": ["draft", "final"]},
     "SceneShotReq": {"join": ["cut", "continue"], "camera": ["auto"] + list(CAMERAS)},

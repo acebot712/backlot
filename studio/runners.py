@@ -1,7 +1,7 @@
 """The one place that picks real runners or test-mode stand-ins (standins.py), once at startup."""
 import os
 
-from . import assembly, flux, llm, ltx, media, outline, standins, wan
+from . import assembly, flux, llm, ltx, media, models, outline, standins, wan
 from .settings import TEST_MODE
 
 if TEST_MODE:
@@ -11,9 +11,10 @@ else:
     run_image, run_extend = flux.run_image, ltx.run_extend
 
     def run_video(job, p=None, run=None, label="", span=(0.0, 1.0)):
-        """LTX-2.5 unless the Job asks for Wan 2.2."""
-        runner = wan.run_video if (p or job["params"]).get("model", "ltx") != "ltx" else ltx.run_video
-        return runner(job, p, run, label, span)
+        """The runner of the Job's video Model (its "runner" in models.py)."""
+        model = (p or job["params"]).get("model") or models.DEFAULT["video"]
+        return VIDEO_RUNNERS[models.MODELS[model]["runner"]](job, p, run, label, span)
+    VIDEO_RUNNERS = {"ltx": ltx.run_video, "wan": wan.run_video}
     run_assemble, move_to_trash = assembly.run_assemble, media.move_to_trash
 # STUDIO_PLANNER_MODEL (a tiny LLM) lets a test server check the planner's real JSON; otherwise no LLM runs in test mode
 if TEST_MODE and not os.environ.get("STUDIO_PLANNER_MODEL"):

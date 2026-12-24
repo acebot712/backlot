@@ -7,7 +7,7 @@ import subprocess
 from .director import PLAN_KEYS, anchor_start, director_brief, estimate
 from .flux import comfy_free
 from .jobs import check_cancel, communicate, update
-from .models import image_can, video_can
+from . import models
 from .settings import DIRECTOR_SYSTEM, ENHANCE_MODEL, LTX_DIR, PLANNER, PLANNER_MODEL
 
 ENHANCE_SYSTEM = {
@@ -39,13 +39,14 @@ ENHANCE_TAGS = {
 }
 
 
-# The video models with no sound ("sound" false in models.py) get a brief that asks for motion only.
+# The video Models with no sound ("sound" false in models.py) get a brief that asks for motion only: one for a Model
+# that must start from a picture, one for a Model that can start from text.
 ENHANCE_SILENT = {
-    "wan": ("You rewrite a short video idea into one prompt for an image-to-video model with no sound. The clip starts from a "
+    "from a picture": ("You rewrite a short video idea into one prompt for an image-to-video model with no sound. The clip starts from a "
             "picture the model can see, so do not describe the picture again. In 20 to 45 words of plain prose, in time order: "
             "only what moves, and one clear camera move. No sounds, no dialogue. Keep every action the user gave. "
             "Reply with the prompt only: no preamble, no quotes, no Markdown."),
-    "wan5b": ("You rewrite a short video idea into one prompt for a small video model with no sound that makes clips of up to "
+    "from text": ("You rewrite a short video idea into one prompt for a small video model with no sound that makes clips of up to "
               "5 seconds. In 20 to 45 words of plain prose: the subject and place in a few words, one simple action, and one "
               "clear camera move. No sounds, no dialogue. Keep every subject and action the user gave. "
               "Reply with the prompt only: no preamble, no quotes, no Markdown."),
@@ -53,12 +54,15 @@ ENHANCE_SILENT = {
 
 
 def enhance_system(p):
-    """The instructions for one Improve: sentences, tags when the image model it is for reads tags, or motion only when
-    the video model it is for makes no sound."""
-    if p["kind"] == "video" and p.get("model") in ENHANCE_SILENT and not video_can(p["model"])["sound"]:
-        return ENHANCE_SILENT[p["model"]]
-    can = image_can(p.get("model") or "flux") if p["kind"] == "image" else {}
-    return ENHANCE_TAGS.get(can.get("draws"), ENHANCE_SYSTEM["image"]) if can.get("tags") else ENHANCE_SYSTEM[p["kind"]]
+    """The instructions for one Improve: sentences, tags when the image Model it is for reads tags, or motion only when
+    the video Model it is for makes no sound (and then by whether it must start from a picture)."""
+    model = p.get("model") or models.DEFAULT[p["kind"]]
+    can = models.MODELS[model]["can"] if models.known(p["kind"], model) else {}
+    if p["kind"] == "video":
+        if can.get("sound", True):
+            return ENHANCE_SYSTEM["video"]
+        return ENHANCE_SILENT["from a picture" if can["start"] == "required" else "from text"]
+    return ENHANCE_TAGS.get(can.get("draws"), ENHANCE_SYSTEM["image"]) if can.get("tags") else ENHANCE_SYSTEM["image"]
 
 
 def clean_text(raw):

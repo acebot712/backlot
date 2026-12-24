@@ -3,7 +3,6 @@ own headless ComfyUI."""
 import atexit
 import json
 import math
-import re
 import urllib.request
 import uuid
 from pathlib import Path
@@ -14,7 +13,7 @@ import comfyui
 
 from . import media
 from .jobs import check_cancel, update
-from .presets import IMAGE_MODELS, IMAGE_SIZES, job_run
+from .presets import IMAGE_SIZES, job_run
 from .settings import CFG, LIBRARY_DIR, TEST_MODE
 
 # Backlot's own headless ComfyUI (images), on its own port with its state in the Library. Test mode never starts it.
@@ -101,28 +100,9 @@ ANIMA_SETTINGS = {"obsession": ({"draft": 20, "fast": 30, "max": 40}, 4.0, "er_s
 # Its model card's quality tags, without "safe" and the score tags, so the prompt decides the content
 ANIMA_QUALITY = "masterpiece, best quality, "
 # At cfg 1 ComfyUI does not read the negative prompt, so it cannot keep characters adult there (FinePorn runs at cfg 1).
-# What keeps characters adult whatever the cfg is ANIMA_REFUSED, checked before a Job is queued.
+# What keeps characters adult whatever the cfg is the adults-only rule in models.py, checked before a Job is queued.
 ANIMA_NEGATIVE = ("worst quality, low quality, score_1, score_2, score_3, artist name, blurry, jpeg artifacts, chromatic aberration, "
                   "loli, shota, child, toddler, aged down")
-ANIMA_REFUSED = ("loli", "lolicon", "shota", "shotacon", "child", "children", "toddler", "aged down", "kid", "kids", "minor",
-                 "underage", "preteen", "young girl", "young boy", "little girl", "little boy", "schoolgirl", "schoolboy",
-                 "elementary school", "middle school", "kindergarten", "infant")
-
-
-def anima_refusal(prompt):
-    """The word in a prompt that the Anima family is not given, or None. Unfiltered models: characters are always adults."""
-    text = " " + re.sub(r"[^a-z0-9]+", " ", prompt.lower()) + " "
-    return next((w for w in ANIMA_REFUSED if f" {w} " in text), None)
-
-
-def prompt_refusal(model, prompt):
-    """Why this image model is not given this prompt, as one sentence for the Creator, or None when it is."""
-    # every model here that can run at cfg 1, where its negative prompt cannot keep characters adult
-    word = anima_refusal(prompt) if model in ANIMA_UNETS or model in SPLIT_MODELS else None
-    return (f"{IMAGE_MODELS[model]} draws adult characters only, so it is not given the word \"{word}\". "
-            "Take it out of the prompt.") if word else None
-
-
 def model_installed(model):
     """Whether the files of an image model are in model storage. FLUX Klein is the model Backlot is set up with."""
     if model in ANIMA_UNETS:

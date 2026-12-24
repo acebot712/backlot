@@ -1,7 +1,9 @@
 """Sizes, Presets and the prompt that actually runs: the Creator's prompt with @Elements and Presets applied."""
 import re
 
+from . import models
 from .errors import Refused
+from .looks import STYLES  # noqa: F401 (the Looks, with the other Presets)
 
 # FLUX 3 Klein sizes, about 1 megapixel, multiples of 16. The old names stay for jobs saved before aspect ratios.
 IMAGE_SIZES = {
@@ -10,19 +12,6 @@ IMAGE_SIZES = {
     "square": (1024, 1024), "landscape": (1344, 768), "portrait": (768, 1344),
     "photo": (1152, 896), "photo-portrait": (896, 1152),
 }
-
-# The Model tables and checks moved to models.py. These names still answer here until every caller imports them from
-# there (step 2 of .scratch/model-capability); asked for lazily, because models.py imports this module's Looks.
-MOVED = ("IMAGE_MODELS", "VIDEO_MODELS", "IMAGE_CAN", "VIDEO_CAN", "CAN_LEAST", "MODEL_GUIDE", "ANIME_LOOKS", "PHOTO_LOOKS",
-         "model_guide", "image_can", "video_can", "look_ok")
-
-
-def __getattr__(name):
-    if name in MOVED:
-        from . import models
-        return getattr(models, name)
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-
 
 ASPECTS = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]
 # LTX-2.5 sizes, multiples of 32
@@ -36,21 +25,6 @@ VIDEO_SIZES = {
 LEGACY_VIDEO = {"landscape": "16:9", "portrait": "9:16", "square": "1:1"}
 
 # Prompt presets (the Style / Genre / Color, Tempo / Frame rate and Language pickers)
-STYLES = {
-    "photo": "photograph, photorealistic, natural light, true-to-life colors, sharp realistic detail",
-    "cinematic": "cinematic film still, photorealistic, natural film lighting",
-    "modern-anime": "modern TV anime style, clean cel shading, crisp line art, vivid backgrounds",
-    "retro-cel": "1990s retro cel anime style, hand-painted backgrounds, soft film grain",
-    "shoujo": "shoujo anime style, soft sparkling highlights, delicate expressive features, floral accents",
-    "shounen": "shounen action anime style, dynamic poses, bold speed lines, dramatic impact frames",
-    "dark-sakuga": "dark sakuga anime style, intense high-contrast lighting, fluid dramatic animation",
-    "dark-fantasy": "dark fantasy anime style, gothic architecture, moody atmospheric lighting",
-    "3d-animation": "3D animated feature film style, soft global illumination, stylized characters",
-    "watercolor": "watercolor painting, soft washes, visible paper texture",
-    "oil-painting": "oil painting, visible brushstrokes, rich texture",
-    "comic": "western comic book style, bold ink outlines, halftone shading",
-    "pixel-art": "pixel art, limited palette, crisp pixels",
-}
 GENRES = ["action", "romance", "family", "thriller", "horror", "fantasy", "sci-fi", "comedy", "sports", "supernatural", "drama"]
 COLORS = {
     "vibrant": "vibrant saturated colors", "pastel": "soft pastel color palette", "muted": "muted desaturated colors",
@@ -163,9 +137,9 @@ def resolve(kind, p):
     prompt = p["prompt"].strip()
     if prompt and prompt[-1] not in ".!?" and preset_text(p, kind):
         prompt += "."
-    from .elements import mentioned  # here, not at the top: this module loads without settings.py (models.py needs it to)
+    from .elements import mentioned  # here, not at the top: this module loads without settings.py, so models_test.py can read its sizes
     mention = mentioned(prompt)
-    if kind == "image" and p.get("model", "flux") != "flux":  # a text-only model: an @mention is just the name
+    if kind == "image" and not models.can("image", p.get("model"))["elements"]:  # a text-only Model: an @mention is just the name
         prompt = p["prompt"].strip()
         for e in mention:
             prompt = re.sub(rf"@{re.escape(e['name'])}\b", e["name"], prompt, flags=re.I)
@@ -178,7 +152,7 @@ def resolve(kind, p):
                 refs.append(e["image"])
             k = refs.index(e["image"])
             prompt = re.sub(rf"@{re.escape(e['name'])}\b", f"{e['name']} (the {e['kind']} shown in <ref_image_{k}>)", prompt, flags=re.I)
-        if len(refs) > 10:
+        if len(refs) > models.can("image", p.get("model"))["refs"]:
             raise Refused(400, "Too many reference images: references plus @elements must be 10 or fewer.")
         return {"prompt": prompt + preset_text(p, kind), "refs": refs}
     guides = [p["look_image"]] if p.get("look_image") else []

@@ -1,7 +1,7 @@
 """Backlot's server, split by concern. server.py is the entry point; the layers, lowest first:
 
 settings, errors, storage, media      where things live and small file helpers
-elements, presets                      Elements, Presets, sizes and the prompt that actually runs
+looks, elements, presets               the Looks, Elements, Presets, sizes and the prompt that actually runs
 models, installed                      the Models: what each can do, whether it is on this Mac, what a Job loads
 jobs                                   the Job store, queue and worker loop
 flux, wan, ltx, llm, assembly,         runners (real ones, and the test-mode stand-ins); flux also holds the

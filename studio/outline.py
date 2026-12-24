@@ -15,11 +15,11 @@ import json
 import math
 import re
 
+from . import models
 from .elements import mentioned, plain_names
 from .flux import comfy_free
 from .jobs import update
 from .llm import ask
-from .presets import video_can
 
 SHOT_MIN, SHOT_MAX, SHOT_TARGET = 2, 5, 4  # seconds: both video models hold one action best in this range
 SCENE_SECONDS = 30  # a Scene is about this long: one place, one stretch of time
@@ -424,7 +424,7 @@ def use_given_places(outline, names):
 
 def is_one_shot(brief, seconds, video_model):
     """Whether a Film is planned as one Shot: the prompt is one moment, and its video Model makes a clip that long."""
-    return brief["one_moment"] and seconds <= video_can(video_model or "ltx")["max_seconds"]
+    return brief["one_moment"] and seconds <= models.can("video", video_model)["max_seconds"]
 
 
 def one_shot(job, idea, seconds, size, brief, given, objects, own_places):
