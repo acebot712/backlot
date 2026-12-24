@@ -8,9 +8,18 @@
 
 Spec: `.scratch/film-first/spec.md`
 
-- [ ] The Outline records each character's kind (person, animal, creature, machine, object) and the planner's spec describes it as that
-- [ ] `cast_prompt` asks for a neutral reference view that suits the kind (an animal on all fours, side-on), and says "adult" only for a person
-- [ ] `counted` counts characters, not people
-- [ ] The rule that every person is an adult unless the idea says otherwise stays
-- [ ] Smoke test: a stand-in Outline with an animal character gives prompts with no "person" or "adult" in them
+- [x] The Outline records each character's kind (person, animal, creature, machine, object) and the planner's spec describes it as that
+- [x] `cast_prompt` asks for a neutral reference view that suits the kind (an animal on all fours, side-on), and says "adult" only for a person
+- [x] `counted` counts characters, not people
+- [x] The rule that every person is an adult unless the idea says otherwise stays
+- [x] Smoke test: a stand-in Outline with an animal character gives prompts with no "person" or "adult" in them
 - [ ] Real check: the fox prompt from ticket 01 gives a fox on four legs
+
+## Comments
+
+Built 2026-12-23 on stand-ins; the real fox check is still open.
+
+- Cast entries carry `kind` (`outline.CAST_KINDS`). `outline.cast_kind` maps what the planner wrote: empty is a person, a known word maps across ("robot" is a machine), and any other word ("ghost", "dragon") is a creature, so nothing unknown is posed as an adult person by mistake.
+- `films.CAST_POSE` gives each kind its reference pose. A creature or machine shaped like a human is still asked for as an adult.
+- The kind is told to the planner's later calls (`cast_lines`) and named in every frame prompt for a character that is not a person (`films.specs`).
+- An Element named with `@` that the planner does not list is recorded as a person. That is harmless today (it has its own picture and `counted` does not use the kind) but it is not right for an animal Element.
