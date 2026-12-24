@@ -63,6 +63,7 @@ export function estimateFor(type, p) {
     return unit ? unit * vidWork(p) : 30 + (p.quality === 'final' ? 1260 : 192) * vidWork(p) / (1280 * 704 * 97);
   }
   if (type === 'enhance' || type === 'plan') return 25;
+  if (type === 'outline') return 180;
   if (type === 'assemble') return 30;
   if (type === 'extend') return median(runs.map(took)) || 60 + 50 * (Number(p.extend_seconds) || 4);
   if (type === 'director') return median(runs.map(took)) || 400;

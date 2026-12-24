@@ -1,0 +1,435 @@
+"""Films: a whole film from one prompt. The studio writes an Outline, draws the cast, the places and a Storyboard (the
+first frame of every Shot, and a last frame where the ending must be exact), waits for the Creator to approve the
+Storyboard, then renders each Shot's video and joins them.
+
+A Film record: {"id", "name", "prompt", "created", "updated",
+  "status": planning | drawing | review | rendering | done | stopped | failed, "error",
+  "settings": {"seconds", "size", "res", "fps", "quality", "video_model", "auto"},  auto: no pause at the Storyboard
+  "approved": the Creator approved the Storyboard, "outline": see outline.py (None until written),
+  "given": {character name: image path} for cast the Creator named with @,
+  "steps": {step key: {"job": the Job making it, "file": its result once done, "tries": n}}, "video": the joined film}
+Every step is an ordinary Job (image, video, assemble) carrying params["film"] = {"id", "key"}, and all of a Film's Jobs
+form one Workflow. A Film is driven from its record alone: advance() queues whatever is unblocked, so a failed step, a
+restart or a redraw picks up where it stopped. Only a few Jobs are queued at a time, so a long Film never floods the queue.
+"""
+import json
+import re
+import threading
+import time
+import uuid
+
+from .elements import mentioned
+from .errors import Refused
+from .jobs import enqueue, jobs
+from .settings import IMAGE_DIR, STATE_FILE, VIDEO_DIR
+from .storage import write_json
+
+FILMS_FILE = STATE_FILE.with_name("films.json")
+ACTIVE = ("planning", "drawing", "rendering")
+MAX_LIVE = 3  # Jobs of one Film queued or running at a time
+MAX_TRIES = 2  # a step that fails this often stops the Film
+PLAN_LIMIT = 150  # a Workflow lists its steps up to this many; a longer Film shows counts only
+# camera words each video model's own guide documents
+CAMERA_WORDS = {"static frame": "The camera is fixed.", "slow push in": "The camera slowly pushes in.", "pull back": "The camera pulls back.",
+                "pan left": "The camera pans left.", "pan right": "The camera pans right.", "tilt up": "The camera tilts up.",
+                "tilt down": "The camera tilts down.", "tracking alongside": "Tracking shot: the camera moves alongside the subject.",
+                "orbit left": "The camera orbits slowly to the left.", "orbit right": "The camera orbits slowly to the right.",
+                "crane up": "The camera rises.", "handheld follow": "Handheld camera follows the subject."}
+
+films: dict[str, dict] = {}
+flock = threading.RLock()
+
+
+def save_films():
+    with flock:
+        data = json.dumps(list(films.values()), indent=1)
+    write_json(FILMS_FILE, data)
+
+
+def load_films():
+    if FILMS_FILE.exists():
+        for f in json.loads(FILMS_FILE.read_text()):
+            films[f["id"]] = f
+
+
+def film_or_404(film_id):
+    f = films.get(film_id)
+    if not f:
+        raise Refused(404, "Film not found.")
+    return f
+
+
+# ---------------------------------------------------------------- what each step is made from
+
+def cast_of(film, names):
+    by = {c["name"]: c for c in film["outline"]["cast"]}
+    return [by[n] for n in names if n in by]
+
+
+def specs(cast):
+    """Each drawn character's fixed description, pasted word for word into every picture's prompt."""
+    return " ".join(f"{c['name']}: {c['spec']}." for c in cast if c["spec"])
+
+
+def counted(cast):
+    if not cast:
+        return "There are no people in the picture."
+    return (f"Exactly {len(cast)} {'person is' if len(cast) == 1 else 'people are'} in the picture: {', '.join(c['name'] for c in cast)}. "
+            "Each appears exactly once.")
+
+
+def point_at(caption, cast, offset):
+    """Name each character's reference image where the caption first mentions them."""
+    for k, c in enumerate(cast):
+        tag = f"{c['name']} (the character shown in <ref_image_{k + offset}>)"
+        pat = re.compile(rf"\b{re.escape(c['name'])}\b")
+        caption = pat.sub(tag, caption, count=1) if pat.search(caption) else caption.rstrip(" .") + f". Featuring {tag}."
+    return caption
+
+
+def cast_prompt(film, c):
+    return (f"Character reference picture of one adult: {c['spec']} Full body, standing, facing the camera, arms relaxed, neutral "
+            f"expression, plain light grey background, even soft light, nothing else in the picture. {film['outline']['look']}")
+
+
+def place_prompt(film, place, light):
+    return (f"An empty location with no people in it: {place['spec']} {light}. Wide establishing view at eye level. "
+            f"{film['outline']['look']}")
+
+
+def start_prompt(film, sc, shot):
+    """A Shot's first frame, drawn from the original cast and place pictures (never from another Shot's frame)."""
+    o = film["outline"]
+    cast = cast_of(film, shot["cast"])
+    place = o["places"][sc["place"]]
+    return (f"{shot['size'].capitalize()} shot. {point_at(shot['start'], cast, 0)} {specs(cast)} {counted(cast)} "
+            f"The place is {place['name']}, the one shown in <ref_image_{len(cast)}>, seen from the position this shot describes: "
+            f"{place['spec']} {sc['light']}. {o['look']}")
+
+
+def end_prompt(film, sc, shot):
+    """A Shot's last frame, drawn from its first frame so the framing holds, with the one change the ending needs."""
+    cast = cast_of(film, shot["cast"])
+    return ("This is the same shot as <ref_image_0> a few seconds later: the same framing, camera position, place, light and "
+            f"drawing style. Only this has changed: {point_at(shot['end'], cast, 1)} {specs(cast)} {counted(cast)} "
+            f"{film['outline']['look']}")
+
+
+def video_prompt(film, shot):
+    """Motion and camera only: the first frame already carries who, where and the look."""
+    return f"{shot['action'].rstrip(' .')}. {CAMERA_WORDS[shot['camera']]} One continuous, seamless shot."
+
+
+def step_list(film):
+    """Every step of the Film in order: {"key", "kind", "phase": draw | video | join, "deps", "group", "label", ...}."""
+    o = film["outline"]
+    steps = []
+    for i, c in enumerate(o["cast"]):
+        if c["name"] not in film["given"]:
+            steps.append({"key": f"cast:{i}", "kind": "cast", "phase": "draw", "deps": [], "group": "Cast and places", "label": c["name"], "i": i})
+    for i, pl in enumerate(o["places"]):
+        steps.append({"key": f"place:{i}", "kind": "place", "phase": "draw", "deps": [], "group": "Cast and places", "label": pl["name"], "i": i})
+    names = [c["name"] for c in o["cast"]]
+    videos = []
+    for s, sc in enumerate(o["scenes"]):
+        for n, shot in enumerate(sc["shots"]):
+            at, group = f"{s}.{n}", f"Scene {s + 1}: {sc['title']}"
+            deps = [f"place:{sc['place']}"] + [f"cast:{names.index(x)}" for x in shot["cast"] if x not in film["given"]]
+            steps.append({"key": f"start:{at}", "kind": "start", "phase": "draw", "deps": deps, "group": group,
+                          "label": f"Shot {n + 1} first frame", "s": s, "n": n})
+            vdeps = [f"start:{at}"]
+            if shot["end"]:
+                steps.append({"key": f"end:{at}", "kind": "end", "phase": "draw", "deps": [f"start:{at}"], "group": group,
+                              "label": f"Shot {n + 1} last frame", "s": s, "n": n})
+                vdeps.append(f"end:{at}")
+            steps.append({"key": f"video:{at}", "kind": "video", "phase": "video", "deps": vdeps, "group": group,
+                          "label": f"Shot {n + 1} video", "s": s, "n": n})
+            videos.append(f"video:{at}")
+    steps.append({"key": "join", "kind": "join", "phase": "join", "deps": videos, "group": "Film", "label": "Join the Shots"})
+    return steps
+
+
+def image_of(film, key):
+    """The picture a finished draw step made, as a path; a given character's picture is its Element's."""
+    return str(IMAGE_DIR / film["steps"][key]["file"])
+
+
+def cast_images(film, names):
+    index = [c["name"] for c in film["outline"]["cast"]]
+    return [film["given"].get(n) or image_of(film, f"cast:{index.index(n)}") for n in names]
+
+
+def queue_step(film, st, workflow):
+    """Queue the Job that makes one step."""
+    o, set_ = film["outline"], film["settings"]
+    ref = {"id": film["id"], "key": st["key"]}
+    kind = st["kind"]
+
+    def image(prompt, refs, size, quality):
+        return enqueue("image", {"prompt": prompt, "size": size, "quality": quality, "model": "flux", "seed": -1, "refs": refs,
+                                 "film": ref}, -1, run={"prompt": prompt, "refs": refs}, workflow=workflow)
+
+    if kind == "cast":
+        return image(cast_prompt(film, o["cast"][st["i"]]), [], "3:4", "fast")
+    if kind == "place":
+        scene = next(sc for sc in o["scenes"] if sc["place"] == st["i"])
+        return image(place_prompt(film, o["places"][st["i"]], scene["light"]), [], set_["size"], "fast")
+    if kind == "join":
+        files = [str(VIDEO_DIR / film["steps"][k]["file"]) for k in st["deps"]]
+        return enqueue("assemble", {"prompt": f"Film: {film['name']}", "scene_id": None, "film_id": film["id"], "files": files,
+                                    "shots": [film["steps"][k]["job"] for k in st["deps"]], "size": set_["size"], "res": set_["res"],
+                                    "fps": set_["fps"], "seconds": "auto", "film": ref}, -1, workflow=workflow)
+    sc = o["scenes"][st["s"]]
+    shot = sc["shots"][st["n"]]
+    at = f"{st['s']}.{st['n']}"
+    if kind == "start":
+        return image(start_prompt(film, sc, shot), cast_images(film, shot["cast"]) + [image_of(film, f"place:{sc['place']}")],
+                     set_["size"], "draft")
+    if kind == "end":
+        return image(end_prompt(film, sc, shot), [image_of(film, f"start:{at}")] + cast_images(film, shot["cast"]),
+                     set_["size"], "draft")
+    if kind == "video":
+        prompt = video_prompt(film, shot)
+        params = {"prompt": prompt, "size": set_["size"], "res": set_["res"], "fps": set_["fps"], "quality": set_["quality"],
+                  "seconds": str(shot["seconds"]), "model": set_["video_model"], "seed": -1, "image": image_of(film, f"start:{at}"),
+                  "end_image": image_of(film, f"end:{at}") if shot["end"] else None, "look_image": None, "film": ref}
+        return enqueue("video", params, -1, run={"prompt": prompt, "guides": []}, workflow=workflow)
+
+
+# ---------------------------------------------------------------- driving a Film
+
+def live(film, key):
+    j = jobs.get((film["steps"].get(key) or {}).get("job"))
+    return bool(j and j["status"] in ("queued", "running"))
+
+
+def done(film, key):
+    return bool((film["steps"].get(key) or {}).get("file"))
+
+
+def stop_with(film, status, error=""):
+    film.update(status=status, error=error, updated=time.time())
+
+
+def advance(film):
+    """Queue whatever the Film can do next, and set its status. Safe to call at any time, any number of times. A fault
+    in the Film itself stops that Film with the reason; it never reaches the queue's worker."""
+    try:
+        advance_steps(film)
+    except Exception as e:  # noqa: BLE001 - shown on the Film
+        with flock:
+            stop_with(film, "failed", f"The Film could not go on: {e!r}"[:600])
+        save_films()
+
+
+def advance_steps(film):
+    with flock:
+        if film["status"] not in ACTIVE + ("review",):
+            return
+        if not film["outline"]:
+            if not live(film, "outline"):
+                st = film["steps"].setdefault("outline", {"tries": 0})
+                if st["tries"] >= MAX_TRIES:
+                    stop_with(film, "failed", st.get("error") or "The Outline could not be written.")
+                else:
+                    st["tries"] += 1
+                    st["job"] = enqueue("outline", {"prompt": film["prompt"], "seconds": film["settings"]["seconds"],
+                                                    "film": {"id": film["id"], "key": "outline"}}, -1, front=True,
+                                        workflow={"id": film["id"], "name": f"Film: {film['name']}", "step": "Outline",
+                                                  "group": "Outline", "total": 1})["id"]
+            save_films()
+            return
+        steps = step_list(film)
+        go = film["approved"] or film["settings"]["auto"]
+        plan = [{"step": "Outline", "group": "Outline"}] + [{"step": s["label"], "group": s["group"]} for s in steps]
+        base = {"id": film["id"], "name": f"Film: {film['name']}", "total": len(plan)}
+        if len(plan) <= PLAN_LIMIT:
+            base["plan"] = plan
+        busy = sum(live(film, s["key"]) for s in steps)
+        for s in steps:
+            if busy >= MAX_LIVE or film["status"] == "failed":
+                break
+            if done(film, s["key"]) or live(film, s["key"]) or (s["phase"] != "draw" and not go):
+                continue
+            if not all(done(film, d) for d in s["deps"]):
+                continue
+            st = film["steps"].setdefault(s["key"], {"tries": 0})
+            if st["tries"] >= MAX_TRIES:
+                stop_with(film, "failed", f"{s['group']}, {s['label']} failed {MAX_TRIES} times: {st.get('error', '')}"[:600])
+                break
+            st["tries"] += 1
+            st["job"] = queue_step(film, s, dict(base, step=s["label"], group=s["group"]))["id"]
+            busy += 1
+        if film["status"] != "failed":
+            drawn = all(done(film, s["key"]) for s in steps if s["phase"] == "draw")
+            if done(film, "join"):
+                film.update(status="done", video=film["steps"]["join"]["file"])
+            elif drawn and not go:
+                film["status"] = "review"
+            else:
+                film["status"] = "rendering" if drawn else "drawing"
+        film["updated"] = time.time()
+        save_films()
+
+
+def job_ended(job):
+    """A Film's Job finished, failed or was cancelled: record it on its step and move the Film on."""
+    ref = job["params"].get("film") or {}
+    film = films.get(ref.get("id"))
+    if not film:
+        return
+    with flock:
+        st = film["steps"].get(ref["key"])
+        if not st or st.get("job") != job["id"]:
+            return  # an older try of this step
+        if job["status"] == "done":
+            if ref["key"] == "outline":
+                film["outline"] = job["result"]["outline"]
+                film["name"] = film["name"] or film["outline"]["title"]
+                if film["status"] == "planning":  # a Film stopped meanwhile stays stopped, with its Outline kept
+                    film["status"] = "drawing"
+                st["file"] = "outline"
+            else:
+                st["file"] = job["result"]["file"]
+        elif job["status"] == "cancelled":
+            if film["status"] in ACTIVE + ("review",):
+                stop_with(film, "stopped", "Stopped: one of its Jobs was cancelled.")
+            st["tries"] = max(0, st["tries"] - 1)  # a cancel is not a failed try
+        else:
+            st["error"] = (job.get("error") or "")[:400]
+    save_films()
+    advance(film)
+
+
+def create(prompt, settings, name=""):
+    """Start a Film: its Outline is written first, at the front of the queue."""
+    now = time.time()
+    film = {"id": uuid.uuid4().hex, "name": name.strip()[:120], "prompt": prompt.strip(), "created": now, "updated": now,
+            "status": "planning", "error": "", "settings": settings, "approved": False, "outline": None,
+            "given": {e["name"]: e["image"] for e in mentioned(prompt) if e["kind"] == "character"}, "steps": {}, "video": None}
+    with flock:
+        films[film["id"]] = film
+    advance(film)
+    return film
+
+
+def approve(film):
+    """The Creator approved the Storyboard: the Shots' videos render, then the Film is joined."""
+    with flock:
+        if not film["outline"]:
+            raise Refused(400, "The Film has no Storyboard yet.")
+        if film["status"] in ("stopped", "failed"):
+            raise Refused(400, "Resume the Film first.")
+        film["approved"] = True
+    advance(film)
+
+
+def resume(film):
+    """Carry on a stopped or failed Film: every unfinished step may be tried again."""
+    with flock:
+        for st in film["steps"].values():
+            if not st.get("file"):
+                st["tries"] = 0
+        film.update(status="drawing" if film["outline"] else "planning", error="")
+    advance(film)
+
+
+def stop(film):
+    """Stop a Film where it is; returns the ids of its Jobs still queued or running, for the caller to cancel."""
+    with flock:
+        ids = [st["job"] for key, st in film["steps"].items() if live(film, key)]
+        if film["status"] in ACTIVE + ("review",):
+            stop_with(film, "stopped", "Stopped by the Creator.")
+    save_films()
+    return ids
+
+
+def delete(film):
+    """Delete a Film: its record goes, and it stops being driven. What it made (cast and place pictures, Storyboard
+    frames, videos, the joined film) stays in the Library as ordinary Generations. Returns the ids of its Jobs still
+    queued or running, for the caller to cancel."""
+    with flock:
+        ids = [st["job"] for key, st in film["steps"].items() if live(film, key)]
+        films.pop(film["id"], None)
+    save_films()
+    return ids
+
+
+def redraw(film, s, n, which, caption=None):
+    """Draw one Storyboard frame again, optionally from a new caption. What was made from it (the Shot's last frame,
+    its video, the joined Film) is made again too."""
+    with flock:
+        o = film["outline"]
+        if not o or not (0 <= s < len(o["scenes"])) or not (0 <= n < len(o["scenes"][s]["shots"])):
+            raise Refused(404, "That Shot is not in this Film.")
+        shot = o["scenes"][s]["shots"][n]
+        if which not in ("start", "end"):
+            raise Refused(400, "Redraw the start or the end frame.")
+        if caption is not None:
+            if which == "start" and not caption.strip():
+                raise Refused(400, "The first frame needs a caption.")
+            shot[which] = caption.strip()[:600]
+        if which == "end" and not shot["end"]:
+            raise Refused(400, "This Shot has no last frame. Give it a caption to add one.")
+        at = f"{s}.{n}"
+        keys = ([f"start:{at}"] if which == "start" else []) + [f"end:{at}", f"video:{at}", "join"]
+        if any(live(film, k) for k in keys):
+            raise Refused(409, "That Shot is being made right now. Try again when it finishes.")
+        for k in keys:
+            film["steps"].pop(k, None)
+        film.update(video=None, error="", status="drawing")
+    advance(film)
+
+
+def resume_all():
+    """At startup: Films that were in progress carry on (their interrupted Jobs do not count as failed tries)."""
+    for film in list(films.values()):
+        if film["status"] in ACTIVE:
+            resume(film)
+
+
+# ---------------------------------------------------------------- reading Films
+
+def film_view(film):
+    """A Film as the page shows it: the record, with each Shot's pictures and video as URLs and each step's state."""
+    with flock:
+        v = {k: film[k] for k in ("id", "name", "prompt", "created", "updated", "status", "error", "settings", "approved")}
+        o = film["outline"]
+        v["video"] = f"/files/videos/{film['video']}" if film["video"] else None
+        if not o:
+            return dict(v, outline=None, scenes=[], cast=[], places=[], counts={"shots": 0, "seconds": 0, "frames": [0, 0], "videos": [0, 0]})
+
+        def url(key, folder="images"):
+            f = (film["steps"].get(key) or {}).get("file")
+            return f"/files/{folder}/{f}" if f else None
+
+        def state(key):
+            st = film["steps"].get(key) or {}
+            j = jobs.get(st.get("job"))
+            return "done" if st.get("file") else (j or {}).get("status", "waiting") if st else "waiting"
+
+        scenes, frames, vids = [], [0, 0], [0, 0]
+        for s, sc in enumerate(o["scenes"]):
+            shots = []
+            for n, shot in enumerate(sc["shots"]):
+                at = f"{s}.{n}"
+                frames[1] += 2 if shot["end"] else 1
+                frames[0] += done(film, f"start:{at}") + (done(film, f"end:{at}") if shot["end"] else 0)
+                vids[1] += 1
+                vids[0] += done(film, f"video:{at}")
+                shots.append(dict(shot, start_url=url(f"start:{at}"), end_url=url(f"end:{at}"), video_url=url(f"video:{at}", "videos"),
+                                  start_state=state(f"start:{at}"), end_state=state(f"end:{at}") if shot["end"] else None,
+                                  video_state=state(f"video:{at}")))
+            scenes.append({"title": sc["title"], "summary": sc["summary"], "place": o["places"][sc["place"]]["name"],
+                           "seconds": sc["seconds"], "shots": shots})
+        cast = [dict(c, url=(f"/api/local-file?path={film['given'][c['name']]}" if c["name"] in film["given"] else url(f"cast:{i}")))
+                for i, c in enumerate(o["cast"])]
+        places = [dict(pl, url=url(f"place:{i}")) for i, pl in enumerate(o["places"])]
+        return dict(v, outline={k: o[k] for k in ("title", "logline", "look")}, scenes=scenes, cast=cast, places=places,
+                    counts={"shots": vids[1], "seconds": sum(sc["seconds"] for sc in o["scenes"]), "frames": frames, "videos": vids})
+
+
+def list_views():
+    with flock:
+        data = sorted(films.values(), key=lambda f: f["created"], reverse=True)
+    return [film_view(f) for f in data]

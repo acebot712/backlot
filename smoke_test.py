@@ -755,6 +755,79 @@ print("RESULT " + json.dumps(out))
                   and st.get("messages", {}).get("image") == msgs.get("flux") and st["messages"]["video"] == msgs.get("ltx"), json.dumps(st))]
 
 
+def film_checks(videos):
+    """A Film from one prompt, with stand-ins: Outline, cast and places, Storyboard, the pause, a redraw, video, the join."""
+    out = []
+
+    def until(fid, statuses, timeout=120):
+        end = time.time() + timeout
+        while time.time() < end:
+            f = call(f"/api/films/{fid}")
+            if f["status"] in statuses:
+                return f
+            time.sleep(0.3)
+        raise TimeoutError(f"film {fid} stayed {f['status']}: {f.get('error')}")
+
+    try:
+        f = until(call("/api/films", {"prompt": "a hero finds a lantern", "seconds": 8})["id"], ("review", "failed"))
+        shots = f["scenes"][0]["shots"] if f["scenes"] else []
+        all_jobs = call("/api/jobs")["jobs"]
+        mine = {j["params"]["film"]["key"]: j for j in all_jobs if (j["params"].get("film") or {}).get("id") == f["id"]}
+        start, end = mine.get("start:0.0", {}), mine.get("end:0.1", {})
+        srefs = (start.get("runner_inputs") or {}).get("image", {}).get("refs", [])
+        erefs = (end.get("runner_inputs") or {}).get("image", {}).get("refs", [])
+        out.append(check("film: the Outline, cast, places and Storyboard are made, then it waits for approval",
+                         f["status"] == "review" and f["counts"]["frames"] == [3, 3] and f["counts"]["videos"] == [0, 2]
+                         and f["cast"][0]["url"] and f["places"][0]["url"] and shots[0]["start_url"] and shots[1]["end_url"]
+                         and not any(k.startswith("video") for k in mine), json.dumps(f["counts"]) + f.get("error", "")))
+        out.append(check("film: a first frame is drawn from the cast and place pictures, a last frame from its first frame",
+                         len(srefs) == 2 and srefs[0].endswith(mine["cast:0"]["result"]["file"]) and srefs[1].endswith(mine["place:0"]["result"]["file"])
+                         and erefs and erefs[0].endswith(mine["start:0.1"]["result"]["file"])
+                         and "<ref_image_0>" in start["run"]["prompt"] and "a test person in a grey coat" in start["run"]["prompt"],
+                         json.dumps([srefs, erefs])))
+        wf = next((w for w in call("/api/jobs")["workflows"] if w["id"] == f["id"]), {})
+        out.append(check("film: its Jobs form one Workflow with every step planned", wf.get("total") == 9 and wf.get("done") == 6, json.dumps(wf)[:300]))
+        old = shots[0]["start_url"]
+        call(f"/api/films/{f['id']}/redraw", {"scene": 0, "shot": 0, "which": "start", "caption": "Hero waits at the right."})
+        f = until(f["id"], ("review", "failed"))
+        out.append(check("film: a Storyboard frame can be drawn again from a new caption",
+                         f["status"] == "review" and f["scenes"][0]["shots"][0]["start_url"] not in (None, old)
+                         and f["scenes"][0]["shots"][0]["start"] == "Hero waits at the right."
+                         and http_error(lambda: call(f"/api/films/{f['id']}/redraw", {"scene": 9, "shot": 0}))[0] == 404, f.get("error", "")))
+        call(f"/api/films/{f['id']}/approve", {})
+        f = until(f["id"], ("done", "failed"))
+        film_file = videos / (f["video"] or "/x").rsplit("/", 1)[-1]
+        vjob = next(j for j in call("/api/jobs")["jobs"] if (j["params"].get("film") or {}) == {"id": f["id"], "key": "video:0.1"})
+        vin = (vjob.get("runner_inputs") or {}).get("video", {})
+        out.append(check("film: approved, each Shot renders from its frames and the Film is joined",
+                         f["status"] == "done" and film_file.is_file() and 3.5 <= duration(film_file) <= 4.6
+                         and vin.get("start_image") and vin.get("end_image") and vin.get("prompt", "").endswith("One continuous, seamless shot."),
+                         f"{f['status']} {f.get('error')} {json.dumps(vin)}"))
+        g = call("/api/films", {"prompt": "a second test film", "seconds": 70, "auto": True})
+        call(f"/api/films/{g['id']}/stop", {})
+        stopped = call(f"/api/films/{g['id']}")
+        call(f"/api/films/{g['id']}/resume", {})
+        g = until(g["id"], ("done", "failed"), 240)
+        out.append(check("film: stop keeps what is made, resume finishes it, and auto skips the pause",
+                         stopped["status"] == "stopped" and g["status"] == "done" and len(g["scenes"]) == 2 and g["counts"]["videos"] == [4, 4],
+                         f"{stopped['status']} {g['status']} {g.get('error')}"))
+        out.append(check("film: bad requests are refused",
+                         http_error(lambda: call("/api/films", {"prompt": " "}))[0] == 400
+                         and http_error(lambda: call("/api/films", {"prompt": "x", "seconds": 2}))[0] == 400
+                         and http_error(lambda: call("/api/films", {"prompt": "x", "res": "320p"}))[0] == 400
+                         and http_error(lambda: call("/api/films/nope"))[0] == 404))
+        kept = [j["id"] for j in call("/api/jobs")["jobs"] if (j["params"].get("film") or {}).get("id") == g["id"]]
+        gone = call_delete(f"/api/films/{g['id']}")
+        after = {j["id"] for j in call("/api/jobs")["jobs"]}
+        out.append(check("film: a Film can be deleted, and what it made stays in the Library",
+                         gone == {"ok": True} and http_error(lambda: call(f"/api/films/{g['id']}"))[0] == 404
+                         and g["id"] not in [x["id"] for x in call("/api/films")["films"]] and kept and set(kept) <= after
+                         and http_error(lambda: call_delete(f"/api/films/{g['id']}"))[0] == 404, str(gone)))
+    except Exception as e:  # noqa: BLE001 - a broken step is one failed check, not a crashed run
+        out.append(check("film checks ran to the end", False, repr(e)))
+    return out
+
+
 def upload_file(path):
     """POST a file to /api/upload as the page does (multipart); returns the stored upload's path."""
     boundary = "smoketestboundary"
@@ -1042,6 +1115,7 @@ def main():
         e = call("/api/director/estimate", brief)
         results.append(check("estimate", e["total"] > 0, str(e)))
         workflow_checks(results, brief, pl)
+        results += film_checks(videos)  # after the workflow checks: a Film is a Workflow too
 
         # the server reports the name Backlot
         opts = call("/api/options")

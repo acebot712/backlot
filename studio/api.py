@@ -9,7 +9,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import director, edits, elements, installed, library, media, pipeline, recipes, scenes, wan
+from . import director, edits, elements, films, installed, library, media, pipeline, recipes, scenes, wan
 from .errors import Refused
 from .extend import extend_estimate, extend_params
 from .flux import comfy_up, model_installed
@@ -120,6 +120,25 @@ class SceneShotReq(BaseModel):
     seconds: str | None = None  # this Shot's length; the Scene's (the first Shot's) by default
     camera: str = "auto"  # a CAMERAS key for this Shot only
     seed: int = -1
+
+
+class FilmReq(BaseModel):
+    prompt: str  # the whole idea; @Name uses a saved character Element as cast
+    seconds: int = 30  # the Film's length
+    name: str = ""
+    size: str = "16:9"
+    res: str = "480p"
+    fps: int = 24
+    quality: str = "draft"
+    video_model: str = "ltx"
+    auto: bool = False  # render straight through, with no pause at the Storyboard
+
+
+class FilmRedrawReq(BaseModel):
+    scene: int  # 0-based
+    shot: int  # 0-based
+    which: str = "start"  # start | end
+    caption: str | None = None  # a new caption for that frame; the old one when left out
 
 
 class SceneNameReq(BaseModel):
@@ -324,6 +343,81 @@ def parse_recipe(r: RecipeReq):
     if len(r.text) > 100_000:
         recipes.recipe_fail("the text is too long to be a Recipe.")
     return recipes.recipe_parse(r.text)
+
+
+# ---------------------------------------------------------------- Films
+
+@app.post("/api/films")
+def create_film(r: FilmReq):
+    """Start a Film from one prompt: Outline, cast and places, Storyboard, then (once approved) video and the join."""
+    if not r.prompt.strip():
+        raise HTTPException(400, "Describe the film.")
+    if not 4 <= r.seconds <= 3 * 60 * 60:
+        raise HTTPException(400, "A Film is from 4 seconds to 3 hours long.")
+    if r.video_model not in VIDEO_MODELS:
+        raise HTTPException(400, "Unknown video model.")
+    settings = {"seconds": r.seconds, "size": r.size, "res": r.res, "fps": r.fps, "quality": r.quality,
+                "video_model": r.video_model, "auto": r.auto}
+    check_video_settings(dict(settings, seconds="4", model=r.video_model))
+    if r.video_model != "ltx":
+        name = VIDEO_MODELS[r.video_model]
+        if r.res == "1080p":
+            raise HTTPException(400, f"{name} makes Shots at 720p or smaller.")
+        if not TEST_MODE and not wan.installed(r.video_model):
+            raise HTTPException(400, f"{name} is not installed on this Mac.")
+    return films.film_view(films.create(r.prompt, settings, r.name))
+
+
+@app.get("/api/films")
+def list_films():
+    return {"films": films.list_views()}
+
+
+@app.get("/api/films/{film_id}")
+def get_film(film_id: str):
+    return films.film_view(films.film_or_404(film_id))
+
+
+@app.post("/api/films/{film_id}/approve")
+def approve_film(film_id: str):
+    """Approve the Storyboard: the Shots' videos render and the Film is joined."""
+    film = films.film_or_404(film_id)
+    films.approve(film)
+    return films.film_view(film)
+
+
+@app.post("/api/films/{film_id}/redraw")
+def redraw_film_frame(film_id: str, r: FilmRedrawReq):
+    """Draw one Storyboard frame again, optionally from a new caption."""
+    film = films.film_or_404(film_id)
+    films.redraw(film, r.scene, r.shot, r.which, r.caption)
+    return films.film_view(film)
+
+
+@app.post("/api/films/{film_id}/resume")
+def resume_film(film_id: str):
+    film = films.film_or_404(film_id)
+    films.resume(film)
+    return films.film_view(film)
+
+
+@app.post("/api/films/{film_id}/stop")
+def stop_film(film_id: str):
+    """Stop a Film where it is. What it has made so far is kept, and Resume carries on."""
+    film = films.film_or_404(film_id)
+    for jid in films.stop(film):
+        if jid in jobs:
+            pipeline.cancel(jobs[jid])
+    return films.film_view(film)
+
+
+@app.delete("/api/films/{film_id}")
+def delete_film(film_id: str):
+    """Delete a Film. Anything still rendering for it is cancelled; what it already made stays in the Library."""
+    for jid in films.delete(films.film_or_404(film_id)):
+        if jid in jobs:
+            pipeline.cancel(jobs[jid])
+    return {"ok": True}
 
 
 # ---------------------------------------------------------------- Scenes

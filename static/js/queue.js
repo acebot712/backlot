@@ -22,7 +22,7 @@ export function drawQueue() {
   const active = store.jobs.filter(isActive).length;
   const run = store.jobs.filter(j => j.status === 'running' && loose(j));
   const wait = store.jobs.filter(j => j.status === 'queued').sort((a, b) => a.created - b.created).map((j, i) => ({ j, place: i + 1 })).filter(x => loose(x.j));
-  const recent = store.jobs.filter(j => !isActive(j) && j.finished && j.type !== 'enhance' && loose(j)).sort((a, b) => b.finished - a.finished).slice(0, 8);
+  const recent = store.jobs.filter(j => !isActive(j) && j.finished && j.type !== 'enhance' && j.type !== 'outline' && loose(j)).sort((a, b) => b.finished - a.finished).slice(0, 8);
   const name = j => esc(j.type === 'enhance' ? 'Enhance prompt' : promptOf(j) || 'Untitled');
   let h = `<div class="dh"><b>Queue</b><span class="muted">${active ? `${active} active` : 'idle'}</span>
     <button class="btn icon ghost" onclick="app.closeQueue()" aria-label="Close">${ic('x')}</button></div><div class="db">`;

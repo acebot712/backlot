@@ -37,8 +37,8 @@ The flagship way to make a Shot: the Creator says who, where and what happens; t
 _Avoid_: Anime Studio, story mode, auto mode
 
 **Scene**:
-A short sequence of Shots that follow each other, each linked to the one before by a Join, assembled into one video. The largest story unit the studio has.
-_Avoid_: Episode, sequence, film, project
+A short sequence of Shots that follow each other, each linked to the one before by a Join, assembled into one video. Built by hand, one Shot at a time.
+_Avoid_: Episode, sequence, project
 
 **Join**:
 How a Shot follows the previous Shot in a Scene: a Continue starts on the previous Shot's final frame; a Cut changes the angle with the same Elements and look but no shared frame.
@@ -47,6 +47,18 @@ _Avoid_: Transition, link
 **Plan**:
 Director's editable proposal for one Shot: camera move, start frame, final frame, motion and the reason the ending works. Nothing is rendered until the Creator approves it.
 _Avoid_: Script, storyboard, shot list
+
+**Film**:
+A whole story made from one prompt and a length: the studio writes an Outline, draws the cast, the places and a Storyboard, waits for the Creator to approve the Storyboard, then renders every Shot and joins them. The largest story unit the studio has.
+_Avoid_: Movie, episode, project, auto mode
+
+**Outline**:
+The studio's written proposal for a Film: the story in a sentence, one look for every picture, the cast, the places, and the Film's scenes broken into Shots.
+_Avoid_: Script, screenplay, treatment, Plan (that is one Shot's)
+
+**Storyboard**:
+The first frame of every Shot of a Film, and a last frame where a Shot must end on an exact picture, drawn for review before any video is rendered. The Creator can redraw any frame from a new caption.
+_Avoid_: Plan, shot list, keyframes
 
 **Edit**:
 A change to an existing image that keeps everything else, saved as a new version of the same Generation with undo and redo.

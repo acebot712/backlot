@@ -186,7 +186,7 @@ function toggleSlips(k) { openSlips.has(k) ? openSlips.delete(k) : openSlips.add
 
 // Generations the filters let through, in the chosen order (edits in progress show on their image instead).
 function visibleJobs() {
-  return store.jobs.filter(j => j.type !== 'enhance' && !(j.params.edit_of && isActive(j)) && !(j.type === 'plan' && j.rendered && !app.isPlanOpen(j.id)))
+  return store.jobs.filter(j => j.type !== 'enhance' && j.type !== 'outline' && !(j.params.edit_of && isActive(j)) && !(j.type === 'plan' && j.rendered && !app.isPlanOpen(j.id)))
     .filter(j => view === 'all' || (view === 'liked' ? j.liked : view === 'video' ? j.type !== 'image' : j.type === 'image'))
     .filter(j => !collFilter || (j.collections || []).includes(collFilter))
     .filter(j => !query || searchText(j).includes(query))

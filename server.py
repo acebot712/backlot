@@ -6,12 +6,14 @@ worker and serves the API.
 """
 import uvicorn
 
-from studio import jobs, pipeline, scenes
+from studio import films, jobs, pipeline, scenes
 from studio.api import app
 from studio.settings import PORT
 
 if __name__ == "__main__":
     jobs.load_state()
     scenes.load_scenes()
+    films.load_films()
     pipeline.start_worker()
+    films.resume_all()
     uvicorn.run(app, host="127.0.0.1", port=PORT, log_level="warning")

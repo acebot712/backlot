@@ -5,7 +5,7 @@ import threading
 import time
 from functools import partial
 
-from . import edits, flux, jobs, media, runners, scenes
+from . import edits, films, flux, jobs, media, runners, scenes
 from .director import run_director
 from .jobs import current, lock, queue, save_state, update
 from .settings import VIDEO_DIR
@@ -18,6 +18,7 @@ RUNNERS = {
     "enhance": runners.run_enhance,
     "extend": partial(scenes.run_extend, extend_video=runners.run_extend),
     "assemble": runners.run_assemble,
+    "outline": runners.run_outline,
 }
 
 
@@ -37,10 +38,11 @@ def after_done(job, result):
     edits.add_version(job, result)
     if str(result.get("file", "")).endswith(".mp4"):  # every finished video: note where its picture stands still,
         threading.Thread(target=note_freeze, args=(job, result["file"]), daemon=True).start()  # while the next Job starts
+    films.job_ended(job)  # a Film's step: the Film moves on
 
 
 def start_worker():
-    threading.Thread(target=jobs.worker, args=(RUNNERS, after_done), daemon=True).start()
+    threading.Thread(target=jobs.worker, args=(RUNNERS, after_done, films.job_ended), daemon=True).start()
 
 
 def cancel(job):
@@ -51,6 +53,7 @@ def cancel(job):
             if job["id"] in queue:
                 queue.remove(job["id"])
         update(job["id"], status="cancelled", stage="Cancelled")
+        films.job_ended(job)
     elif job["status"] == "running" and current["id"] == job["id"]:
         if current["proc"]:
             os.killpg(current["proc"].pid, signal.SIGTERM)
