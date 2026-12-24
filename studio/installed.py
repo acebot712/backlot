@@ -2,7 +2,7 @@
 words before it is queued, instead of failing later with the runner's own error.
 
 Covers FLUX Klein (images, edits, Director frames), LTX-2.5 (video, Extend, Director video) and the Director's planner
-(plans, Enhance). The optional models (NoobAI-XL, Wan 2.2) are checked where they are chosen, in api.py.
+(plans, Enhance). The optional models (NoobAI-XL, RealVisXL, Anima, Wan 2.2) are checked where they are chosen, in api.py.
 Reads the folders only; test mode needs no models, so check() passes there.
 """
 import os

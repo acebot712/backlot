@@ -258,7 +258,8 @@ function aspectPop(el) {
   openPop(el, html);
 }
 const MODEL_SUB = { flux: 'follows sentences, Elements and reference images', noobai: 'anime, works best with comma-separated tags, text only',
-  realvis: 'photorealistic, from text only',
+  realvis: 'photorealistic, from text only', wai: 'anime, comma-separated tags, text only',
+  obsession: 'anime, detailed, tags or sentences, text only', fineporn: 'photorealistic, full sentences, text only',
   ltx: 'from text or frames, with sound', wan: 'cleaner motion, needs a start frame, up to 5 s, slow, no sound',
   wan5b: 'quick tests from text or a start frame, up to 5 s, rougher, no sound' };
 // How to get the best from the chosen model, with an example to try (each model's "guide" in /api/options).

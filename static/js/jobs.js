@@ -56,7 +56,7 @@ export function estimateFor(type, p) {
   const runs = store.jobs.filter(j => j.status === 'done' && j.type === type && j.started && j.finished);
   if (type === 'image') {
     const m = median(runs.filter(j => (j.params.quality || 'fast') === (p.quality || 'fast') && (j.params.model || 'flux') === (p.model || 'flux')).map(took));
-    return m || (p.model === 'noobai' || p.model === 'realvis' ? 60 : p.quality === 'max' ? 600 : p.quality === 'draft' ? 40 : 90);
+    return m || (['noobai', 'realvis', 'wai'].includes(p.model) ? 60 : ['obsession', 'fineporn'].includes(p.model) ? 150 : p.quality === 'max' ? 600 : p.quality === 'draft' ? 40 : 90);
   }
   if (type === 'video') {
     const unit = median(runs.filter(j => j.params.quality === p.quality && (j.params.model || 'ltx') === (p.model || 'ltx')).map(j => took(j) / vidWork(j.params)));

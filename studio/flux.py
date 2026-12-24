@@ -1,7 +1,9 @@
-"""The image runner: FLUX 3 Klein, or NoobAI-XL, through Backlot's own headless ComfyUI."""
+"""The image runner: FLUX 3 Klein, or one of the optional models (SDXL checkpoints, the Anima family), through Backlot's
+own headless ComfyUI."""
 import atexit
 import json
 import math
+import re
 import urllib.request
 import uuid
 from pathlib import Path
@@ -12,7 +14,7 @@ import comfyui
 
 from . import media
 from .jobs import check_cancel, update
-from .presets import IMAGE_SIZES, job_run
+from .presets import IMAGE_MODELS, IMAGE_SIZES, job_run
 from .settings import CFG, LIBRARY_DIR, TEST_MODE
 
 # Backlot's own headless ComfyUI (images), on its own port with its state in the Library. Test mode never starts it.
@@ -72,11 +74,64 @@ REALVIS_FILE = "RealVisXL_V5.0_fp16.safetensors"
 REALVIS_NEGATIVE = ("worst quality, low quality, blurry, jpeg artifacts, illustration, painting, drawing, cartoon, anime, 3d render, "
                     "cgi, bad anatomy, bad hands, extra fingers, deformed, disfigured, watermark, text, signature, "
                     "child, minor, underage")
-SDXL_FILES = {"noobai": NOOBAI_FILE, "realvis": REALVIS_FILE}  # the image models that are one SDXL checkpoint, text only
+# WAI-illustrious-SDXL v17: an Illustrious (SDXL) anime checkpoint, unfiltered. Its page asks for few quality tags and a
+# short negative prompt. Characters are always adults.
+WAI_FILE = "WAI-Nsfw-Illustrious-17.safetensors"
+WAI_QUALITY = "masterpiece, best quality, amazing quality, "
+WAI_NEGATIVE = "bad quality, worst quality, worst detail, sketch, censor, loli, shota, child, toddler, aged down"
+# the image models that are one SDXL checkpoint, text only
+SDXL_FILES = {"noobai": NOOBAI_FILE, "realvis": REALVIS_FILE, "wai": WAI_FILE}
+
+# Photorealistic models that are a diffusion model file plus a text encoder and a VAE they share with other models,
+# unfiltered and text only. A Krea 2 model reads FLUX Klein's text encoder (Qwen3-VL 4B) and the Anima family's VAE.
+#   clip: the text encoder file and its CLIPLoader type; latent: the node that makes the empty latent
+#   steps by quality, cfg, sampler, scheduler: the model's own page
+KREA2 = {"clip": ("qwen3vl_4b_bf16.safetensors", "krea2"), "vae": "qwen_image_vae.safetensors", "latent": "EmptyLatentImage"}
+SPLIT_MODELS = {
+    "fineporn": {**KREA2, "unet": "FinePorn_V7_FP8.safetensors", "steps": {"draft": 8, "fast": 12, "max": 16}, "cfg": 1.0,
+                 "sampler": "euler", "scheduler": "beta"},  # its page: euler, beta, cfg 1, 12 steps
+}
+
+# The Anima family: anime models, unfiltered, text only. Each is one diffusion model file; all share Anima's text encoder
+# and VAE (circlestone-labs/Anima on Hugging Face). "obsession" is One obsession, a fine-tune of Anima 2.9B.
+ANIMA_UNETS = {"obsession": "One obsession_anima29B_v2.safetensors"}
+ANIMA_SHARED = {"text_encoders": "qwen_3_06b_base.safetensors", "vae": "qwen_image_vae.safetensors"}
+# steps by quality, cfg, sampler: the Anima base model's card, since One obsession's page gives none
+ANIMA_SETTINGS = {"obsession": ({"draft": 20, "fast": 30, "max": 40}, 4.0, "er_sde")}
+# Its model card's quality tags, without "safe" and the score tags, so the prompt decides the content
+ANIMA_QUALITY = "masterpiece, best quality, "
+# At cfg 1 ComfyUI does not read the negative prompt, so it cannot keep characters adult there (FinePorn runs at cfg 1).
+# What keeps characters adult whatever the cfg is ANIMA_REFUSED, checked before a Job is queued.
+ANIMA_NEGATIVE = ("worst quality, low quality, score_1, score_2, score_3, artist name, blurry, jpeg artifacts, chromatic aberration, "
+                  "loli, shota, child, toddler, aged down")
+ANIMA_REFUSED = ("loli", "lolicon", "shota", "shotacon", "child", "children", "toddler", "aged down", "kid", "kids", "minor",
+                 "underage", "preteen", "young girl", "young boy", "little girl", "little boy", "schoolgirl", "schoolboy",
+                 "elementary school", "middle school", "kindergarten", "infant")
+
+
+def anima_refusal(prompt):
+    """The word in a prompt that the Anima family is not given, or None. Unfiltered models: characters are always adults."""
+    text = " " + re.sub(r"[^a-z0-9]+", " ", prompt.lower()) + " "
+    return next((w for w in ANIMA_REFUSED if f" {w} " in text), None)
+
+
+def prompt_refusal(model, prompt):
+    """Why this image model is not given this prompt, as one sentence for the Creator, or None when it is."""
+    # every model here that can run at cfg 1, where its negative prompt cannot keep characters adult
+    word = anima_refusal(prompt) if model in ANIMA_UNETS or model in SPLIT_MODELS else None
+    return (f"{IMAGE_MODELS[model]} draws adult characters only, so it is not given the word \"{word}\". "
+            "Take it out of the prompt.") if word else None
 
 
 def model_installed(model):
     """Whether the files of an image model are in model storage. FLUX Klein is the model Backlot is set up with."""
+    if model in ANIMA_UNETS:
+        return all(any((COMFYUI.models / folder / name).is_file() for folder in comfyui.MODEL_FOLDERS[kind])
+                   for kind, name in {"diffusion_models": ANIMA_UNETS[model], **ANIMA_SHARED}.items())
+    if model in SPLIT_MODELS:
+        m = SPLIT_MODELS[model]
+        return all(any((COMFYUI.models / folder / name).is_file() for folder in comfyui.MODEL_FOLDERS[kind])
+                   for kind, name in (("diffusion_models", m["unet"]), ("text_encoders", m["clip"][0]), ("vae", m["vae"])))
     if model not in SDXL_FILES:
         return True
     return any((COMFYUI.models / folder / SDXL_FILES[model]).is_file() for folder in comfyui.MODEL_FOLDERS["checkpoints"])
@@ -113,11 +168,70 @@ def realvis_graph(p, seed, prompt=None):
                       5.0, "dpmpp_2m", "karras")
 
 
+def wai_graph(p, seed, prompt=None):
+    """WAI-illustrious: Euler a at cfg 6, with a few quality tags in front (its page asks for few)."""
+    text = prompt or p["prompt"]
+    if "masterpiece" not in text.lower():
+        text = WAI_QUALITY + text
+    return sdxl_graph(p, seed, text, WAI_FILE, WAI_NEGATIVE, {"draft": 18, "max": 40}.get(p["quality"], 28), 6.0,
+                      "euler_ancestral", "normal")
+
+
+def split_graph(p, seed, prompt=None):
+    """A model in SPLIT_MODELS: its diffusion model, the shared text encoder and VAE, and its own steps, cfg and sampler.
+    The prompt is used as written."""
+    m = SPLIT_MODELS[p["model"]]
+    W, H = IMAGE_SIZES.get(p["size"], IMAGE_SIZES["1:1"])
+    return {
+        "101": {"class_type": "UNETLoader", "inputs": {"unet_name": m["unet"], "weight_dtype": "default"}},
+        "102": {"class_type": "CLIPLoader", "inputs": {"clip_name": m["clip"][0], "type": m["clip"][1], "device": "default"}},
+        "103": {"class_type": "VAELoader", "inputs": {"vae_name": m["vae"]}},
+        "104": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["102", 0], "text": prompt or p["prompt"]}},
+        "105": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["102", 0], "text": REALVIS_NEGATIVE}},
+        "106": {"class_type": m["latent"], "inputs": {"width": W, "height": H, "batch_size": 1}},
+        "107": {"class_type": "KSampler", "inputs": {
+            "model": ["101", 0], "positive": ["104", 0], "negative": ["105", 0], "latent_image": ["106", 0],
+            "seed": seed, "steps": m["steps"].get(p["quality"], m["steps"]["fast"]), "cfg": m["cfg"],
+            "sampler_name": m["sampler"], "scheduler": m["scheduler"], "denoise": 1.0}},
+        "108": {"class_type": "VAEDecode", "inputs": {"samples": ["107", 0], "vae": ["103", 0]}},
+        "9": {"class_type": "SaveImage", "inputs": {"images": ["108", 0], "filename_prefix": "studio"}},
+    }
+
+
+def anima_graph(p, seed, prompt=None):
+    """An Anima-family model with its own steps, cfg and sampler (ANIMA_SETTINGS), and the quality tags in front."""
+    model = p["model"]
+    steps, cfg, sampler = ANIMA_SETTINGS[model]
+    text = prompt or p["prompt"]
+    if "masterpiece" not in text.lower():
+        text = ANIMA_QUALITY + text
+    W, H = IMAGE_SIZES.get(p["size"], IMAGE_SIZES["1:1"])
+    return {
+        "101": {"class_type": "UNETLoader", "inputs": {"unet_name": ANIMA_UNETS[model], "weight_dtype": "default"}},
+        # ComfyUI picks Anima's text encoder from the file itself (Qwen3 0.6B), whatever the type says
+        "102": {"class_type": "CLIPLoader", "inputs": {"clip_name": ANIMA_SHARED["text_encoders"], "type": "stable_diffusion",
+                                                       "device": "default"}},
+        "103": {"class_type": "VAELoader", "inputs": {"vae_name": ANIMA_SHARED["vae"]}},
+        "104": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["102", 0], "text": text}},
+        "105": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["102", 0], "text": ANIMA_NEGATIVE}},
+        "106": {"class_type": "EmptyLatentImage", "inputs": {"width": W, "height": H, "batch_size": 1}},
+        "107": {"class_type": "KSampler", "inputs": {
+            "model": ["101", 0], "positive": ["104", 0], "negative": ["105", 0], "latent_image": ["106", 0],
+            "seed": seed, "steps": steps.get(p["quality"], steps["fast"]), "cfg": cfg,
+            "sampler_name": sampler, "scheduler": "simple", "denoise": 1.0}},
+        "108": {"class_type": "VAEDecode", "inputs": {"samples": ["107", 0], "vae": ["103", 0]}},
+        "9": {"class_type": "SaveImage", "inputs": {"images": ["108", 0], "filename_prefix": "studio"}},
+    }
+
+
+# The graph of every image model that reads text only, by model id. FLUX Klein's graph is image_graph itself.
+TEXT_GRAPHS = {"noobai": noobai_graph, "realvis": realvis_graph, "wai": wai_graph,
+               **{model: anima_graph for model in ANIMA_UNETS}, **{model: split_graph for model in SPLIT_MODELS}}
+
+
 def image_graph(p, seed, ref_names=(), prompt=None, mask_name=None, orig_size=None):
-    if p.get("model", "flux") == "noobai":
-        return noobai_graph(p, seed, prompt)
-    if p.get("model") == "realvis":
-        return realvis_graph(p, seed, prompt)
+    if p.get("model", "flux") in TEXT_GRAPHS:
+        return TEXT_GRAPHS[p["model"]](p, seed, prompt)
     W, H = IMAGE_SIZES.get(p["size"], IMAGE_SIZES["1:1"])
     base = p["quality"] == "max"
     draft = p["quality"] == "draft"  # storyboard speed: two thirds the size, half the steps, half-size references

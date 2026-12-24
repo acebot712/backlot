@@ -34,7 +34,9 @@ def expected_seconds(job, history=()):
         if same:
             return median(same)
         model, quality = p.get("model") or "flux", p.get("quality") or "fast"
-        return 30 if model == "anima" else 60 if model in ("noobai", "realvis") else 600 if quality == "max" else 40 if quality == "draft" else 90
+        if model in ("obsession", "fineporn"):  # the large text-only models: about four minutes with the first load
+            return 150
+        return 60 if model in ("noobai", "realvis", "wai") else 600 if quality == "max" else 40 if quality == "draft" else 90
     if kind == "video":
         same = [took(j) / video_work(j["params"]) for j in runs if j["params"].get("quality") == p.get("quality")
                 and (j["params"].get("model") or "ltx") == (p.get("model") or "ltx")]

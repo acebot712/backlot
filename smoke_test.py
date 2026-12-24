@@ -1245,6 +1245,39 @@ def main():
                              and "photorealistic" in rj["run"]["prompt"]
                              and http_error(lambda: call("/api/image", {"prompt": "x", "model": "realvis", "refs": [__file__]}))[0] == 400
                              and any(m["id"] == "realvis" for m in call("/api/options")["image_models"]), json.dumps(rj.get("run"))))
+        og = image_graph({"size": "16:9", "quality": "fast", "model": "obsession", "prompt": "1woman, solo"}, 1, ["a.png"])
+        oj = wait(call("/api/image", {"prompt": "@Foxy on a hill", "model": "obsession", "style": "shounen"})[0]["id"])
+        ocode, owhy = http_error(lambda: call("/api/image", {"prompt": "1girl, child, park", "model": "obsession"}))
+        from studio.flux import anima_refusal
+        results.append(check("One obsession image model: three files, text only, its own settings, and a prompt that names a child is refused",
+                             (og["101"]["class_type"], og["102"]["class_type"], og["103"]["class_type"]) == ("UNETLoader", "CLIPLoader", "VAELoader")
+                             and og["101"]["inputs"]["unet_name"].startswith("One obsession") and "17" not in og
+                             and (og["107"]["inputs"]["steps"], og["107"]["inputs"]["cfg"], og["107"]["inputs"]["sampler_name"]) == (30, 4.0, "er_sde")
+                             and image_graph({"size": "1:1", "quality": "draft", "model": "obsession", "prompt": "x"}, 1)["107"]["inputs"]["steps"] == 20
+                             and og["104"]["inputs"]["text"] == "masterpiece, best quality, 1woman, solo" and "child" in og["105"]["inputs"]["text"]
+                             and (og["106"]["inputs"]["width"], og["106"]["inputs"]["height"]) == (1344, 768)
+                             and oj["status"] == "done" and oj["params"]["model"] == "obsession" and oj["run"]["refs"] == []
+                             and http_error(lambda: call("/api/image", {"prompt": "x", "model": "obsession", "refs": [__file__]}))[0] == 400
+                             and http_error(lambda: call("/api/image", {"prompt": "x", "model": "obsession", "style": "photo"}))[0] == 400
+                             and ocode == 400 and "adult characters only" in owhy and "child" in owhy
+                             and anima_refusal("1woman, childhood friend, baby blue dress") is None and anima_refusal("Little Girl, park") == "little girl"
+                             and call("/api/image", {"prompt": "1girl, child, park", "model": "noobai"})[0]["type"] == "image",
+                             f"{json.dumps(oj.get('run'))} | {ocode} {owhy}"))
+        wg, kg = (image_graph({"size": "16:9", "quality": "fast", "model": m, "prompt": "a hiker"}, 1) for m in ("wai", "fineporn"))
+        cans = {m["id"]: m["can"] for m in call("/api/options")["image_models"]}
+        results.append(check("WAI-illustrious is one SDXL checkpoint with its own settings; FinePorn is a Krea 2 model on text encoders and VAEs already here",
+                             wg["101"]["inputs"]["ckpt_name"].startswith("WAI") and wg["104"]["inputs"]["text"].startswith("masterpiece")
+                             and (wg["107"]["inputs"]["cfg"], wg["107"]["inputs"]["sampler_name"]) == (6.0, "euler_ancestral") and "child" in wg["105"]["inputs"]["text"]
+                             and (kg["102"]["inputs"]["type"], kg["103"]["inputs"]["vae_name"], kg["106"]["class_type"]) == ("krea2", og["103"]["inputs"]["vae_name"], "EmptyLatentImage")
+                             and kg["102"]["inputs"]["clip_name"] == image_graph({"size": "1:1", "quality": "fast", "prompt": "x"}, 1)["102"]["inputs"]["clip_name"]
+                             and (kg["107"]["inputs"]["steps"], kg["107"]["inputs"]["cfg"], kg["107"]["inputs"]["scheduler"]) == (12, 1.0, "beta")
+                             and kg["104"]["inputs"]["text"] == "a hiker" and (kg["106"]["inputs"]["width"], kg["106"]["inputs"]["height"]) == (1344, 768)
+                             and (cans["wai"]["draws"], cans["obsession"]["draws"], cans["fineporn"]["draws"]) == ("anime", "anime", "photos") and "tags" not in cans["fineporn"]
+                             and all(wait(call("/api/image", {"prompt": "a hiker on a trail", "model": m})[0]["id"])["status"] == "done" for m in ("wai", "fineporn"))
+                             and http_error(lambda: call("/api/image", {"prompt": "a child in a park", "model": "fineporn"}))[0] == 400
+                             and http_error(lambda: call("/api/image", {"prompt": "x", "model": "fineporn", "style": "shounen"}))[0] == 400
+                             and http_error(lambda: call("/api/image", {"prompt": "x", "model": "lustify"}))[0] == 400,
+                             json.dumps(cans.get("fineporn"))))
         # Looks: a plain Photo, and each image model offered (and held to) the Looks it can draw
         looks = {m["id"]: m["can"]["looks"] for m in call("/api/options")["image_models"]}
         pj = wait(call("/api/image", {"prompt": "a hiker on a trail", "style": "photo"})[0]["id"])
@@ -1276,7 +1309,7 @@ def main():
         from studio.llm import ENHANCE_SYSTEM, enhance_system
         ej = wait(call("/api/enhance", {"prompt": "a fox in snow", "kind": "image", "model": "noobai"})["id"])
         results.append(check("each model says how to get the best from it, with examples, and Improve rewrites for the chosen model",
-                             all(len(g["how"]) >= 3 and len(g["examples"]) >= 3 for g in guides.values()) and {"flux", "noobai", "realvis", "ltx", "wan", "wan5b"} <= set(guides)
+                             all(len(g["how"]) >= 3 and len(g["examples"]) >= 3 for g in guides.values()) and {"flux", "noobai", "realvis", "wai", "obsession", "fineporn", "ltx", "wan", "wan5b"} <= set(guides)
                              and "1woman" in guides["noobai"]["examples"][0] and "photo" in guides["realvis"]["examples"][0]
                              and not any(w in " ".join(guides["wan"]["examples"] + guides["wan5b"]["examples"]).lower() for w in ("sound", "says", "music"))
                              and ej["status"] == "done" and ej["params"]["model"] == "noobai"

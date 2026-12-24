@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from . import director, edits, elements, films, installed, library, media, pipeline, recipes, scenes, wan
 from .errors import Refused
 from .extend import extend_estimate, extend_params
-from .flux import comfy_up, model_installed
+from .flux import comfy_up, model_installed, prompt_refusal
 from .jobs import enqueue, jobs, lock, planned_order, update, workflows
 from .llm import ENHANCE_SYSTEM
 from .presets import (ASPECTS, CAMERAS, COLORS, GENRES, IMAGE_MODELS, IMAGE_SIZES, LANGUAGES, STYLES, TEMPOS, VIDEO_MODELS, VIDEO_SIZES,
@@ -239,6 +239,8 @@ def new_image(r: ImageReq):
             raise HTTPException(400, f"{name} makes images from text only. Remove the reference images, or use FLUX Klein.")
         if not TEST_MODE and not model_installed(r.model):
             raise HTTPException(400, f"{name} is not installed on this Mac.")
+        if prompt_refusal(r.model, r.prompt):
+            raise HTTPException(400, prompt_refusal(r.model, r.prompt))
     if not look_ok(r.model, r.style):
         can = image_can(r.model)
         raise HTTPException(400, f"{IMAGE_MODELS[r.model]} draws {can.get('draws', 'its own look')} only, so it cannot make the Look "

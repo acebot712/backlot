@@ -11,9 +11,10 @@ IMAGE_SIZES = {
     "square": (1024, 1024), "landscape": (1344, 768), "portrait": (768, 1344),
     "photo": (1152, 896), "photo-portrait": (896, 1152),
 }
-# Image models, id -> name. FLUX Klein reads reference images; the two SDXL checkpoints read text only: NoobAI-XL draws
-# anime, RealVisXL makes photorealistic pictures.
-IMAGE_MODELS = {"flux": "FLUX Klein", "noobai": "NoobAI-XL", "realvis": "RealVisXL"}
+# Image models, id -> name. FLUX Klein reads reference images; the others read text only: NoobAI-XL, WAI-illustrious
+# and One obsession draw anime, RealVisXL and FinePorn make photorealistic pictures.
+IMAGE_MODELS = {"flux": "FLUX Klein", "noobai": "NoobAI-XL", "realvis": "RealVisXL", "wai": "WAI-illustrious",
+                "obsession": "One obsession", "fineporn": "FinePorn"}
 # Video models. LTX-2.5 makes clips from text or frames, with sound; Wan 2.2 animates a start frame, silent.
 VIDEO_MODELS = {"ltx": "LTX-2.5", "wan": "Wan 2.2", "wan5b": "Wan 2.2 5B"}
 # What each model can take and make. The API refuses what a model cannot do with these, and the page shows only the
@@ -26,12 +27,18 @@ ANIME_LOOKS = ["modern-anime", "retro-cel", "shoujo", "shounen", "dark-sakuga", 
 PHOTO_LOOKS = ["photo", "cinematic"]
 #   qualities: the quality names it takes. They mean different things: on FLUX Klein "max" (Best detail) runs the base
 #   model, which setup does not install (GET /api/options leaves it out while that file is missing); on the SDXL
-#   checkpoints the three names are only step counts.
+#   checkpoints and the other text-only models the three names are only step counts.
 IMAGE_CAN = {"flux": {"refs": 10, "elements": True, "looks": None, "qualities": ["draft", "fast", "max"]},
              "noobai": {"refs": 0, "elements": False, "looks": ANIME_LOOKS, "draws": "anime", "tags": True,
                         "qualities": ["draft", "fast", "max"]},
              "realvis": {"refs": 0, "elements": False, "looks": PHOTO_LOOKS, "draws": "photos", "tags": True,
-                         "qualities": ["draft", "fast", "max"]}}
+                         "qualities": ["draft", "fast", "max"]},
+             "wai": {"refs": 0, "elements": False, "looks": ANIME_LOOKS, "draws": "anime", "tags": True,
+                     "qualities": ["draft", "fast", "max"]},
+             "obsession": {"refs": 0, "elements": False, "looks": ANIME_LOOKS, "draws": "anime", "tags": True,
+                           "qualities": ["draft", "fast", "max"]},
+             # a Krea 2 model reads sentences, so Improve writes sentences for it (no "tags")
+             "fineporn": {"refs": 0, "elements": False, "looks": PHOTO_LOOKS, "draws": "photos", "qualities": ["draft", "fast", "max"]}}
 #   start: a start frame is "required", "optional" or not taken (False); end, look: an end frame, a look reference
 #   sound: the clip has sound (dialogue, effects); sizes: the res values it makes; max_seconds: its longest clip
 #   fps: the frame rates to choose from (one value: fixed)
@@ -73,6 +80,31 @@ MODEL_GUIDE = {
                              "wide shot of a mountain cabin at blue hour, warm light in the windows, fresh snow, pine trees, long exposure",
                              "street photo of a woman with a red umbrella crossing a wet road at night, neon reflections, 35 mm, candid",
                              "close-up photo of a barista pouring latte art, steam rising, soft window light, shallow depth of field"]},
+    "wai": {"how": ["Write short tags separated by commas, not sentences: the subject first, then looks, clothes, pose, place and light.",
+                    "It draws anime only. For photos choose FinePorn or FLUX Klein.",
+                    "A few quality tags are added for you. Keep your own short: long lists of quality words blur its pictures.",
+                    "It reads text only: reference images are not used, and @Name adds just the name."],
+            "examples": ["1woman, solo, short blue hair, pilot jacket, goggles, airship deck, clouds, wind, dynamic angle",
+                         "1man, solo, red hair, chef uniform, tossing a wok, flames, busy kitchen, warm light",
+                         "2women, back to back, swords drawn, ruined temple, moonlight, dramatic shadows",
+                         "no humans, scenery, seaside town, tiled roofs, lighthouse, summer noon, bright colors"]},
+    "obsession": {"how": ["Write short tags separated by commas, or a couple of full sentences, or both: it reads either.",
+                          "It draws anime and illustration only. For photos choose FinePorn or FLUX Klein.",
+                          "Quality tags are added for you, so leave out words like masterpiece or best quality.",
+                          "It reads text only: reference images are not used, and @Name adds just the name.",
+                          "It is slower than Anima: about 30 steps a picture. Characters are always adults."],
+                  "examples": ["1woman, solo, silver hair, black dress, holding a violin, concert hall, spotlight, falling petals",
+                               "1man, solo, glasses, lab coat, holding a glowing flask, cluttered laboratory, night, blue light",
+                               "2women, walking, festival street, paper lanterns, yukata, fireworks, laughing",
+                               "no humans, scenery, train crossing a viaduct, mountains, evening sky, long shadows"]},
+    "fineporn": {"how": ["Describe a photograph in plain sentences: the subject, the place, the light, and how it was shot (portrait, wide shot, 85 mm, shallow depth of field).",
+                         "It makes photos only: the Photo and Cinematic Looks suit it. For drawings or anime choose another model.",
+                         "It follows full sentences better than lists of tags.",
+                         "It reads text only: reference images are not used, and @Name adds just the name."],
+                 "examples": ["A portrait photo of a woman in her thirties in a linen shirt by a window, soft morning light, 85 mm, shallow depth of field",
+                              "A candid photo of a couple dancing in a kitchen at night, warm lamp light, 35 mm, slight motion blur",
+                              "A wide shot of a surfer walking out of the sea at sunset, golden light, wet sand reflections",
+                              "A close-up photo of a tattoo artist at work, focused expression, studio lights, shallow depth of field"]},
     "ltx": {"how": ["Say what happens in order, like a short scene: the place and light, who is there, what they do.",
                     "Name one camera move (a slow push in, a pan left) and the sounds you want: ambience, effects, a short line of dialogue in quotes.",
                     "Add a start frame to animate a picture, an end frame to arrive at one, or a look reference to guide the style.",
