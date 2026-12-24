@@ -29,7 +29,7 @@ from .elements import mentioned
 from .errors import Refused
 from .extend import extend_params, unavailable
 from .jobs import drop_waiting, enqueue, jobs
-from .outline import MAX_SECONDS, MIN_SECONDS, SHOT_MAX, SHOT_MIN
+from .outline import MAX_SECONDS, MIN_SECONDS, SHOT_MAX, SHOT_MIN, shot_faults
 from .presets import check_video_settings
 from .settings import IMAGE_DIR, STATE_FILE, VIDEO_DIR
 from .storage import write_json
@@ -674,7 +674,9 @@ def film_view(film):
                 vids[1] += 1
                 vids[0] += done(film, f"video:{at}")
                 why = cannot_extend(film, s, n)  # whether "Make longer" works on this Shot, and the reason when not
-                shots.append(dict(shot, extend={"ok": why is None, "why": why or ""}, end=ending, start_url=url(f"start:{at}"), end_url=url(f"end:{at}") if ending else None,
+                shots.append(dict(shot, extend={"ok": why is None, "why": why or ""}, end=ending,
+                                  faults=shot_faults(shot, o["cast"]),  # the planning rules it breaks, as it reads now
+                                  start_url=url(f"start:{at}"), end_url=url(f"end:{at}") if ending else None,
                                   video_url=url(f"video:{at}", "videos"),
                                   start_state=state(f"start:{at}"), end_state=state(f"end:{at}") if ending else None,
                                   video_state=state(f"video:{at}")))

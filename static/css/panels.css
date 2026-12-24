@@ -91,6 +91,7 @@
 .fsec .row { margin-top: 8px; }
 .fstatus { color: var(--text-2); font-size: 12.5px; }
 .ferr { color: var(--bad, #e0687d); }
+.fwarn { color: var(--warn, #d9a441); font-size: 12px; }
 .ffilm { width: 100%; border-radius: 10px; background: #0b0908; display: block; }
 .fthumbs { display: flex; gap: 8px; padding: 8px 16px 0; overflow-x: auto; }
 .fthumbs figure { margin: 0; width: 84px; flex: none; font-size: 11px; color: var(--text-2); text-align: center; }

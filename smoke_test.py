@@ -725,6 +725,89 @@ print("RESULT " + json.dumps({
                   o.get("learned") == [60, 500], json.dumps(o.get("learned")))]
 
 
+def plan_fault_checks():
+    """The plan is checked by rule before anything is drawn (studio/outline.py shot_faults, spec_faults): a Shot or a
+    cast spec that breaks a rule goes back to the planner once with the reason, and what is still wrong is kept on the
+    plan for the Storyboard to show. Real outline code with canned planner replies, in a test-mode Python of its own."""
+    code = """
+import json
+from studio import outline as o
+cast = [{"name": "Rusty", "kind": "animal", "spec": "a small red fox"}, {"name": "Lantern", "kind": "object", "spec": "a dark iron lantern"}]
+shot = lambda action, start="Rusty stands left of the Lantern.", who=("Rusty", "Lantern"): {"seconds": 4, "size": "wide", "camera": "static frame", "cast": list(who), "start": start, "action": action, "end": ""}
+good = [shot("The fox stops sniffing, turns its head toward the lantern, and gently nudges it with its nose."),
+        shot("Rusty takes two steps to the Lantern and lowers its nose to the glass."),
+        shot("Rusty trots on, making the snow fly and setting off down the path, while the camera remains still."),
+        shot("Rusty looks up as Lantern arrives on a rope, and the lantern sways.", start="Rusty sits alone in the snow.", who=("Rusty",)),
+        shot("Rusty will hope to mark the lantern.", start="Rusty sits in the snow.", who=("Rusty",))]
+numbered = o.plan_faults([], [good[1], bad_cause := shot("Rusty noses the Lantern, causing it to light.")], cast)
+bad = {"cause": shot("Rusty lifts the Lantern with its nose, causing the trees behind it to ignite in a soft wave."),
+       "still": shot("Rusty holds still and looks at the Lantern."), "frozen": shot("Rusty remains motionless beside the Lantern."),
+       "hold": shot("Rusty lifts its head slightly, holding the pose as the camera remains still."),
+       "absent": shot("Rusty noses the Lantern.", start="Rusty stands alone in the snow.")}
+specs = {"upright": o.spec_faults({"name": "Fox", "kind": "animal", "spec": "small build, reddish fur, standing on hind legs holding a wooden lantern."}, cast),
+         "upright_only": o.spec_faults({"name": "Fox", "kind": "animal", "spec": "a red fox standing on hind legs"}, cast),
+         "fine": o.spec_faults({"name": "Fluff", "kind": "animal", "spec": "Small red fox with fluffy white-tipped tail, standing on all fours in deep snow."}, cast),
+         "person": o.spec_faults({"name": "Mira", "kind": "person", "spec": "a tall woman in a grey coat, one prop: a brass key on a cord"}, cast),
+         "names_other": o.spec_faults({"name": "Rusty", "kind": "animal", "spec": "a red fox beside the Lantern"}, cast)}
+story = {"title": "The Lantern", "logline": "A fox finds a lantern.", "look": "Soft greens and gold.", "cast": cast,
+         "parts": [{"title": "The find", "place_name": "Forest", "place": "a snowy pine forest", "light": "dusk", "summary": "Rusty finds it."}]}
+sent = []
+def planner(first, second):
+    def fake(job, req, what):
+        sent.append(req)
+        if "one_moment" in req["system"]:
+            reply = {"one_moment": False}
+        elif '"logline"' in req["system"]:
+            reply = story
+        else:
+            reply = {"shots": [second if "BROKE" in req["brief"] else first]}
+        return {"raw": json.dumps(reply)}
+    return fake
+o.update, o.comfy_free, o.mentioned = (lambda *a, **k: None), (lambda: None), (lambda prompt: [])
+def run(first, second):
+    sent.clear(); o.ask = planner(first, second)
+    r = o.run_outline({"id": "x", "seed": 1, "params": {"prompt": "a fox finds a lantern", "seconds": 4, "size": None}})["outline"]
+    sh = r["scenes"][0]["shots"][0]
+    return {"action": sh["action"], "faults": o.shot_faults(sh, r["cast"]), "calls": len(sent), "retry": next((x["brief"] for x in sent if "BROKE" in x["brief"]), "")}
+def cancelled():
+    def fake(job, req, what):
+        if "BROKE" in req["brief"]:
+            raise RuntimeError("Cancelled")
+        return {"raw": json.dumps({"shots": [bad["cause"]]})}
+    o.ask = fake
+    try:
+        o.kept_rules({"id": "x", "seed": 1}, o.SHOTS_SYSTEM, "x", lambda d: o.clean_shots(d, 1, 4, ["Rusty", "Lantern"]), "Shots", lambda sh: o.plan_faults([], sh, cast))
+    except RuntimeError as e:
+        return str(e)
+print("RESULT " + json.dumps({
+    "good": [o.shot_faults(x, cast) for x in good], "numbered": numbered, "bad": {k: o.shot_faults(v, cast) for k, v in bad.items()}, "specs": specs,
+    "fixed": run(bad["cause"], good[1]), "stuck": run(bad["cause"], bad["cause"]), "clean": run(good[1], good[1]), "cancel": cancelled(),
+    "rules": {"body": "own body can do" in o.SHOTS_SYSTEM and "own body can do" in o.ONE_SYSTEM,
+              "two_shots": "two shots" in o.SHOTS_SYSTEM.lower() and "ends on the contact" in o.SHOTS_SYSTEM,
+              "reach": "can reach" in o.SHOTS_SYSTEM, "no_hold": "quiet hold" not in o.ONE_SYSTEM and "holds still" in o.SHOTS_SYSTEM}}))
+"""
+    r = subprocess.run([sys.executable, "-c", code], cwd=APP, capture_output=True, text=True, timeout=60,
+                       env=dict(os.environ, STUDIO_TEST="1"))
+    line = next((l for l in r.stdout.splitlines() if l.startswith("RESULT ")), "RESULT {}")
+    o, detail = json.loads(line[7:]), r.stderr[-700:]
+    bad, specs = o.get("bad") or {}, o.get("specs") or {}
+    fixed, stuck, clean = o.get("fixed") or {}, o.get("stuck") or {}, o.get("clean") or {}
+    return [check("plan: a Shot that joins a cause to its effect, asks for stillness, or acts on something its first frame does not show is caught; a sound one is not",
+                  o.get("good") == [[], [], [], [], []] and (o.get("numbered") or [""])[0].startswith("Shot 2: ") and all(len(bad.get(k) or []) == 1 for k in ("cause", "still", "frozen", "hold", "absent"))
+                  and "its effect" in bad["cause"][0] and "still" in bad["still"][0] and "Lantern" in bad["absent"][0],
+                  json.dumps([o.get("good"), bad]) + detail),
+            check("plan: a cast spec with a pose or a story object in it is caught; a character at rest, or a person with a prop, is not",
+                  len(specs.get("upright") or []) == 2 and len(specs.get("upright_only") or []) == 1 and specs.get("fine") == [] and specs.get("person") == []
+                  and len(specs.get("names_other") or []) == 1, json.dumps(specs)),
+            check("plan: a Shot that breaks a rule goes back to the planner once with the reason, and what is still wrong stays on the plan",
+                  fixed.get("faults") == [] and fixed.get("calls") == 4 and "its effect" in fixed.get("retry", "")
+                  and fixed.get("action", "").startswith("Rusty takes two steps")
+                  and len(stuck.get("faults") or []) == 1 and stuck.get("calls") == 4
+                  and clean.get("faults") == [] and clean.get("calls") == 3 and o.get("cancel") == "Cancelled", json.dumps([fixed, stuck, clean])[:700]),
+            check("plan: the planner is told what a body can do, that a contact and its result are two Shots, to stay in reach, and never to ask for stillness",
+                  o.get("rules") == {"body": True, "two_shots": True, "reach": True, "no_hold": True}, json.dumps(o.get("rules")))]
+
+
 def film_failure_checks():
     """A Film that fails gives the queue back: its Jobs still waiting are dropped, one already running is left to finish.
     Runs films.stop_with on a made-up Film and queue in a test-mode Python of its own; nothing is rendered or saved."""
@@ -811,7 +894,7 @@ print("RESULT " + json.dumps({"one": {"calls": one_calls, "seconds": m["seconds"
                                       "shots": m["outline"]["scenes"][0]["shots"], "place": m["outline"]["places"][0]["name"],
                                       "said": [outline.stated(x)["one_moment"] for x in ("one continuous shot of a fox", "a single take, 8 seconds", "filmed in one take", "a fox has one shot at the prize, then fails",
                                                                                       "the hunter fires a single shot", "a single shot of espresso", "a story in three scenes")],
-                                      "wan_calls": len(sent) - n2, "action_kept": len(outline.clean_one(dict(one, shot=dict(one["shot"], action="beat " * 150)), [], [], 12)["shot"]["action"]),
+                                      "wan_calls": len([x for x in sent[n2:] if "YOUR LAST PLAN BROKE" not in x["brief"]]), "action_kept": len(outline.clean_one(dict(one, shot=dict(one["shot"], action="beat " * 150)), [], [], 12)["shot"]["action"]),
                                       "empty_cast": bool(outline.clean_one(dict(one, cast=[], shot=dict(one["shot"], cast=[])), [], [], 8)),
                                       "rules": all(x in outline.ONE_SYSTEM for x in ("BEFORE", "The ending first", "end of the camera move", "CHECK BEFORE ANSWERING"))
                                                and all("alone and at rest" in x for x in (outline.ONE_SYSTEM, outline.STORY_SYSTEM))},
@@ -1062,8 +1145,12 @@ def film_checks(videos):
                          and f["scenes"][0]["shots"][0]["start"] == "Hero waits at the right."
                          and http_error(lambda: call(f"/api/films/{f['id']}/redraw", {"scene": 9, "shot": 0}))[0] == 404, f.get("error", "")))
         shot_url = f"/api/films/{f['id']}/shot"
+        flagged = call(shot_url, {"scene": 0, "shot": 0, "action": "Hero holds still, causing the gate to open."})["scenes"][0]["shots"][0]
         f = call(shot_url, {"scene": 0, "shot": 0, "action": "Hero runs to the gate.", "camera": "pan left"})
         s0 = f["scenes"][0]["shots"][0]
+        out.append(check("film: the Storyboard says which planning rules a Shot breaks as it reads now, and stops saying so once it is changed",
+                         len(flagged.get("faults") or []) == 2 and s0.get("faults") == [],
+                         json.dumps([flagged.get("faults"), s0.get("faults")])))
         out.append(check("film: a Shot's action and camera can be changed at the Storyboard, and nothing is made for it yet",
                          f["status"] == "review" and (s0["action"], s0["camera"], s0["seconds"]) == ("Hero runs to the gate.", "pan left", 2)
                          and s0["start_url"] and f["counts"]["videos"] == [0, 2] and f["cameras"] and f["shot_seconds"] == [2, 5]
@@ -1378,6 +1465,7 @@ def main():
     results += queue_order_checks()
     results += outline_checks()
     results += film_failure_checks()
+    results += plan_fault_checks()
     srv = start_server()
     try:
         test_cfg = APP / ".test" / "config.json"
