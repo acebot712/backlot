@@ -73,12 +73,14 @@ function shotCard(f, s, n, shot) {
     <div class="row"><button class="btn ghost" onclick="app.redrawFilmFrame('${f.id}',${s},${n},'start')">${ic('retry', 'sm')}Redraw</button>
       <button class="btn ghost" onclick="app.redrawFilmFrame('${f.id}',${s},${n},'end')">${shot.end ? 'Redraw ending' : 'Set an ending'}</button>
       ${shot.end ? `<button class="btn ghost" onclick="app.removeFilmEnding('${f.id}',${s},${n})" title="Let the Shot end wherever the motion takes it">No ending</button>` : ''}
-      <button class="btn ghost" onclick="app.editFilmShot(${s},${n})" title="Change what happens, the camera move or the length">Change Shot</button></div>`}
+      <button class="btn ghost" onclick="app.editFilmShot(${s},${n})" title="Change what happens, the camera move or the length">Change Shot</button>
+      ${shot.video_url && !busy ? `<button class="btn ghost" onclick="app.retakeFilmShot('${f.id}',${s},${n})" title="Render this Shot again from the same frames">Take again</button>` : ''}
+      ${shot.video_url && !busy ? `<button class="btn ghost" onclick="app.extendFilmShot('${f.id}',${s},${n})" title="Add seconds after this Shot's last moment">Make longer</button>` : ''}</div>`}
   </div>`;
 }
 // What happens in a Shot, its camera move and its length, open for change. Saving remakes only this Shot's video.
 function shotForm(f, s, n, shot) {
-  const [low, high] = f.shot_seconds || [2, 5];
+  const low = (f.shot_seconds || [2, 5])[0], high = Math.max((f.shot_seconds || [2, 5])[1], shot.seconds);
   return `<div class="fedit">
     <label>What happens<textarea class="field" id="fsAction" rows="3" maxlength="400">${esc(shot.action)}</textarea></label>
     <div class="row"><label>Camera<select class="field" id="fsCamera">${(f.cameras || [shot.camera]).map(c => `<option ${c === shot.camera ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
@@ -92,7 +94,8 @@ function editFilmShot(s, n) {
   editing = s === null ? null : `${s}.${n}`; draw(true); if (editing) $('fsAction')?.focus();
 }
 async function saveFilmShot(id, s, n) {
-  const f = films.find(x => x.id === id), shot = f.scenes[s].shots[n], [low, high] = f.shot_seconds || [2, 5];
+  const f = films.find(x => x.id === id), shot = f.scenes[s].shots[n], low = (f.shot_seconds || [2, 5])[0];
+  const high = Math.max((f.shot_seconds || [2, 5])[1], shot.seconds);  // a Shot that was made longer may keep its length
   const action = $('fsAction').value.trim(), camera = $('fsCamera').value, seconds = Math.round(Number($('fsSeconds').value));
   if (!action) { $('fsAction').focus(); toast('Say what happens in the Shot.'); return; }
   if (!(seconds >= low && seconds <= high)) { $('fsSeconds').focus(); toast(`A Shot of this film is ${low} to ${high} seconds long.`); return; }
@@ -136,6 +139,19 @@ async function deleteFilm(id) {
   if (!await ask(`Delete ${f.name || 'this film'}?`, `${busy ? 'What is still rendering for it is cancelled. ' : ''}Its pictures and videos stay in your Library; only the film and its storyboard go.`, 'Delete', true)) return;
   try { await del(`/api/films/${id}`); openId = null; editing = null; await load(); draw(true); toast('Film deleted.'); } catch (e) { fail(e); }
 }
+const retakeFilmShot = (id, s, n) => act(`/api/films/${id}/take-again`, { scene: s, shot: n }, 'Taking that Shot again, then joining the film.');
+async function extendFilmShot(id, s, n) {
+  const f = films.find(x => x.id === id);
+  if (!f.can_extend) {  // say why, and what does work
+    toast('A Shot can be made longer only in a film rendered by LTX-2.5 at Medium size (wide, tall or square). Use Change Shot to set a new length: the Shot is then made again.', '', null, 9000);
+    return;
+  }
+  const said = await askText('Make this Shot longer', 'Whole seconds to add, 1 to 20', 'Make longer', false, '2');
+  if (said === null || said === undefined) return;
+  const seconds = Number(said);
+  if (!(Number.isInteger(seconds) && seconds >= 1 && seconds <= 20)) { toast('Add a whole number of seconds, 1 to 20.'); return; }
+  act(`/api/films/${id}/extend`, { scene: s, shot: n, seconds }, 'Making that Shot longer, then joining the film.');
+}
 // Take a Shot's last frame away: its video is then made from the first frame alone.
 const removeFilmEnding = (id, s, n) => act(`/api/films/${id}/redraw`, { scene: s, shot: n, which: 'end', caption: '' }, 'Ending removed.');
 async function redrawFilmFrame(id, s, n, which) {
@@ -146,4 +162,4 @@ async function redrawFilmFrame(id, s, n, which) {
   act(`/api/films/${id}/redraw`, { scene: s, shot: n, which, caption: String(caption) }, 'Drawing it again.');
 }
 
-provide('films', { openFilms, closeFilms, showFilm, approveFilm, stopFilm, resumeFilm, redrawFilmFrame, removeFilmEnding, deleteFilm, editFilmShot, saveFilmShot });
+provide('films', { openFilms, closeFilms, showFilm, approveFilm, stopFilm, resumeFilm, redrawFilmFrame, removeFilmEnding, deleteFilm, editFilmShot, saveFilmShot, retakeFilmShot, extendFilmShot });

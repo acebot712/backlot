@@ -9,7 +9,7 @@ from .director import anchor_start, director_brief, director_elements, estimate
 from .elements import mentioned, plain_names
 from .errors import Refused
 from .jobs import record_inputs, update
-from .outline import clean_brief, keep_stated, settle
+from .outline import clean_brief, is_one_shot, keep_stated, settle
 from .presets import IMAGE_SIZES, extend_frames, job_run, video_dims, video_fps, video_frames
 from .settings import IMAGE_DIR, TEST_DIR, VIDEO_DIR
 
@@ -63,6 +63,8 @@ def extend_inputs(p):
 def run_extend(job):
     """The source clip unchanged, then the added seconds of test pattern and tone, joined with ffmpeg."""
     p = job["params"]
+    if FAIL_VIDEO in p["prompt"]:  # lets a test fail an Extend
+        raise RuntimeError("Test video failure.")
     record_inputs(job, "", extend_inputs(p))
     src = p["extend_source"]
     info = media.probe(src, "stream=codec_type,width,height,r_frame_rate:format=duration")
@@ -124,6 +126,9 @@ def run_outline(job):
                         for n in names],
                "places": (own_places + [{"name": "Yard", "spec": "an empty yard"}, {"name": "Hall", "spec": "an empty hall"}])[:max(1, min(2, len(scenes)))],
                "scenes": scenes}
+    if is_one_shot(brief, seconds, p.get("video_model")):  # one moment: one Shot, as long as the Film
+        scenes[:] = [dict(scenes[0], seconds=seconds, shots=[dict(scenes[0]["shots"][1], seconds=seconds)])]
+        outline["places"] = outline["places"][:1]
     record_inputs(job, "", {"prompt": p["prompt"], "start_image": None, "end_image": None, "refs": [], "seconds": p["seconds"]})
     update(job["id"], progress=1.0, stage="Test outline")
     return {"kind": "outline", "outline": outline, "brief": brief, "seconds": seconds, "size": size}

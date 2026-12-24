@@ -402,6 +402,32 @@ def revise_film_shot(film_id: str, r: FilmShotReq):
     return films.film_view(film)
 
 
+class FilmTakeReq(BaseModel):
+    scene: int  # 0-based
+    shot: int  # 0-based
+
+
+class FilmExtendReq(FilmTakeReq):
+    seconds: int = 2  # whole seconds to add, 1 to 20
+    prompt: str = ""  # what happens in the added seconds; the Shot's own action when left out
+
+
+@app.post("/api/films/{film_id}/take-again")
+def take_film_shot_again(film_id: str, r: FilmTakeReq):
+    """Make one finished Shot's video again from the same frames, with a new seed, then join the Film again."""
+    film = films.film_or_404(film_id)
+    films.take_again(film, r.scene, r.shot)
+    return films.film_view(film)
+
+
+@app.post("/api/films/{film_id}/extend")
+def extend_film_shot(film_id: str, r: FilmExtendReq):
+    """Make one finished Shot longer from its last moment (see the Film's "can_extend"), then join the Film again."""
+    film = films.film_or_404(film_id)
+    films.extend_shot(film, r.scene, r.shot, r.seconds, r.prompt)
+    return films.film_view(film)
+
+
 @app.post("/api/films/{film_id}/redraw")
 def redraw_film_frame(film_id: str, r: FilmRedrawReq):
     """Draw one Storyboard frame again, optionally from a new caption."""

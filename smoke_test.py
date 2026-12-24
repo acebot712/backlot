@@ -754,8 +754,30 @@ story["parts"][0]["place_name"] = "The harbor"
 shots["shots"][0].update(cast=["Kit"], action="Kit lifts the Lamp.")
 g2 = outline.run_outline({"id": "z", "seed": 1, "params": {"prompt": "@Kit carries @Lamp across @Harbor", "seconds": 8, "size": None}})["outline"]
 story["parts"][0]["place_name"] = "Forest"
+# one moment: one Shot, planned in a single call with no story step
+outline.mentioned = lambda prompt: []
+one = {"title": "The Lift", "logline": "A fox lifts a lantern.", "look": "Soft greens.", "cast": [{"name": "Rusty", "kind": "animal", "spec": "a red fox"}],
+       "place_name": "Forest", "place": "a snowy pine forest", "light": "dusk",
+       "shot": {"size": "wide", "camera": "slow push in", "cast": ["Rusty"], "start": "Rusty stands by a dark lantern.", "action": "Rusty noses the lantern and it lights.", "end": "The lantern glows."}}
+def fake_one(job, req, what):
+    sent.append(req)
+    reply = {"one_moment": True} if "one_moment" in req["system"] else one if '"shot"' in req["system"] else story if '"logline"' in req["system"] else shots
+    return {"raw": json.dumps(reply)}
+outline.ask = fake_one
+n1 = len(sent)
+m = outline.run_outline({"id": "m", "seed": 1, "params": {"prompt": "a 12 second film: a fox lifts a lantern", "seconds": None, "size": None, "video_model": "ltx"}})
+one_calls = len(sent) - n1
+n2 = len(sent)
+w = outline.run_outline({"id": "w", "seed": 1, "params": {"prompt": "a 12 second film: a fox lifts a lantern", "seconds": None, "size": None, "video_model": "wan"}})
 d = outline.describe_style
-print("RESULT " + json.dumps({"own": {"cast": g["cast"], "places": g["places"], "scene_place": g["scenes"][0]["place"], "asked": sent[n_before + 1]["brief"],
+print("RESULT " + json.dumps({"one": {"calls": one_calls, "seconds": m["seconds"], "scenes": len(m["outline"]["scenes"]),
+                                      "shots": m["outline"]["scenes"][0]["shots"], "place": m["outline"]["places"][0]["name"],
+                                      "said": [outline.stated(x)["one_moment"] for x in ("one continuous shot of a fox", "a single take, 8 seconds", "filmed in one take", "a fox has one shot at the prize, then fails",
+                                                                                      "the hunter fires a single shot", "a single shot of espresso", "a story in three scenes")],
+                                      "wan_calls": len(sent) - n2, "action_kept": len(outline.clean_one(dict(one, shot=dict(one["shot"], action="beat " * 150)), [], [], 12)["shot"]["action"]),
+                                      "empty_cast": bool(outline.clean_one(dict(one, cast=[], shot=dict(one["shot"], cast=[])), [], [], 8)),
+                                      "rules": all(x in outline.ONE_SYSTEM for x in ("BEFORE", "The ending first", "end of the camera move", "CHECK BEFORE ANSWERING"))},
+                              "own": {"cast": g["cast"], "places": g["places"], "scene_place": g["scenes"][0]["place"], "asked": sent[n_before + 1]["brief"],
                                       "named": [[pl["name"] for pl in g2["places"]], g2["places"][0]["spec"], g2["scenes"][0]["shots"][0]["cast"]],
                                       "lines": outline.cast_lines(g["cast"])},
     "brief": r["brief"], "seconds": r["seconds"], "look": r["outline"]["look"], "cast": r["outline"]["cast"],
@@ -770,7 +792,7 @@ print("RESULT " + json.dumps({"own": {"cast": g["cast"], "places": g["places"], 
     line = next((l for l in r.stdout.splitlines() if l.startswith("RESULT ")), "RESULT {}")
     o, detail = json.loads(line[7:]), r.stdout[-300:] + r.stderr[-900:]
     cast = {c["name"]: c for c in o.get("cast", [])}
-    own = o.get("own") or {}
+    own, one = o.get("own") or {}, o.get("one") or {}
     st = o.get("styles") or [""] * 8
     low = json.dumps([o.get("look"), o.get("cast"), o.get("idea"), o.get("brief")]).lower()
     return [check("outline: the real Outline code runs, and returns what was read in the prompt with the Film's length",
@@ -791,6 +813,11 @@ print("RESULT " + json.dumps({"own": {"cast": g["cast"], "places": g["places"], 
                   and "GIVEN PLACES: Harbor" in own.get("asked", "")
                   and own.get("named") == [["Harbor"], "a snowy pine forest", ["Kit", "Lamp"]]
                   and "Lamp (object): an existing object with its own reference picture" in own.get("lines", ""), json.dumps(own)[:700]),
+            check("outline: one moment is planned as one Shot in a single call, as long as the video Model allows",
+                  one.get("calls") == 2 and (one.get("seconds"), one.get("scenes"), len(one.get("shots") or [])) == (12, 1, 1)
+                  and one["shots"][0]["seconds"] == 12 and one["shots"][0]["end"] == "The lantern glows." and one.get("place") == "Forest"
+                  and one.get("said") == [True, True, True, False, False, False, False] and one.get("wan_calls") == 3
+                  and one.get("action_kept", 0) > 700 and one.get("empty_cast") is True and one.get("rules") is True, json.dumps(one)[:600]),
             check("outline: each character keeps its kind, and the planner's later calls are told it",
                   [cast.get(n, {}).get("kind") for n in ("Rusty", "Bolt", "Mira", "Wisp")] == ["animal", "machine", "person", "creature"]
                   and "Rusty (animal)" in o.get("shots_brief", ""), json.dumps(o.get("cast")) + o.get("shots_brief", "")[:300])]
@@ -943,6 +970,38 @@ def film_checks(videos):
                          and last["params"]["end_image"] is None and sh1["video_url"] != now[1][2]
                          and http_error(lambda: call(f"/api/films/{f['id']}/redraw", {"scene": 0, "shot": 1, "which": "end"}))[0] == 400,
                          f"{same['status']} {f['status']} {f.get('error')} {json.dumps(sh1)[:300]}"))
+        small_extend = http_error(lambda: call(f"/api/films/{f['id']}/extend", {"scene": 0, "shot": 0, "seconds": 2}))
+        big = until(call("/api/films", {"prompt": "a hero finds a lantern", "seconds": 8, "res": "720p", "auto": True})["id"], ("done", "failed"))
+        b0 = [(sh["start_url"], sh["video_url"], sh["seconds"]) for sh in big["scenes"][0]["shots"]]
+        call(f"/api/films/{big['id']}/take-again", {"scene": 0, "shot": 1})
+        took = until(big["id"], ("done", "failed"))
+        b1 = [(sh["start_url"], sh["video_url"], sh["seconds"]) for sh in took["scenes"][0]["shots"]]
+        call(f"/api/films/{big['id']}/extend", {"scene": 0, "shot": 0, "seconds": 2})
+        grew = until(big["id"], ("done", "failed"))
+        b2 = [(sh["start_url"], sh["video_url"], sh["seconds"]) for sh in grew["scenes"][0]["shots"]]
+        out.append(check("film: a finished Shot can be taken again or made longer, and the Film is joined again around it",
+                         big["status"] == "done" and big["can_extend"] is True and f["can_extend"] is False and small_extend[0] == 400
+                         and took["status"] == "done" and b1[0] == b0[0] and b1[1][0] == b0[1][0] and b1[1][1] not in (None, b0[1][1])
+                         and took["video"] not in (None, big["video"])
+                         and grew["status"] == "done" and b2[1] == b1[1] and b2[0][1] not in (None, b1[0][1]) and b2[0][2] == b1[0][2] + 2
+                         and grew["counts"]["seconds"] == big["counts"]["seconds"] + 2 and grew["settings"]["seconds"] == grew["counts"]["seconds"]
+                         and grew["video"] not in (None, took["video"])
+                         and 5.5 <= duration(videos / grew["video"].rsplit("/", 1)[-1]) <= 6.6
+                         and http_error(lambda: call(f"/api/films/{big['id']}/take-again", {"scene": 3, "shot": 0}))[0] == 404,
+                         f"{big['status']} {took['status']} {grew['status']} {grew.get('error')} {json.dumps([b0, b1, b2])} {small_extend}"))
+        call(f"/api/films/{big['id']}/extend", {"scene": 0, "shot": 1, "seconds": 2, "prompt": "[[fail the test video]]"})
+        kept = until(big["id"], ("done", "failed"))
+        b3 = [(sh["start_url"], sh["video_url"], sh["seconds"]) for sh in kept["scenes"][0]["shots"]]
+        stale = {"steps": {"video:0.0": {"job": "not-a-job", "tries": 1, "was": {"job": "j1", "file": "a.mp4"}}}}
+        film_rules.keep_takes(stale)
+        out.append(check("film: a Shot that could not be made longer keeps the video it had, also after a restart, and no Shot outgrows its Model",
+                         kept["status"] == "done" and b3 == b2 and "could not be made longer" in kept["error"] and kept["video"]
+                         and stale["steps"]["video:0.0"] == {"job": "j1", "tries": 1, "file": "a.mp4"}
+                         and http_error(lambda: call(f"/api/films/{big['id']}/extend", {"scene": 0, "shot": 0, "seconds": 19}))[0] == 400
+                         and call(f"/api/films/{big['id']}/shot", {"scene": 0, "shot": 0, "action": "Hero waves."})["scenes"][0]["shots"][0]["seconds"] == b2[0][2],
+                         f"{kept['status']} {kept.get('error')} {json.dumps([b2, b3, stale])}"))
+        until(big["id"], ("done", "failed"))
+        made_big = big["id"]
         g = call("/api/films", {"prompt": "a second test film", "seconds": 70, "auto": True})
         call(f"/api/films/{g['id']}/stop", {})
         stopped = call(f"/api/films/{g['id']}")
@@ -988,6 +1047,11 @@ def film_checks(videos):
                          and "hand-painted" in planning.describe_style("like a Studio Ghibli film, soft and green")
                          and planning.describe_style("watercolour, muted") == "watercolour, muted", json.dumps([studio["brief"], look])))
         from studio import films as film_rules
+        moment = settled({"prompt": "one continuous shot, an 8 second clip: a hero lifts a lantern"})
+        out.append(check("film: a prompt for one moment makes a Film of one Shot of that length",
+                         moment["status"] == "review" and (moment["counts"]["shots"], moment["counts"]["seconds"], len(moment["scenes"])) == (1, 8, 1)
+                         and moment["brief"]["one_moment"] is True and moment["shot_seconds"] == [4, 20]
+                         and moment["scenes"][0]["shots"][0]["seconds"] == 8, json.dumps([moment["counts"], moment["brief"]])))
         fox = settled({"prompt": "a fox finds a lantern in the snow"})
         fjobs = {j["params"]["film"]["key"]: j["run"]["prompt"] for j in call("/api/jobs")["jobs"]
                  if (j["params"].get("film") or {}).get("id") == fox["id"] and j.get("run")}
@@ -1023,7 +1087,7 @@ def film_checks(videos):
         finally:
             for e in els:
                 http_error(lambda e=e: call_delete(f"/api/elements/{e['id']}"))  # one of them is already deleted
-        for fid in made:
+        for fid in made + [made_big]:
             call_delete(f"/api/films/{fid}")
         out.append(check("film: bad requests are refused",
                          http_error(lambda: call("/api/films", {"prompt": " "}))[0] == 400

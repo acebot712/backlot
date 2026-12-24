@@ -11,8 +11,9 @@ A Film record: {"id", "name", "prompt", "created", "updated",
   "given": {name: image path} for the cast the Creator named with @ (saved characters and props),
   "given_places": {name: image path} for the saved locations they named,
   "steps": {step key: {"job": the Job making it, "file": its result once done, "tries": n}}, "video": the joined film}
-Every step is an ordinary Job (image, video, assemble) carrying params["film"] = {"id", "key"}, and all of a Film's Jobs
-form one Workflow. A Film is driven from its record alone: advance() queues whatever is unblocked, so a failed step, a
+Every step is an ordinary Job (image, video, assemble; an extend when a Shot is made longer) carrying
+params["film"] = {"id", "key"}, and all of a Film's Jobs form one Workflow. While a Shot is being made longer its step
+keeps "was": {"job", "file"}, the take it had, which it gets back if the longer one does not finish. A Film is driven from its record alone: advance() queues whatever is unblocked, so a failed step, a
 restart or a redraw picks up where it stopped. Only a few Jobs are queued at a time, so a long Film never floods the queue.
 """
 import json
@@ -25,9 +26,10 @@ from pathlib import Path
 
 from .elements import mentioned
 from .errors import Refused
+from .extend import extend_params
 from .jobs import enqueue, jobs
 from .outline import MIN_SECONDS, SHOT_MAX, SHOT_MIN
-from .presets import video_can
+from .presets import video_can, video_dims
 from .settings import IMAGE_DIR, STATE_FILE, VIDEO_DIR
 from .storage import write_json
 
@@ -273,8 +275,22 @@ def advance(film):
         save_films()
 
 
+KEPT_TAKE = "That Shot could not be made longer, so it keeps the video it had."
+
+
+def keep_takes(film):
+    """A Shot whose longer take never finished (it failed, was cancelled, or the studio restarted under it) gets the
+    video it had back (call with flock held)."""
+    for key, st in film["steps"].items():
+        if st.get("was") and not st.get("file") and not live(film, key):
+            if (jobs.get(st.get("job")) or {}).get("status") != "cancelled":  # it failed, or was lost in a restart
+                film["note"] = KEPT_TAKE
+            st.update(st.pop("was"))
+
+
 def advance_steps(film):
     with flock:
+        keep_takes(film)
         if film["status"] not in ACTIVE + ("review",):
             return
         if not film["outline"]:
@@ -286,6 +302,7 @@ def advance_steps(film):
                     st["tries"] += 1
                     st["job"] = enqueue("outline", {"prompt": film["prompt"], "seconds": film["settings"]["seconds"],
                                                     "size": film["settings"]["size"],
+                                                    "video_model": film["settings"]["video_model"],
                                                     "film": {"id": film["id"], "key": "outline"}}, -1, front=True,
                                         workflow={"id": film["id"], "name": f"Film: {film['name']}", "step": "Outline",
                                                   "group": "Outline", "total": 1})["id"]
@@ -346,6 +363,12 @@ def job_ended(job):
                 st["file"] = "outline"
             else:
                 st["file"] = job["result"]["file"]
+                if st.pop("was", None) and job["type"] == "extend":  # a Shot made longer: the lengths follow
+                    s, n = (int(x) for x in ref["key"].split(":")[1].split("."))
+                    film["outline"]["scenes"][s]["shots"][n]["seconds"] += job["params"]["extend_seconds"]
+                    total_seconds(film, s)
+        elif st.get("was"):  # a longer take that failed or was cancelled: the Shot keeps the video it had
+            keep_takes(film)
         elif job["status"] == "cancelled":
             if film["status"] in ACTIVE + ("review",):
                 stop_with(film, "stopped", "Stopped: one of its Jobs was cancelled.")
@@ -447,6 +470,13 @@ def redraw(film, s, n, which, caption=None):
     advance(film)
 
 
+def total_seconds(film, s):
+    """After a Shot's length changed: its Scene's length and the Film's follow (call with flock held)."""
+    scenes = film["outline"]["scenes"]
+    scenes[s]["seconds"] = sum(x["seconds"] for x in scenes[s]["shots"])
+    film["settings"]["seconds"] = sum(sc["seconds"] for sc in scenes)
+
+
 def shot_seconds(film):
     """[shortest, longest] a Shot of this Film may be. A Shot of a story holds one action best at SHOT_MIN to SHOT_MAX
     seconds; a Film that is one Shot may be as long as its video Model's longest clip, and no shorter than a Film."""
@@ -468,6 +498,7 @@ def revise(film, s, n, action=None, camera=None, seconds=None):
         if camera is not None and camera not in CAMERA_WORDS:
             raise Refused(400, f"The camera move is one of: {', '.join(CAMERA_WORDS)}.")
         low, high = shot_seconds(film)
+        high = max(high, shot["seconds"])  # a Shot that was made longer may keep its length
         if seconds is not None and not low <= seconds <= high:
             raise Refused(400, f"A Shot of this Film is from {low} to {high} seconds long.")
         asked = {"action": action.strip()[:400] if action is not None else None, "camera": camera, "seconds": seconds}
@@ -476,9 +507,62 @@ def revise(film, s, n, action=None, camera=None, seconds=None):
             return
         make_again(film, [f"video:{s}.{n}", "join"])
         shot.update(change)
-        scenes = film["outline"]["scenes"]
-        scenes[s]["seconds"] = sum(x["seconds"] for x in scenes[s]["shots"])
-        film["settings"]["seconds"] = sum(sc["seconds"] for sc in scenes)
+        total_seconds(film, s)
+    advance(film)
+
+
+def can_extend(film):
+    """Whether a Shot of this Film can be made longer from its last moment: LTX-2.5 does that, at the sizes its
+    distilled extend renders (extend.py)."""
+    set_ = film["settings"]
+    if set_["video_model"] != "ltx" or not set_["size"]:
+        return False
+    w, h = video_dims({"size": set_["size"], "res": set_["res"]})
+    return w % 64 == 0 and h % 64 == 0
+
+
+def finished_video(film, s, n):
+    """The step of a Shot's finished video (call with flock held); refused while there is none."""
+    shot_at(film, s, n)
+    st = film["steps"].get(f"video:{s}.{n}") or {}
+    if st.get("was"):
+        raise Refused(409, "That Shot is being made longer right now. Try again when it finishes.")
+    if not st.get("file"):
+        raise Refused(400, "This Shot has no video yet.")
+    return st
+
+
+def take_again(film, s, n):
+    """Make one Shot's video again from the same frames (another take, with a new seed), and join the Film again."""
+    with flock:
+        finished_video(film, s, n)
+        make_again(film, [f"video:{s}.{n}", "join"])
+    advance(film)
+
+
+def extend_shot(film, s, n, seconds, prompt=""):
+    """Make one Shot longer from its last moment, keeping what is there, and join the Film again. If the longer take
+    fails or is cancelled the Shot keeps the video it had."""
+    with flock:
+        st = finished_video(film, s, n)
+        if not can_extend(film):
+            raise Refused(400, "A Shot can be made longer only in a Film rendered by LTX-2.5 at 720p (16:9, 9:16 or 1:1) or at "
+                               "1080p in 16:9. Change the Shot's length instead: its video is then made again.")
+        if live(film, "join"):
+            raise Refused(409, "The Film is being joined right now. Try again when it finishes.")
+        shot, longest = shot_at(film, s, n), video_can(film["settings"]["video_model"])["max_seconds"]
+        if shot["seconds"] + seconds > longest:
+            raise Refused(400, f"A Shot of this Film can be {longest} seconds at most, and this one is {shot['seconds']}.")
+        key = f"video:{s}.{n}"
+        params = dict(extend_params(st["job"], seconds, prompt), film={"id": film["id"], "key": key})
+        scene = film["outline"]["scenes"][s]
+        job = enqueue("extend", params, -1, workflow={"id": film["id"], "name": f"Film: {film['name']}",
+                                                      "step": f"Shot {n + 1} longer", "group": f"Scene {s + 1}: {scene['title']}"})
+        st.update(was={"job": st["job"], "file": st["file"]}, job=job["id"])
+        del st["file"]
+        film["steps"].pop("join", None)
+        film.update(video=None, error="", note="", status="rendering")
+    save_films()
     advance(film)
 
 
@@ -496,14 +580,17 @@ def film_view(film):
     with flock:
         v = {k: film[k] for k in ("id", "name", "prompt", "created", "updated", "status", "error", "settings", "approved")}
         v["brief"] = film.get("brief")
+        v["error"] = v["error"] or film.get("note", "")  # a note: something the Creator asked for did not happen, the Film is fine
         v["cameras"], v["shot_seconds"] = list(CAMERA_WORDS), shot_seconds(film)  # what a Shot can be changed to
+        v["can_extend"] = can_extend(film)
         o = film["outline"]
         v["video"] = f"/files/videos/{film['video']}" if film["video"] else None
         if not o:
             return dict(v, outline=None, scenes=[], cast=[], places=[], counts={"shots": 0, "seconds": 0, "frames": [0, 0], "videos": [0, 0]})
 
         def url(key, folder="images"):
-            f = (film["steps"].get(key) or {}).get("file")
+            st = film["steps"].get(key) or {}
+            f = st.get("file") or (st.get("was") or {}).get("file")  # while a Shot is made longer, the take it has
             return f"/files/{folder}/{f}" if f else None
 
         def state(key):

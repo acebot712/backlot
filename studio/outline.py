@@ -19,6 +19,7 @@ from .elements import mentioned, plain_names
 from .flux import comfy_free
 from .jobs import update
 from .llm import ask
+from .presets import video_can
 
 SHOT_MIN, SHOT_MAX, SHOT_TARGET = 2, 5, 4  # seconds: both video models hold one action best in this range
 SCENE_SECONDS = 30  # a Scene is about this long: one place, one stretch of time
@@ -76,6 +77,37 @@ RULES
 - Write exactly the number of parts asked for. Each part is one place and one unbroken stretch of time.
 - Use only the characters in CAST, by exactly those names. Reuse a place_name from KNOWN PLACES, spelled the same, when the story is there again. A place marked (the writer's own) exists already with its own picture: set a scene there wherever the story allows.
 - Pick up from WHAT CAME BEFORE and end where this beat's summary ends."""
+# One moment as one Shot. Its staging rules are the ones Director's planner has used since the start (director_system.txt).
+ONE_SYSTEM = f"""You are the director of ONE short shot made by AI image and video models. An image model draws its first frame, then a video model animates that frame; when the ending must be exact, the image model also draws the last frame. Plan it as one continuous take with no cuts and one clear camera move. It can be in any medium: drawn, painted, 3D animated, stop motion, or photographed live action.
+{JSON_RULES}
+{{
+ "title": "2 to 5 words",
+ "logline": "one sentence: what the viewer understands at the end that they did not at the start",
+ "look": "ONE sentence that fixes the look: the medium (the one the idea asks for, else the one that suits it best) and its visual style, 3 to 5 named palette colours, and one lighting rule",
+ "cast": [{{"name": "one word, letters only", "kind": "one of: {', '.join(CAST_KINDS)}", "spec": "under 40 words, only what can be seen. For a person: age group, build, hair, face, exact garments with their colours, one prop. For anything else: what it is, its size, body shape, colours and markings."}}],
+ "place_name": "1 to 3 words",
+ "place": "under 40 words: the empty location, its layout and two or three anchor objects. No people.",
+ "light": "time of day and light, under 12 words",
+ "shot": {{"size": "wide", "camera": "static frame", "cast": ["names of the characters visible"], "start": "caption of the FIRST frame as a still picture, 40 to 80 words", "action": "what moves during the shot, as timed beats, 30 to 100 words", "end": "caption of the LAST frame, under 60 words, or an empty string"}}
+}}
+HOW TO PLAN (decide in this order)
+1. The ending first. Decide what the viewer must understand in the last image: what changed, what someone chose, what it cost. Pick one small visual clue that sets it up and make sure it is already visible in the first frame.
+2. Before and after. The first frame shows the BEFORE state only. Nothing that happens later may appear in it: if a lantern flares, it starts dim; if a door opens, it starts closed; if someone arrives, they are not there yet.
+3. Timing. Give the setup a beat, put the change in the middle, and keep the last 1 to 2 seconds for the reaction and a quiet hold. A short shot (up to 5 s) holds one action; 6 to 12 s can hold a setup, a turn and a response; a longer one may add one more reversal.
+4. Staging, by the kind of action. Movement or chase: map the route (start side, destination, one landmark) and keep screen direction constant. Contact or force: show the load before the swing, hold the camera steady at the moment of contact and keep the point of contact visible. A quiet moment between people: decide which small gesture reveals the change, and give the listener time to react. Light, weather and mood: choose one light event and allow a quiet beat after it. A change of reality: set an ordinary rule, then break exactly one detail while something familiar stays readable.
+5. Camera. One move that serves the staging and fits the length.
+RULES
+- size is one of: {', '.join(SIZES)}. camera is one of: {', '.join(CAMERAS)}.
+- start: the shot size and angle, each visible character by name with their pose and where they stand, what they hold or carry, and where in the place this is. Do not describe faces, hair or clothes; reference pictures supply those. No text or captions in the picture.
+- action: only motion, in time order, as timed beats that cover the whole length ("0-2s ...", "2-5s ..."). Say who moves and where to. Never mention an event before its beat.
+- end: the same place, characters, light and style as start, seen at the end of the camera move, with only the earned change. Leave it empty when the ending need not be exact.
+- One to three characters unless the idea asks for more. Every person is an adult unless the idea says otherwise. A character keeps its kind: an animal in the idea is that animal, with its own body and the way it stands and moves, wearing nothing unless the idea says so, never a person in costume. A name in GIVEN CAST marked (an object) is a thing, with kind object. Characters named in GIVEN CAST already exist: list them in cast with exactly that name and an empty spec.
+- A place named in GIVEN PLACES already exists with its own picture: set the shot there, using exactly that place_name.
+- A studio, film or series the idea mentions is a request for a visual style only. Invent your own characters and place; never use the characters, titles or places of an existing film or series.
+- Lines under STATED BY THE WRITER are fixed: the look sentence keeps the stated MEDIUM and LOOK in the writer's words, light follows a stated LIGHT, and the camera follows a stated CAMERA where one from the list fits.
+- Keep every subject, place and event the idea gives. Decide everything left open as one concrete plan.
+CHECK BEFORE ANSWERING
+Does the change read from the pictures alone? Can each character reach what they touch from where they stand? Does the framing show both the hand and its target at the moment of contact? Do left and right, gaze and travel direction stay consistent? Does the first frame avoid showing the outcome?"""
 SHOTS_SYSTEM = f"""You are the director of one scene of a short film. Each shot is made in two steps: an image model draws its first frame, then a video model animates that frame for a few seconds. Break the scene into shots.
 {JSON_RULES}
 {{"shots": [{{"seconds": 4, "size": "wide", "camera": "static frame", "cast": ["names of the characters visible in this shot"], "start": "caption of the FIRST frame as a still picture, 30 to 60 words", "action": "what moves during the shot, 15 to 40 words", "end": ""}}]}}
@@ -142,6 +174,11 @@ STYLE_NAMED = re.compile(rf"(?:{_LEAD})?(?:{_ERA} )?\b(?:{_NAMES})(?:'s)?(?:{_TA
 STYLE_BARE = re.compile(rf"(?:{_LEAD})?(?:{_ERA} )?\b(?:{_NAMES})\b(?:'s)?(?:{_TAIL})?", re.I)
 
 
+# wordings that can only mean the film is one unbroken shot ("a single shot" alone can be a gunshot or an espresso)
+ONE_MOMENT = re.compile(r"\b(?:single|one) (?:continuous|unbroken|long) (?:shot|take)\b|\b(?:a single|in one|in a single|one) take\b"
+                        r"|\bone[- ]shot (?:film|video|clip)\b|\bone continuous moment\b", re.I)
+
+
 def describe_style(words, bare=False):
     """The same words with a studio or film that is named as a style replaced by a description of that style. A decade
     the Creator gave is kept. One pass, so a description is never read again as a name."""
@@ -194,7 +231,7 @@ def stated(prompt):
         if hit:
             shape = value or hit.group(1)
             break
-    return {"seconds": seconds, "shape": shape}
+    return {"seconds": seconds, "shape": shape, "one_moment": bool(ONE_MOMENT.search(prompt))}
 
 
 def clean_brief(d, prompt=""):
@@ -206,7 +243,7 @@ def clean_brief(d, prompt=""):
         seconds = None
     shape = said["shape"] or (d.get("shape") if d.get("shape") in SHAPES else None)
     brief = {"seconds": min(MAX_SECONDS, max(MIN_SECONDS, seconds)) if seconds else None, "shape": shape,
-             "one_moment": d.get("one_moment") is True}
+             "one_moment": said["one_moment"] or d.get("one_moment") is True}
     for _, key in STATED:
         brief[key] = text(d.get(key), 200)
     for key in ("medium", "look"):  # a statement of style: a studio's name in it is that studio's style
@@ -259,7 +296,7 @@ def cast_kind(said):
     return kind if kind in CAST_KINDS else KIND_WORDS.get(kind, "creature" if kind else "person")
 
 
-def clean_story(d, n, given, beats, objects=()):
+def clean_story(d, n, given, beats, objects=(), empty_cast=False):
     parts = clean_parts(d, n, beats)
     cast = []
     for c in d.get("cast") or []:
@@ -273,7 +310,7 @@ def clean_story(d, n, given, beats, objects=()):
             hit.update(name=name, kind=kind, spec="")
         else:
             cast.append({"name": name, "kind": kind, "spec": ""})
-    if not parts or not cast or not text(d.get("look")):
+    if not parts or not (cast or empty_cast) or not text(d.get("look")):
         return None
     return {"title": text(d.get("title"), 80) or "Untitled film", "logline": text(d.get("logline"), 300),
             "look": text(d.get("look"), 400), "cast": cast[:8], "parts": parts}
@@ -289,7 +326,7 @@ def fit_seconds(shots, total):
     return secs
 
 
-def clean_shots(d, n, seconds, names):
+def clean_shots(d, n, seconds, names, action_limit=400):
     known = {x.lower(): x for x in names}
     shots = []
     for s in d.get("shots") or []:
@@ -303,7 +340,7 @@ def clean_shots(d, n, seconds, names):
         cast += [x for x in names if x not in cast and re.search(rf"\b{re.escape(x)}\b", said, re.I)]
         shots.append({"seconds": s.get("seconds"), "size": size if size in SIZES else "medium",
                       "camera": camera if camera in CAMERAS else "static frame", "cast": cast[:4],
-                      "start": text(describe_style(text(s.get("start")))), "action": text(s.get("action"), 400),
+                      "start": text(describe_style(text(s.get("start")))), "action": text(s.get("action"), action_limit),
                       "end": text(describe_style(text(s.get("end"), 400)), 400)})
     if not shots:
         return None
@@ -319,6 +356,24 @@ def shot_count(seconds):
 
 def scene_count(seconds):
     return max(1, round(seconds / SCENE_SECONDS))
+
+
+def clean_one(d, given, objects, seconds):
+    """A one-Shot plan in the shape of a story with one part, plus its Shot; None when the reply cannot be used."""
+    if not isinstance(d.get("shot"), dict):
+        return None
+    part = {"title": d.get("title") or "The shot", "place_name": d.get("place_name"), "light": d.get("light"),
+            "place": d.get("place") or "the place as its picture shows it",  # a given place needs no words
+            "summary": d.get("logline") or d["shot"].get("action")}
+    story = clean_story(dict(d, parts=[part]), 1, given, False, objects, empty_cast=True)  # a moment may have no one in it
+    if not story:
+        return None
+    # timed beats for the whole length need more room than a story Shot's one action
+    shots = clean_shots({"shots": [d["shot"]]}, 1, seconds, [c["name"] for c in story["cast"]], action_limit=900)
+    if not shots:
+        return None
+    shots[0]["seconds"] = seconds  # one Shot is as long as the Film, not held to a story Shot's few seconds
+    return dict(story, shot=shots[0])
 
 
 def cast_lines(cast):
@@ -365,6 +420,28 @@ def use_given_places(outline, names):
         sc["place"] = keep.index(sc["place"])
 
 
+def is_one_shot(brief, seconds, video_model):
+    """Whether a Film is planned as one Shot: the prompt is one moment, and its video Model makes a clip that long."""
+    return brief["one_moment"] and seconds <= video_can(video_model or "ltx")["max_seconds"]
+
+
+def one_shot(job, idea, seconds, size, brief, given, objects, own_places):
+    """The Outline of a Film that is one moment: one Scene with one Shot, planned in a single call. One Shot is in one
+    place, so only the first place the Creator named is used."""
+    own_places = own_places[:1]
+    update(job["id"], stage="Planning the shot", progress=0.3)
+    asked = (f"IDEA: {idea}\nLENGTH: {seconds} seconds"
+             + (f"\nGIVEN CAST: {', '.join(x + (' (an object)' if x in objects else '') for x in given)}" if given else "")
+             + (f"\nGIVEN PLACES: {', '.join(own_places)}" if own_places else "") + stated_lines(brief))
+    plan = ask_json(job, ONE_SYSTEM, asked, lambda d: clean_one(d, given, objects, seconds), "Shot")
+    outline = {"title": plan["title"], "logline": plan["logline"], "look": keep_stated(describe_style(plan["look"]), brief),
+               "cast": plan["cast"], "places": [{"name": x, "spec": ""} for x in own_places], "scenes": []}
+    add_scenes(outline, plan["parts"], seconds)
+    use_given_places(outline, own_places)
+    outline["scenes"][0].update(seconds=seconds, shots=[plan["shot"]])
+    return {"kind": "outline", "outline": outline, "brief": brief, "seconds": seconds, "size": size}
+
+
 def run_outline(job):
     """Write a Film's Outline: the story, then (for a long film) each beat's Scenes, then each Scene's Shots."""
     p = job["params"]
@@ -379,6 +456,8 @@ def run_outline(job):
     given = [e["name"] for e in named if e["kind"] in ("character", "prop")]
     objects = [e["name"] for e in named if e["kind"] == "prop"]
     own_places = [e["name"] for e in named if e["kind"] == "location"]
+    if is_one_shot(brief, seconds, p.get("video_model")):
+        return one_shot(job, idea, seconds, size, brief, given, objects, own_places)
     n = scene_count(seconds)
     beats = n > PART_LIMIT
     n_parts = min(math.ceil(n / PART_LIMIT), 2 * PART_LIMIT) if beats else n
