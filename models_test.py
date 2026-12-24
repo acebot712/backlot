@@ -191,7 +191,7 @@ def run():
     adults = [k for k, m in models.MODELS.items() if m.get("adults_only")]
     # a request for an adults-only Model of either kind, with the start frame a video Model of that kind needs
     ask = lambda k, prompt: (models.MODELS[k]["kind"], dict(IMAGE, model=k, prompt=prompt) if models.MODELS[k]["kind"] == "image"
-                             else dict(VIDEO, model=k, prompt=prompt, seconds="2", res="480p",
+                             else dict(VIDEO, model=k, prompt=prompt, seconds="2", res=models.MODELS[k]["can"]["sizes"][0],  # a size it makes
                                        **({"image": "start.png"} if models.MODELS[k]["can"]["start"] else {})))
     r.append(check("models: an adults-only Model is never given a prompt that names a child, and says which word; other Models are not asked",
                    adults == ["obsession", "fineporn", "dasiwa", "h3"]
@@ -202,12 +202,16 @@ def run():
                    and refusal("video", dict(VIDEO, model="wan", prompt="a child waves", image="start.png", seconds="2", res="480p")) is None
                    and word("1woman, childhood friend, baby blue dress") is None and word("Little Girl, park") == "little girl"
                    and word("a KID.") == "kid" and word("") is None))
-    shot = dict(VIDEO, model="dasiwa", image="start.png", end_image="end.png", seconds="4")
+    shot = dict(VIDEO, model="dasiwa", image="start.png", end_image="end.png", seconds="4", res="320p")
     r.append(check("models: a Film's Shot on an adults-only video Model gets the word rule, its frames and its own frame rate like any clip",
                    "adult characters only" in (refusal("video", dict(shot, prompt="the child waves")) or "")
                    and refusal("video", dict(shot, prompt="she waves")) is None
                    and models.admit("video", dict(shot, prompt="she waves", fps=24))[0]["fps"] == 16
                    and "does not take a start frame" in (refusal("video", dict(shot, model="h3", prompt="she waves", end_image=None)) or "")))
+    r.append(check("models: a Model is offered only the sizes it can finish: Wan 2.2 DaSiWa makes the Draft size and refuses the rest",
+                   models.MODELS["dasiwa"]["can"]["sizes"] == ["320p"]
+                   and refusal("video", dict(shot, prompt="she waves", res="480p")) == "Wan 2.2 DaSiWa makes clips of up to 5 seconds, at 320p."
+                   and refusal("video", dict(shot, prompt="she waves", res="720p")) == "Wan 2.2 DaSiWa makes clips of up to 5 seconds, at 320p."))
     r.append(check("models: FLUX Klein takes 10 reference images and no more",
                    refusal("image", dict(IMAGE, refs=["r.png"] * 10)) is None
                    and refusal("image", dict(IMAGE, refs=["r.png"] * 11)) == "Use at most 10 reference images."))

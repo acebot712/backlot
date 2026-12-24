@@ -1526,7 +1526,7 @@ def main():
                              and http_error(lambda: call("/api/video", {"prompt": "x", "model": "other"}))[0] == 400
                              and any(m["id"] == "wan" for m in call("/api/options")["video_models"]), wj.get("error", "")))
         dp, df = wan_graph(dict(wp, model="dasiwa"), 1, "x", "a.png", "b.png"), wan_graph(dict(wp, model="dasiwa", quality="final"), 1, "x", "a.png")
-        dj = wait(call("/api/video", {"prompt": "she turns and smiles", "seconds": "2", "model": "dasiwa", "image": wstart})[0]["id"])
+        dj = wait(call("/api/video", {"prompt": "she turns and smiles", "seconds": "2", "model": "dasiwa", "image": wstart, "res": "320p"})[0]["id"])
         dcode, dwhy = http_error(lambda: call("/api/video", {"prompt": "a child waves", "model": "dasiwa", "image": wstart}))
         results.append(check("Wan 2.2 DaSiWa video model: its own two files in Wan 2.2's graph, no speed LoRAs or guidance, adults only",
                              dp["uh"]["inputs"]["unet_name"].startswith("DaSiWa") and "HIGH" in dp["uh"]["inputs"]["unet_name"] and "LOW" in dp["ul"]["inputs"]["unet_name"]

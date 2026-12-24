@@ -85,9 +85,11 @@ MODELS = {
               "can": {"start": "optional", "end": False, "look": False, "sound": False, "sizes": ["320p", "480p", "720p"],
                       "max_seconds": 5, "fps": [24]}},
     # a fine-tune of Wan 2.2 for people and their bodies, unfiltered; it always runs without guidance (cfg 1)
+    # The Draft size only: on a 48 GB Mac a 5 s clip at 480p ran the machine 34 GB into swap and had not finished after
+    # 26 minutes, where the same clip at 320p takes about 7. A Mac with more memory could offer 480p and 720p again.
     "dasiwa": {"name": "Wan 2.2 DaSiWa", "kind": "video", "runner": "wan", "adults_only": True,
-               "about": "tuned for people, needs a start frame, up to 5 s, no sound",
-               "can": {"start": "required", "end": True, "look": False, "sound": False, "sizes": ["320p", "480p", "720p"],
+               "about": "tuned for people, needs a start frame, up to 5 s at the Draft size, no sound",
+               "can": {"start": "required", "end": True, "look": False, "sound": False, "sizes": ["320p"],
                        "max_seconds": 5, "fps": [16]}},
     # MiniMax H3 makes the clip and its sound together, from text and a reference picture (the look reference), not from
     # a start frame; a fine-tune for people, unfiltered, that runs without guidance
