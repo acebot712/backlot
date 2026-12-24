@@ -83,7 +83,7 @@ async function elementsView() {
     (libNew ? newElementForm() :
     `<div class="lib"><button class="ltile new" onclick="app.startNewElement()"><span class="circ">${ic('plus')}</span>New element</button>` +
     shown.map(e => `<button class="ltile" onclick="app.elementPop(this,'${e.id}')"><img src="${e.url}" alt=""><div>@${esc(e.name)}<small>${cap(e.kind)}</small></div></button>`).join('') +
-    (elements.length ? '' : `<div class="libhint">Save a character, location or prop once, then type @Name in any prompt. Director uses them to keep people and places consistent.</div>`) + '</div>');
+    (elements.length ? '' : `<div class="libhint">Save a character, location or prop once, then type @Name in any prompt. Film uses them to keep people and places consistent.</div>`) + '</div>');
 }
 function setLibCat(k) { libCat = k; libNew = null; drawLib(); }
 function elementPop(el, id) {

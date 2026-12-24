@@ -1,13 +1,13 @@
 # Backlot, for coding agents
 
 Backlot is a local image and video studio for one person on their own Apple Silicon Mac: FLUX 3 Klein for images,
-LTX-2.5 for video, a Director that plans shots. Nothing leaves the machine and there is no account or key.
+LTX-2.5 for video, Films planned from one prompt. Nothing leaves the machine and there is no account or key.
 
 ## If you were asked to make something with Backlot
 
 - One image or video: `backlot image "..." --out file.png` or `backlot video "..." --out file.mp4`. Each waits and
   prints the saved path. `backlot help` lists every command.
-- Anything more (references, Director shots, Scenes): the local HTTP API. Read [docs/api.md](docs/api.md), or
+- Anything more (references, a Film from one prompt with `POST /api/films`, Scenes): the local HTTP API. Read [docs/api.md](docs/api.md), or
   `GET /api/help` on a running Backlot. Every route is at `/docs`, the schema at `/openapi.json`.
 - Renders take from about a minute (an image) to twenty or more (a Final video), one at a time. Poll
   `GET /api/jobs/{id}` every 5 to 10 seconds until `status` is `done`, and tell the person how long it will take

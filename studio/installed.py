@@ -16,7 +16,7 @@ from .errors import Refused
 from .settings import APP_DIR, CFG, LTX_MODEL, PLANNER_MODEL, TEST_MODE
 
 NAMES = {"flux": "The image model (FLUX Klein)", "flux_base": "The Best detail image model (FLUX Klein base)",
-         "ltx": "The video model (LTX-2.5)", "planner": "The Director's planner model"}
+         "ltx": "The video model (LTX-2.5)", "planner": "The planner model"}
 # what each kind of Job runs; "director" renders two FLUX frames and the LTX video between them
 NEEDS = {"image": ("flux",), "video": ("ltx",), "extend": ("ltx",), "director": ("flux", "ltx"), "plan": ("planner",),
          "enhance": ("planner",)}
@@ -93,4 +93,5 @@ def status():
             "best_detail": TEST_MODE or present("flux_base"),
             "messages": {"image": None if here["flux"] else message("flux"),
                          "video": None if here["ltx"] else message("ltx"),
-                         "director": next((message(k) for k in ("flux", "ltx", "planner") if not here[k]), None)}}
+                         "director": next((message(k) for k in ("flux", "ltx", "planner") if not here[k]), None),
+                         "film": next((message(k) for k in ("flux", "ltx", "planner") if not here[k]), None)}}

@@ -29,11 +29,11 @@ Several Jobs queued as one piece of work, such as the images of a Character shee
 _Avoid_: Batch, pipeline, run
 
 **Shot**:
-One continuous take with one camera move, the unit Director plans and renders.
+One continuous take with one camera move: the unit a Film is planned in, and the one Director planned.
 _Avoid_: Clip (for a planned shot), scene
 
 **Director**:
-The flagship way to make a Shot: the Creator says who, where and what happens; the studio proposes a Plan; the Creator approves it; the studio renders a start frame, a final frame and the video between them.
+The first way the studio planned a Shot, now folded into Film (ADR 0004): the Creator says who, where and what happens; the studio proposes a Plan; the Creator approves it; the studio renders a start frame, a final frame and the video between them. It no longer has a tab. Existing Director Shots can be planned again, and Scenes are still built from them.
 _Avoid_: Anime Studio, story mode, auto mode
 
 **Scene**:
@@ -49,7 +49,7 @@ Director's editable proposal for one Shot: camera move, start frame, final frame
 _Avoid_: Script, storyboard, shot list
 
 **Film**:
-A whole story made from one prompt and a length: the studio writes an Outline, draws the cast, the places and a Storyboard, waits for the Creator to approve the Storyboard, then renders every Shot and joins them. The largest story unit the studio has.
+The one way to plan video. A film, or a single moment, made from one prompt: the studio writes an Outline, draws the cast, the places and a Storyboard, waits for the Creator to approve the Storyboard, then renders every Shot and joins them. The largest story unit the studio has.
 _Avoid_: Movie, episode, project, auto mode
 
 **Outline**:

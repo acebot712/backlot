@@ -9,7 +9,7 @@ import { estimateFor, remaining, running, waitingCount } from './jobs.js';
 import { refresh } from './poll.js';
 
 // ---------- form state
-let mode = 'image';                       // image | video | director
+let mode = 'image';                       // image | video | film; director only for a new take of an old Director Shot
 const kind = () => mode === 'image' ? 'image' : 'video';
 const director = () => mode === 'director';
 const film = () => mode === 'film';   // a whole Film from one prompt; it uses the video settings
@@ -221,7 +221,7 @@ function drawHint() {
   }
   const t = run ? `Developing now, ready in ${approx(remaining(run))}${waiting ? ` · ${waiting} waiting` : ''}. Keep creating, new ideas wait in line.`
     : mode === 'film' ? 'One prompt becomes a whole film. Backlot reads what you ask for, decides the rest, draws the storyboard, and waits for your OK before rendering video.'
-    : mode === 'director' ? 'Say who, where and what happens. Backlot plans the shot and you approve it before it renders.'
+    : mode === 'director' ? 'A new take of a Director shot: say who, where and what happens, and approve the plan before it renders. For new work, choose Film.'
     : mode === 'video' ? videoHint() : can().refs ? 'Everything is made on this Mac. Nothing is uploaded.'
     : `${picked('image').name} draws ${can().draws ? can().draws + ', ' : ''}from text only: no reference images, and an @Name adds only the name.`;
   $('dhint').innerHTML = (run ? ic('clock', 'sm') + ' ' : '') + esc(t);
@@ -526,7 +526,7 @@ function loadFromJob(job) {
   if (job.type === 'plan' || job.type === 'director') {
     $('dWho').value = p.who; $('dWhere').value = p.where; $('dWhat').value = p.what;
     Object.assign(S.video, { aspect: p.size, res: p.res, quality: p.quality, seconds: p.seconds, fps: p.fps || 24 });
-    setMode('director'); return;
+    setMode('director'); toast('Loaded for a new take of this Director shot. For new work, choose Film.'); return;
   }
   $('prompt').value = p.edit_of ? p.instruction : p.prompt;
   if (job.type === 'image') {

@@ -27,8 +27,8 @@ To see the full plan without downloading any tool or model, add `-s -- --dry-run
 - **Images** with FLUX 3 Klein. Pick a style, genre and color, add up to ten reference images, or start from a Template.
 - **Edits** that keep the rest of the image: describe a change, paint an area to change only that part, or paint something and press Remove. Every edit is a new version with undo.
 - **Videos with sound** with LTX-2.5: dialogue, effects and ambience generated with the picture. Start or end on an image you choose, and make any clip longer afterwards.
-- **Director**: say who is in the scene, where, and what happens. A local model plans one shot (the camera move, the first frame, the payoff frame and the motion), you edit and approve the plan, and Backlot renders both frames and the video between them.
-- **Scenes**: grow a shot into a short story. Each next shot either **continues** from exactly where the last one ended or **cuts** to a new angle with the same characters, and the whole scene assembles into one video.
+- **Film**: describe a film in one prompt, saying as much or as little as you like about its length, look, light and camera. A local model reads what you asked for, writes the story, and plans every shot; Backlot draws the cast, the places and a storyboard, you change what you want and approve it, and it renders each shot and joins them. A prompt that describes a single moment becomes a film of one shot.
+- **Scenes**: build a sequence by hand from a planned shot. Each next shot either **continues** from exactly where the last one ended or **cuts** to a new angle with the same characters, and the whole scene assembles into one video.
 - **Elements**: save a character, location or prop once and use it in any prompt as `@Name`, so it looks the same everywhere.
 - **Recipes**: copy exactly how anything was made as plain text, keep it, share it, and paste it back to make it again.
 - **A Library** with search, likes and Collections.
@@ -40,7 +40,7 @@ Backlot v1 runs on **Apple Silicon Macs** (M1 or later).
 | Your Mac | What you get | Download | Status |
 |---|---|---|---|
 | 16 GB memory | Images and edits | about 22 GB (25 GB of disk) | expected, not yet measured |
-| 32 GB memory | Everything: images, video, Director, Scenes | about 107 GB (110 GB of disk) | expected, not yet measured |
+| 32 GB memory | Everything: images, video, Films, Scenes | about 107 GB (110 GB of disk) | expected, not yet measured |
 | 48 GB or more | Everything, recommended | about 107 GB (110 GB of disk) | measured (see below) |
 
 The installer recommends a profile from your memory, shows the download size and free disk, and asks before it starts. You can keep the models on an external drive. The tools take a few minutes; the models take as long as your connection needs for the download (at 100 Mbit/s, about half an hour for images and two and a half hours for everything).
@@ -51,7 +51,8 @@ The installer recommends a profile from your memory, shows the download size and
 
 | What | Time |
 |---|---|
-| Director plan (Qwen 3.5 9B) | 19 to 35 s |
+| A Film of 10 s (two shots), 480p, Draft, from one prompt | 13 to 20 min (two runs) |
+| Director plan (Qwen 3.5 9B), the older way to plan one shot | 19 to 35 s |
 | Image, 1 megapixel, Standard | about 40 s warm, 90 s including model load |
 | Video, 720p, 4 s, Draft | about 3 min 10 s |
 | Video, 720p, 4 s, Final | about 21 min |
@@ -80,7 +81,7 @@ Everything lives in one folder (`~/Backlot` by default): your Library (`library/
 
 Everything the page does goes through a small local API, and you can use it too.
 
-- **From a script or an AI agent:** [docs/api.md](docs/api.md) shows the whole loop in a few lines of `curl`: ask for an image or a video, wait for the Job, fetch the file, then Director shots and Scenes. A running Backlot serves the same guide at `/api/help` and every route at `/docs`.
+- **From a script or an AI agent:** [docs/api.md](docs/api.md) shows the whole loop in a few lines of `curl`: ask for an image or a video, wait for the Job, fetch the file, then a Film from one prompt, and Scenes. A running Backlot serves the same guide at `/api/help` and every route at `/docs`.
 - **Asking an agent to install Backlot:** it can run the install line and do everything except two things only you can do: sign in to Hugging Face and click "Agree" on the license pages. Do those first (or when setup stops and lists them), then let the agent run the line again. [AGENTS.md](AGENTS.md) has the details.
 - **From Claude Code:** Backlot's folder carries two skills. Start Claude Code in that folder (`~/Backlot` by default) and ask for a character sheet, a poster or a storyboard (`generate-artifact`), or a short composed video with titles and captions (`generate-video-artifact`). Backlot draws every picture; Claude builds the layout and the lettering.
 
@@ -90,9 +91,9 @@ Backlot's own code is MIT licensed. The models are separate works under their ow
 
 | Model | Used for | Size | License |
 |---|---|---|---|
-| [FLUX 3 Klein](https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy) (Black Forest Labs) | images, edits, Director frames | 20.3 GB with its text encoder and VAE | see the model page (gated) |
+| [FLUX 3 Klein](https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy) (Black Forest Labs) | images, edits, the frames of a Film | 20.3 GB with its text encoder and VAE | see the model page (gated) |
 | [LTX-2.5, int8 MLX](https://huggingface.co/dgrauet/ltx-2.5-mlx-q8) (Lightricks, packed for MLX) | video with sound, Extend | 74.7 GB | LTX-2.x Community License (gated) |
-| [Qwen 3.5 9B, 8-bit MLX](https://huggingface.co/mlx-community/Qwen3.5-9B-8bit) | the Director's shot planner | 10.5 GB | see the model page |
+| [Qwen 3.5 9B, 8-bit MLX](https://huggingface.co/mlx-community/Qwen3.5-9B-8bit) | the planner that reads the prompt and plans a Film | 10.5 GB | see the model page |
 
 Backlot runs FLUX through [ComfyUI](https://github.com/Comfy-Org/ComfyUI), headless, and LTX through [ltx-2-mlx](https://github.com/dgrauet/ltx-2-mlx). Setup installs both inside Backlot's folder.
 

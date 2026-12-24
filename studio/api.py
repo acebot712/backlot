@@ -282,7 +282,7 @@ def new_video(r: VideoReq):
     return queue_copies("video", r)
 
 
-@app.post("/api/director/plan")
+@app.post("/api/director/plan", deprecated=True)  # the old way to plan one Shot: POST /api/films does it now (ADR 0004)
 def director_plan(r: DirectorReq):
     """Queue a shot plan. It goes to the front of the queue so the plan is ready for review quickly."""
     if not (r.who.strip() and r.where.strip() and r.what.strip()):
@@ -292,14 +292,14 @@ def director_plan(r: DirectorReq):
     return director.queue_plan(params)
 
 
-@app.post("/api/director/estimate")
+@app.post("/api/director/estimate", deprecated=True)  # the old way to plan one Shot: POST /api/films does it now (ADR 0004)
 def director_estimate(r: DirectorReq):
     params = r.model_dump()
     check_video_settings(params)
     return director.estimate(params)
 
 
-@app.post("/api/director/render")
+@app.post("/api/director/render", deprecated=True)  # the old way to plan one Shot: POST /api/films does it now (ADR 0004)
 def director_render(r: RenderReq):
     """Render an approved (and possibly edited) plan: start frame, final frame, then the video."""
     check_video_settings(r.model_dump())

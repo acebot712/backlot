@@ -81,7 +81,7 @@
   <div class="spacer"></div>
   <span class="engine" id="engine" title="Everything runs on this Mac"><span class="dot" id="comfyDot"></span><span id="comfyText">Checking</span></span>
   <button class="btn qbtn" id="qbtn" onclick="app.openQueue()" title="Queue: what is being made now and what is waiting. Backlot makes one thing at a time"><svg class="i"><use href="#i-list"/></svg><span class="lbl" id="qlabel">Queue</span><span class="badge hidden" id="qcount"></span><span class="qfill" id="qfill" style="width:0"></span></button>
-  <button class="btn" onclick="app.openScenes()" title="Scenes: short films made of several Director shots"><svg class="i"><use href="#i-film"/></svg><span class="lbl">Scenes</span></button>
+  <button class="btn" onclick="app.openScenes()" title="Scenes: sequences built by hand, one planned shot after another"><svg class="i"><use href="#i-film"/></svg><span class="lbl">Scenes</span></button>
   <button class="btn" onclick="app.openFilms()" title="Films: whole films made from one prompt"><svg class="i"><use href="#i-layers"/></svg><span class="lbl">Films</span></button>
   <button class="btn" onclick="app.openLib('elements')" title="Your Library: Elements, uploads, Generations and templates"><svg class="i"><use href="#i-grid"/></svg><span class="lbl">Library</span></button>
   <button class="btn icon ghost" onclick="app.quitStudio()" title="Quit Backlot: stops it and frees the memory. Anything still rendering is cancelled"><svg class="i"><use href="#i-power"/></svg></button>
@@ -106,7 +106,6 @@
     <div class="modes" id="modes" role="tablist">
       <button data-m="image" class="active" title="A still picture"><svg class="i sm"><use href="#i-image"/></svg>Image</button>
       <button data-m="video" title="A short clip with sound"><svg class="i sm"><use href="#i-video"/></svg>Video</button>
-      <button data-m="director" title="A planned shot: Backlot proposes, you approve, then it renders"><svg class="i sm"><use href="#i-clap"/></svg>Director</button>
       <button data-m="film" title="A whole film from one prompt: Backlot writes it, draws the storyboard, you approve, then it renders"><svg class="i sm"><use href="#i-film"/></svg>Film</button>
     </div>
     <span class="hint" id="dhint"></span>

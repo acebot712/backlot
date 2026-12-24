@@ -49,8 +49,8 @@ function sceneList() {
       <input class="field" id="sQ" type="search" placeholder="Search scenes and their shots" value="${esc(sceneQuery)}" oninput="app.setSceneQuery(this.value)"></label></div>` : '';
   const body = list.length ? list.map(sceneCard).join('')
     : store.scenes.length ? `<div class="qempty">No scene matches "${esc(sceneQuery)}".</div>`
-    : `<div class="qempty">A Scene is a short film: several Director shots, one after another. Open any Director shot and choose <b>Make it a scene</b> to start one.</div>`;
-  return `<div class="dh"><b>Scenes</b><span class="muted">short films from Director shots</span><button class="btn icon ghost" onclick="app.closeScenes()" aria-label="Close">${ic('x')}</button></div><div class="db">${search}${body}</div>`;
+    : `<div class="qempty">A Scene is a sequence built by hand: planned shots, one after another, each continuing or cutting from the last. A Scene grows from a Director shot you already have: open one and choose <b>Make it a scene</b>. For new work, choose <b>Film</b> in the composer: one prompt makes the whole thing.</div>`;
+  return `<div class="dh"><b>Scenes</b><span class="muted">sequences built shot by shot</span><button class="btn icon ghost" onclick="app.closeScenes()" aria-label="Close">${ic('x')}</button></div><div class="db">${search}${body}</div>`;
 }
 function shotStrip(sc) {
   const n = sc.entries.length;

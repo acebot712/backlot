@@ -1,6 +1,6 @@
 # Backlot
 
-Backlot (formerly Local Studio): local image and video generation for one person on their own Mac: FLUX 3 Klein (ComfyUI) for images, LTX-2.5 (MLX) for video, Director mode for planned shots. Read `HANDOFF.md` for current state and backlog.
+Backlot (formerly Local Studio): local image and video generation for one person on their own Mac: FLUX 3 Klein (ComfyUI) for images, LTX-2.5 (MLX) for video, Film mode for planned video from one prompt (ADR 0004). Read `HANDOFF.md` for current state and backlog.
 
 ## Rules
 

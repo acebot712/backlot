@@ -79,7 +79,34 @@ curl -s -o result.png "http://127.0.0.1:8765$(echo "$s" | cut -d' ' -f2)"
 `result.file` is the file's name (so its extension), `result.url` where to fetch it, and `result.kind` is `image` or
 `video`. `GET /api/jobs` lists every Job, newest first.
 
+## A Film: one prompt, a whole film
+
+`POST /api/films` with `{"prompt": "..."}` is enough. Say as much or as little in the prompt as you like: the story, the
+look, how long, the shape, the light, the camera. Backlot reads what you stated and decides the rest. `@Name` uses a
+saved character, location or prop. A prompt that is one moment becomes a Film of one Shot.
+
+Optional fields override the prompt: `seconds` (4 to 10800), `size` (an aspect such as `"9:16"`), `res` (default
+`"480p"`), `quality`, `video_model`, and `auto` (`true` renders straight through; by default the Film stops for review
+once its Storyboard is drawn).
+
+1. Start: the answer is the Film. Poll `GET /api/films/{id}` until `status` is `review` (or `done` with `auto`), or
+   `failed` (the reason is in `error`). `brief` is what was read from the prompt; `scenes[].shots[]` are the Shots, each
+   with its captions, action, camera, seconds and the URLs of what is made so far.
+2. Change what you want before any video renders: `POST /api/films/{id}/redraw` `{"scene", "shot", "which": "start" or
+   "end", "caption"}` draws a frame again (an empty caption for `"end"` takes the last frame away), and
+   `POST /api/films/{id}/shot` `{"scene", "shot", "action"?, "camera"?, "seconds"?}` changes a Shot (`cameras` and
+   `shot_seconds` on the Film say what is allowed).
+3. Approve: `POST /api/films/{id}/approve`. Each Shot renders, then the Film is joined; `video` is its URL.
+
+Afterwards `POST /api/films/{id}/take-again` `{"scene", "shot"}` renders one Shot again, and
+`POST /api/films/{id}/extend` `{"scene", "shot", "seconds"}` makes one longer where the Film's `can_extend` is true.
+Only what depends on a change is made again. `POST /api/films/{id}/stop` and `/resume` stop and carry on;
+`DELETE /api/films/{id}` removes the Film and keeps what it made.
+
 ## A Director shot
+
+This is the older way to plan one Shot. It still works and is marked deprecated: a Film does the same from one prompt.
+
 
 The Director plans a shot from who, where and what happens, then renders a start frame, a final frame and the video
 between them.
@@ -94,6 +121,8 @@ between them.
 commit.
 
 ## A Scene: several shots, one film
+
+A Scene is built from Director shots, so it uses the older planning routes above.
 
 1. Start it from a finished Director shot: `POST /api/scenes` with `{"from_job": "<render Job id>", "name": "..."}`.
    The answer has the Scene's `id`.

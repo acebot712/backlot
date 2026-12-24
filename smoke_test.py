@@ -1400,6 +1400,14 @@ def main():
         opts = call("/api/options")
         h = call("/api/health")
         title = call("/openapi.json")["info"]["title"]
+        api_paths = call("/openapi.json")["paths"]
+        with urllib.request.urlopen(BASE + "/", timeout=30) as r:
+            page = r.read().decode()
+        results.append(check("Film is the one way to start planned video: no Director tab, and the Director routes stay, marked as the old way",
+                             'data-m="film"' in page and 'data-m="director"' not in page and 'id="dfields"' in page
+                             and all(api_paths[f"/api/director/{x}"]["post"].get("deprecated") is True for x in ("plan", "estimate", "render"))
+                             and not api_paths["/api/films"]["post"].get("deprecated")
+                             and "film" in opts["setup"]["messages"], str(sorted(api_paths)[:3])))
         results.append(check("server reports the name Backlot", opts.get("name") == "Backlot" and h.get("name") == "Backlot"
                              and title == "Backlot", f"options={opts.get('name')} health={h} title={title}"))
 
