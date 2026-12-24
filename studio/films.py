@@ -24,7 +24,7 @@ import urllib.parse
 import uuid
 from pathlib import Path
 
-from . import models
+from . import media, models
 from .elements import mentioned
 from .errors import Refused
 from .extend import extend_params, unavailable
@@ -359,12 +359,30 @@ def advance_steps(film):
         save_films()
 
 
+FROZEN_SHARE = 0.5  # a Shot whose picture stands still for this share of its length did not do its action
+
+
+def shot_trouble(film, key, file):
+    """Why a Shot's finished video should not go into the Film unremarked, as a sentence, or "". Today: most of it is
+    one held picture. Measured with ffmpeg only, no model."""
+    s, n = (int(x) for x in key.split(":")[1].split("."))
+    seconds = film["outline"]["scenes"][s]["shots"][n]["seconds"]
+    freeze = media.freeze_check(VIDEO_DIR / file)
+    if freeze and freeze["longest"] >= FROZEN_SHARE * seconds:
+        return f"The picture stands still for {freeze['longest']:g} of this Shot's {seconds} seconds."
+    return ""
+
+
 def job_ended(job):
-    """A Film's Job finished, failed or was cancelled: record it on its step and move the Film on."""
+    """A Film's Job finished, failed or was cancelled: record it on its step and move the Film on. A Shot whose video
+    comes out standing still is taken again once by itself; if the second take does too, the Film goes on and the
+    Storyboard says so."""
     ref = job["params"].get("film") or {}
     film = films.get(ref.get("id"))
     if not film:
         return
+    is_take = job["status"] == "done" and ref.get("key", "").startswith("video:") and job["type"] != "extend" and film.get("outline")
+    trouble = shot_trouble(film, ref["key"], job["result"]["file"]) if is_take else ""  # ffmpeg, so before the lock
     with flock:
         st = film["steps"].get(ref["key"])
         if not st or st.get("job") != job["id"]:
@@ -385,6 +403,13 @@ def job_ended(job):
                 st["file"] = "outline"
             else:
                 st["file"] = job["result"]["file"]
+                if is_take:
+                    seen = film.setdefault("checks", {}).get(ref["key"], {})
+                    if trouble and not seen.get("retaken") and film["status"] in ACTIVE:
+                        film["checks"][ref["key"]] = {"retaken": True, "flag": ""}
+                        film["steps"].pop(ref["key"])  # advance() takes it again, with a new seed
+                    else:
+                        film["checks"][ref["key"]] = {"retaken": bool(seen.get("retaken")), "flag": trouble}
                 if st.pop("was", None) and job["type"] == "extend":  # a Shot made longer: the lengths follow
                     s, n = (int(x) for x in ref["key"].split(":")[1].split("."))
                     film["outline"]["scenes"][s]["shots"][n]["seconds"] += job["params"]["extend_seconds"]
@@ -497,6 +522,7 @@ def make_again(film, keys):
         raise Refused(409, "That part of the Film is being made right now. Try again when it finishes.")
     for k in keys:
         film["steps"].pop(k, None)
+        film.get("checks", {}).pop(k, None)  # what was found wrong with the old video says nothing about the new one
     film.update(video=None, error="", status="drawing")
 
 
@@ -675,7 +701,9 @@ def film_view(film):
                 vids[0] += done(film, f"video:{at}")
                 why = cannot_extend(film, s, n)  # whether "Make longer" works on this Shot, and the reason when not
                 shots.append(dict(shot, extend={"ok": why is None, "why": why or ""}, end=ending,
-                                  faults=shot_faults(shot, o["cast"], asked_for(film["prompt"], film.get("brief"))),  # the planning rules it breaks, as it reads now
+                                  faults=shot_faults(shot, o["cast"], asked_for(film["prompt"], film.get("brief"))),
+                                  # what its finished video was found to do wrong, and whether it was already taken again
+                                  check=dict({"retaken": False, "flag": ""}, **film.get("checks", {}).get(f"video:{at}", {})),  # the planning rules it breaks, as it reads now
                                   start_url=url(f"start:{at}"), end_url=url(f"end:{at}") if ending else None,
                                   video_url=url(f"video:{at}", "videos"),
                                   start_state=state(f"start:{at}"), end_state=state(f"end:{at}") if ending else None,

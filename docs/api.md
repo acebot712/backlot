@@ -104,7 +104,7 @@ once its Storyboard is drawn).
 3. Approve: `POST /api/films/{id}/approve`. Each Shot renders, then the Film is joined; `video` is its URL.
 
 Afterwards `POST /api/films/{id}/take-again` `{"scene", "shot"}` renders one Shot again, and
-`POST /api/films/{id}/extend` `{"scene", "shot", "seconds"}` makes one longer; each Shot's `extend` (`{"ok", "why"}`) says whether it can be, and why not. Each Shot also carries `faults`: sentences naming the planning rules its action breaks as it reads now (a cause joined to its effect, a request for stillness, a character or prop the first frame does not show). Empty when it breaks none; a hint, never a block, and `POST /api/films/{id}/shot` with a new `action` clears it.
+`POST /api/films/{id}/extend` `{"scene", "shot", "seconds"}` makes one longer; each Shot's `extend` (`{"ok", "why"}`) says whether it can be, and why not. Each Shot also carries `faults`: sentences naming the planning rules its action breaks as it reads now (a cause joined to its effect, a request for stillness, a character or prop the first frame does not show). Empty when it breaks none; a hint, never a block, and `POST /api/films/{id}/shot` with a new `action` clears it. A Shot whose finished video mostly stands still is taken again once by itself; if the second take does too, the Film goes on and the Shot's `check` (`{"flag", "retaken"}`) carries the reason in `flag` (empty when nothing was found).
 Only what depends on a change is made again. `POST /api/films/{id}/stop` and `/resume` stop and carry on;
 `DELETE /api/films/{id}` removes the Film and keeps what it made.
 

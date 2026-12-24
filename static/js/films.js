@@ -72,7 +72,7 @@ function shotCard(f, s, n, shot) {
     ${shot.video_url ? `<video src="${shot.video_url}" controls loop muted playsinline preload="none" poster="${shot.start_url || ''}"></video>` : frame(shot.start_url, shot.start_state, 'First frame')}
     ${shot.end ? `<div class="fend">${frame(shot.end_url, shot.end_state, 'Last frame')}<span>ends on</span></div>` : ''}
     <div class="fmeta num">Shot ${n + 1} · ${shot.seconds} s · ${esc(shot.size)} · ${esc(shot.camera)}${busy ? ' · rendering' : ''}</div>
-    <p>${esc(shot.start)}</p>${faultLines(shot.faults)}
+    <p>${esc(shot.start)}</p>${faultLines(shot.faults)}${shot.check && shot.check.flag ? `<p class="fwarn">${esc(shot.check.flag)}${shot.check.retaken ? ' It was taken again once and came out the same.' : ''} Change the Shot or take it again.</p>` : ''}
     ${editing === `${s}.${n}` ? shotForm(f, s, n, shot) : `<p class="muted">${esc(shot.action)}</p>
     <div class="row"><button class="btn ghost" onclick="app.redrawFilmFrame('${f.id}',${s},${n},'start')">${ic('retry', 'sm')}Redraw</button>
       ${f.can_end === false ? '' : `<button class="btn ghost" onclick="app.redrawFilmFrame('${f.id}',${s},${n},'end')">${shot.end ? 'Redraw ending' : 'Set an ending'}</button>`}

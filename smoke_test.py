@@ -1232,6 +1232,17 @@ def film_checks(videos):
                          and last["params"]["end_image"] is None and sh1["video_url"] != now[1][2]
                          and http_error(lambda: call(f"/api/films/{f['id']}/redraw", {"scene": 0, "shot": 1, "which": "end"}))[0] == 400,
                          f"{same['status']} {f['status']} {f.get('error')} {json.dumps(sh1)[:300]}"))
+        took = lambda: [j for j in call("/api/jobs")["jobs"] if (j["params"].get("film") or {}) == {"id": f["id"], "key": "video:0.0"}]
+        n_before, moved = len(took()), [sh["check"] for sh in f["scenes"][0]["shots"]]
+        call(shot_url, {"scene": 0, "shot": 0, "action": "Hero stands. [[freeze the test video]]"})
+        f = until(f["id"], ("done", "failed"))
+        stuck0, n_frozen = f["scenes"][0]["shots"][0]["check"], len(took()) - n_before
+        call(shot_url, {"scene": 0, "shot": 0, "action": "Hero runs to the gate."})
+        f = until(f["id"], ("done", "failed"))
+        out.append(check("film: a Shot whose video stands still is taken again once by itself, then the Film goes on and says so; a moving Shot is left alone",
+                         all(c == {"retaken": False, "flag": ""} for c in moved) and n_frozen == 2 and stuck0["retaken"] is True
+                         and "stands still" in stuck0["flag"] and f["status"] == "done" and f["scenes"][0]["shots"][0]["check"] == {"retaken": False, "flag": ""},
+                         json.dumps([moved, n_frozen, stuck0, f["status"], f["scenes"][0]["shots"][0]["check"]])))
         small_extend = http_error(lambda: call(f"/api/films/{f['id']}/extend", {"scene": 0, "shot": 0, "seconds": 2}))
         big = until(call("/api/films", {"prompt": "a hero finds a lantern", "seconds": 8, "res": "720p", "auto": True})["id"], ("done", "failed"))
         b0 = [(sh["start_url"], sh["video_url"], sh["seconds"]) for sh in big["scenes"][0]["shots"]]

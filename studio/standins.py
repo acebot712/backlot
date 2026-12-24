@@ -14,6 +14,7 @@ from .presets import IMAGE_SIZES, extend_frames, job_run, video_dims, video_fps,
 from .settings import IMAGE_DIR, TEST_DIR, VIDEO_DIR
 
 FAIL_VIDEO = "[[fail the test video]]"  # in a video prompt: the stand-in video fails
+FREEZE_VIDEO = "[[freeze the test video]]"  # in a Film Shot's prompt: its stand-in video is one held picture
 
 
 def run_image(job, p=None, run=None, label="", span=(0.0, 1.0)):
@@ -44,8 +45,10 @@ def run_video(job, p=None, run=None, label="", span=(0.0, 1.0)):
                                "fps": fps, "width": W, "height": H})
     name = f"test_{job['id'][:6]}.mp4"
     src = ["-loop", "1", "-i", p["image"]] if p.get("image") else ["-f", "lavfi", "-i", "testsrc=s=160x96"]
+    # a Film checks its Shots for a picture that stands still, so a Film's stand-in Shot moves unless a test says not
+    moving = ",noise=alls=60:allf=t" if p.get("film") and FREEZE_VIDEO not in run["prompt"] else ""
     subprocess.run(["ffmpeg", "-v", "error", "-y", *src, "-f", "lavfi", "-i", "sine=f=440", "-t", str(secs),
-                    "-vf", "scale=160:-2", "-pix_fmt", "yuv420p", "-shortest", str(VIDEO_DIR / name)], check=True)
+                    "-vf", "scale=160:-2" + moving, "-pix_fmt", "yuv420p", "-shortest", str(VIDEO_DIR / name)], check=True)
     update(job["id"], progress=span[1], stage=label + "Test video")
     return media.video_result(name)
 
