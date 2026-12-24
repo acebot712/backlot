@@ -64,6 +64,8 @@ export function settingsRows(job) {
     ['Job id', job.id, false, true],
   ].filter(r => r[1] !== undefined && r[1] !== null && String(r[1]).trim() !== '');
 }
+const hasRecipe = job => job.status === 'done' && ['image', 'video', 'director'].includes(job.type);   // what /api/jobs/{id}/recipe gives
+const canReuse = job => ['image', 'video', 'director', 'plan'].includes(job.type);
 const rawOf = job => JSON.stringify({ type: job.type, seed: job.seed, ...job.params }, null, 1);
 function asText(job) {
   const strip = h => h.replace(/<[^>]*>/g, '').trim();
@@ -72,7 +74,9 @@ function asText(job) {
 export function settingsHtml(job) {
   return `<dl class="settings">${settingsRows(job).map(([k, v, html, copy]) =>
       `<dt>${esc(k)}</dt><dd>${html ? v : esc(v)}${copy ? ` <button class="btn icon ghost" onclick="app.copyText('${esc(v)}')" aria-label="Copy ${esc(k)}" title="Copy">${ic('copy', 'sm')}</button>` : ''}</dd>`).join('')}</dl>
-    <div class="row"><button class="btn" onclick="app.copySettings('${job.id}')">${ic('copy', 'sm')}Copy these settings</button></div>
+    <div class="row setacts">${canReuse(job) ? `<button class="btn" onclick="app.closePop();app.closeViewer();app.reuse('${job.id}')" title="Puts the idea and every setting into the composer, ready to change or make again">${ic('reuse', 'sm')}Use these settings</button>` : ''}
+      ${hasRecipe(job) ? `<button class="btn" onclick="app.copyRecipe('${job.id}')" title="Copies a Recipe. Paste it into the idea box, here or on another Mac, and the composer takes on every setting">${ic('copy', 'sm')}Copy recipe</button>` : ''}
+      <button class="btn ghost" onclick="app.copySettings('${job.id}')" title="Copies this list as plain text, to read or keep. Pasting it into the idea box does not load the settings: use Copy recipe for that">${ic('copy', 'sm')}Copy as text</button></div>
     <details class="rawset"><summary>Raw settings</summary><pre>${esc(rawOf(job))}</pre>
       <button class="btn ghost" onclick="app.copySettings('${job.id}',true)">${ic('copy', 'sm')}Copy raw</button></details>`;
 }

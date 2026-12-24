@@ -70,3 +70,4 @@ details.psec[open] summary::before { transform: rotate(45deg); }
 .rawset pre { margin: 8px 0; padding: 8px 10px; max-height: 240px; overflow: auto; border-radius: 8px; background: var(--raised); color: var(--text-2);
   font: 11.5px/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .setpop { width: min(460px, calc(100vw - 40px)); padding: 0 9px 8px; }
+.setacts { flex-wrap: wrap; gap: 6px; }
