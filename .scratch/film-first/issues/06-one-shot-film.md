@@ -29,3 +29,7 @@ Real run, 2026-12-23: "One continuous shot, 8 seconds: a small red fox noses a d
 Fault seen: the planner wrote the fox's cast spec as "standing on hind legs holding a wooden lantern", so its reference picture is an upright fox holding a lit lantern, and the Shot shows that (the story path in ticket 09's real check gave a fox on four legs and made the lantern its own cast member). The first frame also shows the lantern faintly lit, against the "before" rule. Both planner prompts now say a cast spec describes the character alone and at rest, and that an object the story turns on is its own cast member. Not yet re-run.
 
 Still open: the same idea as a Director Shot, for the owner to compare.
+
+Re-run after the cast rule, same prompt and settings, 2026-12-23: 991 s (16.5 min). The planner now gave two cast members, the fox (animal, "standing on all fours") and the lantern (object, "unlit and cold"), each with its own reference picture. The fox is on four legs throughout, the first frame shows the lantern dark, and it lights in the middle of the Shot as the beats say. The extra 4.4 minutes are the lantern's picture (103 s) and frames that take about 115 s each with three references.
+
+What is still off: the fox walks towards the lantern but never reaches it, so the lantern lights without the nose touching it. The first frame put them too far apart for 8 seconds of walking. Director's check list asks "Can each character reach what they touch from where they stand?"; the planner did not apply it here.
