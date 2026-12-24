@@ -26,12 +26,17 @@ async function remake(job, changes) {
   delete body.edit_of; delete body.instruction; delete body.mask;
   return post('/api/' + job.type, body);
 }
+// The sizes the model that made a video can make (a Director Shot renders with LTX-2.5).
+function sizesOf(job) {
+  const id = job.type === 'video' ? job.params.model || 'ltx' : 'ltx';
+  return ((store.opt.video_models.find(m => m.id === id) || {}).can || {}).sizes || ['480p', '720p', '1080p'];
+}
 function variationPop(el, id) {
   const job = store.byId[id], cur = aspectName(job.params.size);
   const opts = [...store.opt.aspects, ...(job.type === 'image' && (job.params.refs || []).length ? ['ref'] : [])];
   const p = openPop(el, `<h4>Variation</h4><div class="note">Same prompt and settings, new seed.</div><div class="row">
     <select class="field" id="vAsp" style="width:auto">${opts.map(a => `<option value="${a}" ${a === cur ? 'selected' : ''}>${a === 'ref' ? 'Match ref' : a}${a === cur ? ' (same)' : ''}</option>`).join('')}</select>
-    ${job.type !== 'image' ? `<select class="field" id="vRes" style="width:auto">${['480p', '720p', '1080p'].map(r => `<option ${r === (job.params.res || '720p') ? 'selected' : ''}>${r}</option>`).join('')}</select>` : ''}
+    ${job.type !== 'image' ? `<select class="field" id="vRes" style="width:auto">${sizesOf(job).map(r => `<option ${r === (job.params.res || '720p') ? 'selected' : ''}>${r}</option>`).join('')}</select>` : ''}
     <button class="btn primary" id="vGo">Make it</button></div>`);
   if (!p) return;
   p.querySelector('#vGo').onclick = async () => {
@@ -88,7 +93,8 @@ async function reveal(id) { try { await post(`/api/reveal/${id}`); } catch (e) {
 
 // ---------- Make it longer (Extend), for one video or for a Scene's last shot
 function extendPop(el, id, sceneId = null) {
-  const p = openPop(el, `<h4>Make it longer</h4><div class="note">The video you have stays as it is. Backlot adds seconds after its last moment and saves a new, longer video.</div>
+  const src = store.byId[id], other = src && src.type === 'video' && (src.params.model || 'ltx') !== 'ltx';
+  const p = openPop(el, `<h4>Make it longer</h4><div class="note">The video you have stays as it is. Backlot adds seconds after its last moment and saves a new, longer video.${other ? ' The added seconds are made by LTX-2.5, not the model that made this clip.' : ''}</div>
     <div class="row"><select class="field" id="xSec" style="width:auto">${[2, 3, 4, 5, 6, 8, 10].map(n => `<option value="${n}" ${n === 4 ? 'selected' : ''}>${n} more seconds</option>`).join('')}</select></div>
     <div class="row"><textarea class="field" id="xWhat" rows="2" placeholder="What happens next? Optional. Leave empty to carry on as it is."></textarea></div>
     <div class="row"><span class="muted num" id="xEst" style="font-size:12px"></span><button class="btn primary" id="xGo" style="margin-left:auto">Make it longer</button></div>`);

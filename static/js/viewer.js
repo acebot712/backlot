@@ -41,31 +41,56 @@ const nx = (icon, t, d, on, cls = '') => `<button class="nextstep ${cls}" onclic
 const editingOverlay = ej => `<div class="editing">${ej.status === 'queued' ? 'Edit waiting in queue' : esc(ej.stage || 'Editing')}<div class="bar"><div style="width:${Math.round((ej.progress || 0) * 100)}%"></div></div></div>`;
 
 // what next: every frame is a doorway to the next creative step
+// The model that made a Generation, as /api/options describes it (a Director Shot's video is always LTX-2.5).
+export function madeBy(job) {
+  const image = job.type === 'image', list = (image ? store.opt.image_models : store.opt.video_models) || [];
+  const id = image ? job.params.model || 'flux' : job.type === 'video' ? job.params.model || 'ltx' : 'ltx';
+  return list.find(m => m.id === id) || { id, name: id, installed: false, can: {} };
+}
+// A step that cannot be taken says why, in place of a button that would only be refused.
+const off = (icon, t, why) => nx(icon, t, why, '', 'off');
 function nextSteps(job) {
   const id = job.id, isVideoLike = ['video', 'director'].includes(job.type);
-  if (job.type === 'image') return nx('play', 'Bring it to life', 'Turn this picture into a video', `app.closeViewer();app.animateJob('${id}')`) +
-    nx('brush', 'Change one part', 'Paint over it, say what to change', `app.openEdit(true)`, editMode === 'region' ? 'on mark' : '') +
-    nx('wand', 'Change the whole picture', 'Describe it, keep the rest', `app.openEdit(false)`, editMode === 'all' ? 'on' : '') +
-    nx('palette', 'Try another look', 'Same idea in a new style', `app.restylePop(this,'${id}')`) +
-    nx('shuffle', 'More like this', 'Same idea, a new take', `app.variationPop(this,'${id}')`) +
-    nx('user', 'Make it a character', 'Reuse it anywhere with @', `app.makeElement('${id}')`);
+  const m = madeBy(job), setup = store.opt.setup || {}, again = m.installed !== false;
+  const more = again ? nx('shuffle', 'More like this', 'Same idea, a new take', `app.variationPop(this,'${id}')`)
+                     : off('shuffle', 'More like this', `${m.name} is not installed`);
+  if (job.type === 'image') {
+    // every change to a picture is drawn by FLUX Klein, whatever made the picture
+    const flux = setup.image !== false, by = m.id === 'flux' ? '' : ' (FLUX Klein draws it)';
+    const others = m.can.looks ? m.can.looks.filter(v => v !== job.params.style).length : 1;
+    return nx('play', 'Bring it to life', 'Turn this picture into a video', `app.closeViewer();app.animateJob('${id}')`) +
+      (flux ? nx('brush', 'Change one part', 'Paint over it, say what to change' + by, `app.openEdit(true)`, editMode === 'region' ? 'on mark' : '')
+            : off('brush', 'Change one part', 'Needs FLUX Klein, not installed yet')) +
+      (flux ? nx('wand', 'Change the whole picture', 'Describe it, keep the rest' + by, `app.openEdit(false)`, editMode === 'all' ? 'on' : '')
+            : off('wand', 'Change the whole picture', 'Needs FLUX Klein, not installed yet')) +
+      (!again ? off('palette', 'Try another look', `${m.name} is not installed`)
+        : others ? nx('palette', 'Try another look', m.can.looks ? `The looks ${m.name} draws` : 'Same idea in a new style', `app.restylePop(this,'${id}')`)
+        : off('palette', 'Try another look', `${m.name} draws this look only`)) +
+      more +
+      nx('user', 'Make it a character', 'Reuse it anywhere with @', `app.makeElement('${id}')`);
+  }
   const sc = job.type === 'director' && sceneOf(id);
-  return (isVideoLike ? nx('shuffle', 'More like this', 'Same idea, a new take', `app.variationPop(this,'${id}')`) +
-                        nx('palette', 'Try another look', 'Same idea in a new style', `app.restylePop(this,'${id}')`) : '') +
-    (canExtend(job) ? nx('clock', 'Make it longer', 'Keep it, add more seconds', `app.extendPop(this,'${id}')`)
-                    : nx('clock', 'Make it longer', 'Not at this size; Medium 16:9 works', '', 'off')) +
+  // more seconds are always made by LTX-2.5, whatever made the clip
+  const ltx = setup.video !== false;
+  return (isVideoLike ? more +
+                        (again ? nx('palette', 'Try another look', 'Same idea in a new style', `app.restylePop(this,'${id}')`)
+                               : off('palette', 'Try another look', `${m.name} is not installed`)) : '') +
+    (!ltx ? off('clock', 'Make it longer', 'Needs LTX-2.5, not installed yet')
+      : canExtend(job) ? nx('clock', 'Make it longer', m.id !== 'ltx' ? 'LTX-2.5 adds the seconds' : 'Keep it, add more seconds', `app.extendPop(this,'${id}')`)
+                       : off('clock', 'Make it longer', 'Not at this size; Medium 16:9 works')) +
     (job.type === 'director' ? (sc ? nx('film', 'Open its scene', 'Add the next shot', `app.closeViewer();app.openScenes('${sc.id}')`)
                                    : nx('film', 'Make it a scene', 'Grow this shot into a story', `app.startScene('${id}')`)) : '') +
     (job.type === 'assemble' && job.params.scene_id ? nx('film', 'Open the scene', 'Change shots, make it again', `app.closeViewer();app.openScenes('${job.params.scene_id}')`) : '') +
     (isVideoLike ? nx('reuse', job.type === 'director' ? 'Plan a new take' : 'Start from this idea', 'Load it into the composer', `app.closeViewer();app.reuse('${id}')`) : '');
 }
 function editBox(ej, instr) {
+  const m = madeBy(store.byId[vid]), editBy = m.id === 'flux' ? '' : ` The change is drawn by FLUX Klein, not ${esc(m.name)}, and is written as a plain sentence.`;
   return `<div class="psec editbox"><h3>${ic(brush ? 'brush' : 'wand', 'sm')}${brush ? 'Change one part' : 'Change the picture'}</h3>
     <textarea class="field" id="editIn" placeholder="${brush ? 'What goes in the painted area? e.g. a red umbrella' : 'What should change? e.g. make the sky stormy'}" ${ej ? 'disabled' : ''}>${esc(instr)}</textarea>
     ${brush ? `<div class="row"><span class="muted" style="font-size:12px">Brush size</span><input type="range" min="10" max="160" value="${brushSize}" oninput="app.setBrushSize(+this.value)" aria-label="Brush size"><button class="btn ghost" onclick="app.clearMask()">Clear</button></div>` : ''}
     <div class="row">${brush ? `<button class="btn" id="removeBtn" onclick="app.applyEdit(true)" ${ej || !painted ? 'disabled' : ''} title="Erase what you painted and fill in what belongs behind it">${ic('trash', 'sm')}Remove it</button>` : ''}
       <button class="btn ghost" style="margin-left:auto" onclick="app.closeEdit()">Cancel</button><button class="btn primary" onclick="app.applyEdit()" ${ej ? 'disabled' : ''}>Change it</button></div>
-    <div class="tip">${ej ? 'A change is developing on this picture.' : brush ? 'Paint over something, then say what goes there, or press Remove it to erase it. Everything outside stays exactly as it is.' : 'Your change becomes a new version. You can always step back.'}</div></div>`;
+    <div class="tip">${ej ? 'A change is developing on this picture.' : brush ? 'Paint over something, then say what goes there, or press Remove it to erase it. Everything outside stays exactly as it is.' : 'Your change becomes a new version. You can always step back.'}${editBy}</div></div>`;
 }
 function panelHead(job) {
   const id = job.id, when = new Date(job.created * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
