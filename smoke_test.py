@@ -912,6 +912,12 @@ def main():
                              and http_error(lambda: call("/api/image", {"prompt": "x", "model": "realvis", "style": "pixel-art"}))[0] == 400
                              and call("/api/image", {"prompt": "x", "model": "noobai", "style": "auto"})[0]["type"] == "image",
                              f"{aj['run']['prompt']} | {rp['run']['prompt']} | {why}"))
+        from studio.api import image_offer
+        offered = {m["id"]: m["can"]["qualities"] for m in call("/api/options")["image_models"]}
+        results.append(check("each image model says which qualities it offers: FLUX Klein's Best detail only while its base model is here",
+                             offered["flux"] == ["draft", "fast", "max"] and offered["realvis"] == ["draft", "fast", "max"]
+                             and image_offer("flux", {"best_detail": False})["qualities"] == ["draft", "fast"]
+                             and image_offer("realvis", {"best_detail": False})["qualities"] == ["draft", "fast", "max"], json.dumps(offered)))
         # every model comes with how to use it and examples in its own way of reading; Improve rewrites for the chosen model
         guides = {m["id"]: m["guide"] for m in call("/api/options")["image_models"] + call("/api/options")["video_models"]}
         from studio.llm import ENHANCE_SYSTEM, enhance_system

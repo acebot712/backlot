@@ -24,9 +24,14 @@ VIDEO_MODELS = {"ltx": "LTX-2.5", "wan": "Wan 2.2", "wan5b": "Wan 2.2 5B"}
 #   and a photo checkpoint stays a photo, so each is offered only the Looks it follows.
 ANIME_LOOKS = ["modern-anime", "retro-cel", "shoujo", "shounen", "dark-sakuga", "dark-fantasy"]
 PHOTO_LOOKS = ["photo", "cinematic"]
-IMAGE_CAN = {"flux": {"refs": 10, "elements": True, "looks": None},
-             "noobai": {"refs": 0, "elements": False, "looks": ANIME_LOOKS, "draws": "anime", "tags": True},
-             "realvis": {"refs": 0, "elements": False, "looks": PHOTO_LOOKS, "draws": "photos", "tags": True}}
+#   qualities: the quality names it takes. They mean different things: on FLUX Klein "max" (Best detail) runs the base
+#   model, which setup does not install (GET /api/options leaves it out while that file is missing); on the SDXL
+#   checkpoints the three names are only step counts.
+IMAGE_CAN = {"flux": {"refs": 10, "elements": True, "looks": None, "qualities": ["draft", "fast", "max"]},
+             "noobai": {"refs": 0, "elements": False, "looks": ANIME_LOOKS, "draws": "anime", "tags": True,
+                        "qualities": ["draft", "fast", "max"]},
+             "realvis": {"refs": 0, "elements": False, "looks": PHOTO_LOOKS, "draws": "photos", "tags": True,
+                         "qualities": ["draft", "fast", "max"]}}
 #   start: a start frame is "required", "optional" or not taken (False); end, look: an end frame, a look reference
 #   sound: the clip has sound (dialogue, effects); sizes: the res values it makes; max_seconds: its longest clip
 #   fps: the frame rates to choose from (one value: fixed)
@@ -37,7 +42,7 @@ VIDEO_CAN = {"ltx": {"start": "optional", "end": True, "look": True, "sound": Tr
              "wan5b": {"start": "optional", "end": False, "look": False, "sound": False, "sizes": ["320p", "480p", "720p"],
                        "max_seconds": 5, "fps": [24]}}
 # A model with no entry yet is given the least: text only, short and silent. The page then promises nothing it may not do.
-CAN_LEAST = {"image": {"refs": 0, "elements": False, "looks": []},
+CAN_LEAST = {"image": {"refs": 0, "elements": False, "looks": [], "qualities": ["draft", "fast"]},
              "video": {"start": "optional", "end": False, "look": False, "sound": False, "sizes": ["480p", "720p"], "max_seconds": 5,
                        "fps": [24]}}
 

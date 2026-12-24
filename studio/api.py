@@ -576,6 +576,14 @@ def health():
     return {"name": NAME, "pid": os.getpid(), "port": PORT, "test": TEST_MODE}
 
 
+def image_offer(model, ready):
+    """What an image model can do on this Mac right now: FLUX Klein's Best detail only while its base model is here."""
+    can = dict(image_can(model))
+    if model == "flux" and not ready["best_detail"]:
+        can["qualities"] = [q for q in can["qualities"] if q != "max"]
+    return can
+
+
 @app.get("/api/options")
 def options():
     ready = installed.status()
@@ -586,7 +594,7 @@ def options():
             "video_models": [{"id": k, "name": v, "installed": ready["video"] if k == "ltx" else TEST_MODE or wan.installed(k),
                               "can": video_can(k), "guide": model_guide(k)} for k, v in VIDEO_MODELS.items()],
             "image_models": [{"id": k, "name": v, "installed": ready["image"] if k == "flux" else TEST_MODE or model_installed(k),
-                              "can": image_can(k), "guide": model_guide(k)} for k, v in IMAGE_MODELS.items()],
+                              "can": image_offer(k, ready), "guide": model_guide(k)} for k, v in IMAGE_MODELS.items()],
             # which of setup's models are here, and for each mode that cannot run yet, the sentence that says how to get it
             "setup": ready}
 

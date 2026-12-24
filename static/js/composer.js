@@ -36,6 +36,9 @@ function fit() {
   }
   if (mode === 'image' && refs.length > ci.refs) { refs = refs.slice(0, ci.refs); dropped.push(ci.refs ? `kept the first ${ci.refs} reference images` : 'reference images taken off, it reads text only'); }
   if (mode === 'image' && !ci.refs && S.image.aspect === 'ref') S.image.aspect = '1:1';
+  if (mode === 'image' && ci.qualities && !ci.qualities.includes(S.image.quality)) {
+    dropped.push(`quality set to Quick, ${IMG_QUALITY[S.image.quality] || 'that quality'} is not available for it on this Mac`); S.image.quality = 'fast';
+  }
   if (mode === 'image' && ci.looks && S.preset.style !== 'auto' && !ci.looks.includes(S.preset.style)) {
     dropped.push(`Look set back to Auto, it draws ${ci.draws || 'its own look'} only`); S.preset.style = 'auto';
   }
@@ -239,8 +242,8 @@ function qualityPop(el) {
       { label: 'Draft', sub: `rough and small, for storyboards, ${approx(estimateFor('image', { quality: 'draft', model: S.image.model }))}`, on: set('image', 'quality', 'draft'), active: S.image.quality === 'draft' },
       { label: 'Quick', sub: `great for trying ideas, ${approx(estimateFor('image', { quality: 'fast', model: S.image.model }))}`, on: set('image', 'quality', 'fast'), active: S.image.quality === 'fast' },
       { label: 'Best detail', sub: `slower, finer detail, ${approx(estimateFor('image', { quality: 'max', model: S.image.model }))}`, on: set('image', 'quality', 'max'), active: S.image.quality === 'max' }]
-      // FLUX Klein's Best detail runs the base model, which setup does not install: offer it only where it is there
-      .filter(o => o.label !== 'Best detail' || S.image.model !== 'flux' || (store.opt.setup || {}).best_detail !== false)));
+      // only the qualities the chosen model offers here (FLUX Klein's Best detail needs its base model, which setup leaves out)
+      .filter((o, i) => (can().qualities || ['draft', 'fast', 'max']).includes(['draft', 'fast', 'max'][i]))));
     return;
   }
   const v = S.video, e = (res, q) => approx(estimateFor('video', { ...v, res, quality: q }));
