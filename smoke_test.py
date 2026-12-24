@@ -910,10 +910,20 @@ def film_checks(videos):
         ending = lambda model: {"settings": {"video_model": model}, "given": [], "outline": {
             "cast": [], "places": [{"name": "a hill"}], "scenes": [{"title": "t", "place": 0, "shots": [{"cast": [], "end": "the lantern is lit"}]}]}}
         keys = lambda model: [st["key"] for st in film_rules.step_list(ending(model))]
+        # a Film stored before this rule, on a Model that takes no last frame, with an ending in its Outline
+        old_film = dict(ending("wan5b"), id="old", name="Old", prompt="x", status="review", error="", created=0, updated=0, video=None,
+                        steps={}, given_places={}, given={}, approved=False, brief=None)
+        old_film["outline"].update(title="t", logline="l", look="k")
+        old_film["outline"]["scenes"][0].update(summary="s", seconds=4, light="day")
+        old_film["outline"]["scenes"][0]["shots"][0].update(seconds=4, size="16:9", camera="static", start="a", action="b")
+        old_film["settings"].update(seconds=4, size="16:9", res="480p", fps=24, quality="draft", auto=False)
+        stored = film_rules.film_view(old_film)
         out.append(check("film: a last frame is drawn only for a video model that can end on one, and the Film says whether a Shot can have an ending",
                          "end:0.0" in keys("ltx") and "end:0.0" in keys("wan") and "end:0.0" not in keys("wan5b")
                          and keys("wan5b") == ["place:0", "start:0.0", "video:0.0", "join"]
-                         and film_rules.takes_end(ending("ltx")) and not film_rules.takes_end(ending("wan5b")) and f.get("can_end") is True,
+                         and film_rules.takes_end(ending("ltx")) and not film_rules.takes_end(ending("wan5b")) and f.get("can_end") is True
+                         and stored["counts"]["frames"] == [0, 1] and stored["scenes"][0]["shots"][0]["end"] == ""
+                         and stored["scenes"][0]["shots"][0]["end_state"] is None and stored["can_end"] is False,
                          json.dumps(keys("wan5b"))))
         call(f"/api/films/{f['id']}/approve", {})
         f = until(f["id"], ("done", "failed"))

@@ -617,17 +617,19 @@ def film_view(film):
             j = jobs.get(st.get("job"))
             return "done" if st.get("file") else (j or {}).get("status", "waiting") if st else "waiting"
 
-        scenes, frames, vids = [], [0, 0], [0, 0]
+        scenes, frames, vids, ends = [], [0, 0], [0, 0], takes_end(film)
         for s, sc in enumerate(o["scenes"]):
             shots = []
             for n, shot in enumerate(sc["shots"]):
                 at = f"{s}.{n}"
-                frames[1] += 2 if shot["end"] else 1
-                frames[0] += done(film, f"start:{at}") + (done(film, f"end:{at}") if shot["end"] else 0)
+                ending = shot["end"] if ends else ""  # a caption this video Model cannot use is not shown or counted
+                frames[1] += 2 if ending else 1
+                frames[0] += done(film, f"start:{at}") + (done(film, f"end:{at}") if ending else 0)
                 vids[1] += 1
                 vids[0] += done(film, f"video:{at}")
-                shots.append(dict(shot, start_url=url(f"start:{at}"), end_url=url(f"end:{at}"), video_url=url(f"video:{at}", "videos"),
-                                  start_state=state(f"start:{at}"), end_state=state(f"end:{at}") if shot["end"] else None,
+                shots.append(dict(shot, end=ending, start_url=url(f"start:{at}"), end_url=url(f"end:{at}") if ending else None,
+                                  video_url=url(f"video:{at}", "videos"),
+                                  start_state=state(f"start:{at}"), end_state=state(f"end:{at}") if ending else None,
                                   video_state=state(f"video:{at}")))
             scenes.append({"title": sc["title"], "summary": sc["summary"], "place": o["places"][sc["place"]]["name"],
                            "seconds": sc["seconds"], "shots": shots})
