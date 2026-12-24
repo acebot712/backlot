@@ -1,0 +1,372 @@
+"""Models: the image and video models the studio can run. One record per Model says what it can take and make;
+this module also answers whether a Model is on this Mac, which Models a Job loads, and whether a request can run.
+
+The interface:
+    admit(kind, params)   the params as they will run and a sentence for each change, or Refused in plain words
+    offer()               every Model with what it can do on this Mac right now (GET /api/options)
+    loads(kind, params)   the Models a Job runs, in the order it loads them; engine(job) is the one it holds in memory
+    facts(job)            what a stored Job really was: its Model and its true frame rate
+    use(probe)            the seam: what says whether a Model is here (files on disk, everything, or a named set)
+
+Rules that do not depend on the Model (an empty prompt, how many copies, whether a file exists) are the caller's.
+Loads without settings.py, so it can be tested in a plain Python (models_test.py).
+"""
+import shlex
+from pathlib import Path
+
+from .errors import Refused
+from .presets import STYLES
+
+APP_DIR = Path(__file__).resolve().parent.parent  # Backlot's folder, as settings.APP_DIR (not imported: see above)
+
+# The Looks (presets.STYLES keys) a checkpoint can draw. An anime checkpoint stays anime whatever it is asked, and a
+# photo checkpoint stays a photo, so each is offered only the Looks it follows.
+ANIME_LOOKS = ["modern-anime", "retro-cel", "shoujo", "shounen", "dark-sakuga", "dark-fantasy"]
+PHOTO_LOOKS = ["photo", "cinematic"]
+
+# One record per Model: its name, its kind (image or video) and what it can take and make ("can"). The API refuses what
+# a Model cannot do with these, and the page shows only the controls they allow (offer() sends them), so the two cannot
+# drift apart. Each record also gets its "guide" from GUIDE below.
+#   An image Model's can:
+#   refs: reference images it reads (0: text only); elements: an @Name brings its picture, not just its name
+#   tags: it reads comma-separated tags better than sentences (Improve then writes tags); draws: the one thing it draws
+#   looks: the Looks it can draw; None: every Look
+#   qualities: the quality names it takes. They mean different things: on FLUX Klein "max" (Best detail) runs the base
+#   model, which setup does not install (offer() leaves it out while that file is missing); on the other
+#   image Models the three names are only step counts.
+#   A video Model's can:
+#   start: a start frame is "required", "optional" or not taken (False); end, look: an end frame, a look reference
+#   sound: the clip has sound (dialogue, effects); sizes: the res values it makes; max_seconds: its longest clip
+#   fps: the frame rates to choose from (one value: fixed)
+MODELS = {
+    # FLUX Klein reads reference images; the others read text only: NoobAI-XL, WAI-illustrious and One obsession draw
+    # anime, RealVisXL and FinePorn make photorealistic pictures
+    "flux": {"name": "FLUX Klein", "kind": "image",
+             "can": {"refs": 10, "elements": True, "looks": None, "qualities": ["draft", "fast", "max"]}},
+    "noobai": {"name": "NoobAI-XL", "kind": "image",
+               "can": {"refs": 0, "elements": False, "looks": ANIME_LOOKS, "draws": "anime", "tags": True,
+                       "qualities": ["draft", "fast", "max"]}},
+    "realvis": {"name": "RealVisXL", "kind": "image",
+                "can": {"refs": 0, "elements": False, "looks": PHOTO_LOOKS, "draws": "photos", "tags": True,
+                        "qualities": ["draft", "fast", "max"]}},
+    "wai": {"name": "WAI-illustrious", "kind": "image",
+            "can": {"refs": 0, "elements": False, "looks": ANIME_LOOKS, "draws": "anime", "tags": True,
+                    "qualities": ["draft", "fast", "max"]}},
+    "obsession": {"name": "One obsession", "kind": "image",
+                  "can": {"refs": 0, "elements": False, "looks": ANIME_LOOKS, "draws": "anime", "tags": True,
+                          "qualities": ["draft", "fast", "max"]}},
+    # a Krea 2 model reads sentences, so Improve writes sentences for it (no "tags")
+    "fineporn": {"name": "FinePorn", "kind": "image",
+                 "can": {"refs": 0, "elements": False, "looks": PHOTO_LOOKS, "draws": "photos",
+                         "qualities": ["draft", "fast", "max"]}},
+    # LTX-2.5 makes clips from text or frames, with sound; Wan 2.2 animates a start frame, silent
+    "ltx": {"name": "LTX-2.5", "kind": "video",
+            "can": {"start": "optional", "end": True, "look": True, "sound": True, "sizes": ["480p", "720p", "1080p"],
+                    "max_seconds": 20, "fps": [24, 25, 30]}},
+    "wan": {"name": "Wan 2.2", "kind": "video",
+            "can": {"start": "required", "end": True, "look": False, "sound": False, "sizes": ["320p", "480p", "720p"],
+                    "max_seconds": 5, "fps": [16]}},
+    "wan5b": {"name": "Wan 2.2 5B", "kind": "video",
+              "can": {"start": "optional", "end": False, "look": False, "sound": False, "sizes": ["320p", "480p", "720p"],
+                      "max_seconds": 5, "fps": [24]}},
+}
+DEFAULT = {"image": "flux", "video": "ltx"}  # the Model a request gets when it names none
+
+# How to get the best from each model: "how" is a few plain tips the page shows beside the model, "examples" are prompts
+# written the way that model reads them (Surprise me uses them, so a surprise always suits the chosen model).
+GUIDE = {
+    "flux": {"how": ["Write plain sentences: who or what, where, the light and the mood.",
+                     "Add up to 10 reference images and name them in your words as <ref_image_0>, <ref_image_1> and so on.",
+                     "Type @Name to bring in a saved Element, so a character or place looks the same every time.",
+                     "For words in the picture, put them in quotes and say where they sit."],
+             "examples": ["A lighthouse keeper in a yellow raincoat feeding three cats on wet rocks at dusk, warm light from the open door behind her",
+                          "A tiny greenhouse on a windowsill at sunrise, dew on the glass, soft morning haze outside",
+                          "A bakery run by owls, warm bread on wooden shelves, a chalkboard that says \"FRESH AT DAWN\" above the counter"]},
+    "noobai": {"how": ["Write short tags separated by commas, not sentences: the subject first, then looks, clothes, pose, place and light.",
+                       "It draws anime only. For photos choose RealVisXL or FLUX Klein.",
+                       "Quality tags are added for you, so leave out words like masterpiece or best quality.",
+                       "It reads text only: reference images are not used, and @Name adds just the name."],
+               "examples": ["1woman, solo, silver hair, red scarf, long coat, looking back, city rooftop, sunset, wind, dramatic lighting",
+                            "1man, solo, black hair, samurai armor, katana, standing, bamboo forest, morning mist, cinematic angle",
+                            "2women, sitting, cafe, window seat, rain outside, warm light, smiling, coffee cups, cozy atmosphere",
+                            "no humans, scenery, floating islands, waterfalls, giant tree, golden hour, clouds, wide shot"]},
+    "realvis": {"how": ["Describe a photograph: the subject, the place, the light, and how it was shot (portrait, wide shot, 85 mm, shallow depth of field).",
+                        "It makes photos only: the Photo and Cinematic Looks suit it. For drawings or anime choose another model.",
+                        "Short descriptive phrases separated by commas work well.",
+                        "It reads text only: reference images are not used, and @Name adds just the name."],
+                "examples": ["portrait photo of a fisherman in his sixties mending a net on a wooden pier, overcast morning light, weathered hands, 85 mm, shallow depth of field",
+                             "wide shot of a mountain cabin at blue hour, warm light in the windows, fresh snow, pine trees, long exposure",
+                             "street photo of a woman with a red umbrella crossing a wet road at night, neon reflections, 35 mm, candid",
+                             "close-up photo of a barista pouring latte art, steam rising, soft window light, shallow depth of field"]},
+    "wai": {"how": ["Write short tags separated by commas, not sentences: the subject first, then looks, clothes, pose, place and light.",
+                    "It draws anime only. For photos choose FinePorn or FLUX Klein.",
+                    "A few quality tags are added for you. Keep your own short: long lists of quality words blur its pictures.",
+                    "It reads text only: reference images are not used, and @Name adds just the name."],
+            "examples": ["1woman, solo, short blue hair, pilot jacket, goggles, airship deck, clouds, wind, dynamic angle",
+                         "1man, solo, red hair, chef uniform, tossing a wok, flames, busy kitchen, warm light",
+                         "2women, back to back, swords drawn, ruined temple, moonlight, dramatic shadows",
+                         "no humans, scenery, seaside town, tiled roofs, lighthouse, summer noon, bright colors"]},
+    "obsession": {"how": ["Write short tags separated by commas, or a couple of full sentences, or both: it reads either.",
+                          "It draws anime and illustration only. For photos choose FinePorn or FLUX Klein.",
+                          "Quality tags are added for you, so leave out words like masterpiece or best quality.",
+                          "It reads text only: reference images are not used, and @Name adds just the name.",
+                          "It is slower than Anima: about 30 steps a picture. Characters are always adults."],
+                  "examples": ["1woman, solo, silver hair, black dress, holding a violin, concert hall, spotlight, falling petals",
+                               "1man, solo, glasses, lab coat, holding a glowing flask, cluttered laboratory, night, blue light",
+                               "2women, walking, festival street, paper lanterns, yukata, fireworks, laughing",
+                               "no humans, scenery, train crossing a viaduct, mountains, evening sky, long shadows"]},
+    "fineporn": {"how": ["Describe a photograph in plain sentences: the subject, the place, the light, and how it was shot (portrait, wide shot, 85 mm, shallow depth of field).",
+                         "It makes photos only: the Photo and Cinematic Looks suit it. For drawings or anime choose another model.",
+                         "It follows full sentences better than lists of tags.",
+                         "It reads text only: reference images are not used, and @Name adds just the name."],
+                 "examples": ["A portrait photo of a woman in her thirties in a linen shirt by a window, soft morning light, 85 mm, shallow depth of field",
+                              "A candid photo of a couple dancing in a kitchen at night, warm lamp light, 35 mm, slight motion blur",
+                              "A wide shot of a surfer walking out of the sea at sunset, golden light, wet sand reflections",
+                              "A close-up photo of a tattoo artist at work, focused expression, studio lights, shallow depth of field"]},
+    "ltx": {"how": ["Say what happens in order, like a short scene: the place and light, who is there, what they do.",
+                    "Name one camera move (a slow push in, a pan left) and the sounds you want: ambience, effects, a short line of dialogue in quotes.",
+                    "Add a start frame to animate a picture, an end frame to arrive at one, or a look reference to guide the style.",
+                    "Try Preview first. Final is cleaner and takes about six times longer."],
+            "examples": ["Waves roll onto black sand at dusk. A woman in a red coat walks toward the water and stops. The camera slowly pushes in. Wind, surf and distant seabirds.",
+                         "A cat leaps from a bookshelf and lands softly on a sunlit rug. The camera follows it down. A soft thud, then purring.",
+                         "Rain streaks down a cafe window while a candle flickers inside. Slow pan right across the empty tables. Rain, a ticking clock, quiet jazz."]},
+    "wan": {"how": ["Start from a picture: it animates the start frame you give it.",
+                    "Describe only what moves and how the camera moves. The picture already says who and where.",
+                    "Clips are silent and up to 5 seconds, so ask for one clear action.",
+                    "Add an end frame when the clip must arrive at an exact picture."],
+            "examples": ["She turns her head toward the camera and smiles, her hair lifting in the wind. The camera slowly pushes in.",
+                         "The leaves sway and light flickers across the scene as the camera drifts slowly to the right.",
+                         "He raises the lantern and steps forward, shadows sliding across the wall. The camera stays still.",
+                         "Snow begins to fall and the subject looks up. The camera slowly pulls back."]},
+    "wan5b": {"how": ["The quick one for trying an idea: from text alone, or from a start frame.",
+                      "Ask for one simple action and one camera move. Clips are silent and up to 5 seconds.",
+                      "Results are rougher than Wan 2.2 or LTX-2.5: use it to test, then make the keeper with one of those."],
+              "examples": ["A paper boat drifts along a rain gutter past fallen leaves, the camera following beside it.",
+                           "A red fox trots across a snowy field toward the camera, breath steaming in the cold air.",
+                           "A paper lantern rises slowly into a starry sky, the camera tilting up to follow it.",
+                           "Steam curls up from a bowl of ramen as chopsticks lift the noodles, close-up."]},
+}
+
+for _id, _guide in GUIDE.items():
+    MODELS[_id]["guide"] = _guide
+
+# What can be on this Mac besides the Models themselves: FLUX Klein's base model (its Best detail) and the planner.
+# These four are the ones setup installs or names, so each has its own sentence (message()).
+SETUP_NAMES = {"flux": "The image model (FLUX Klein)", "flux_base": "The Best detail image model (FLUX Klein base)",
+               "ltx": "The video model (LTX-2.5)", "planner": "The planner model"}
+# what a Job that is neither an image nor a video loads; "director" renders two FLUX frames and the LTX video between
+LOADS = {"extend": ("ltx",), "director": ("flux", "ltx"), "plan": ("planner",), "enhance": ("planner",), "outline": ("planner",)}
+
+
+# ---------------------------------------------------------------- the old names, until every caller asks this module
+# (step 2 of .scratch/model-capability removes them, and CAN_LEAST with them: an unknown Model is then refused)
+
+IMAGE_MODELS = {k: m["name"] for k, m in MODELS.items() if m["kind"] == "image"}
+VIDEO_MODELS = {k: m["name"] for k, m in MODELS.items() if m["kind"] == "video"}
+IMAGE_CAN = {k: MODELS[k]["can"] for k in IMAGE_MODELS}
+VIDEO_CAN = {k: MODELS[k]["can"] for k in VIDEO_MODELS}
+MODEL_GUIDE = GUIDE
+# A model with no entry yet is given the least: text only, short and silent. The page then promises nothing it may not do.
+CAN_LEAST = {"image": {"refs": 0, "elements": False, "looks": [], "qualities": ["draft", "fast"]},
+             "video": {"start": "optional", "end": False, "look": False, "sound": False, "sizes": ["480p", "720p"], "max_seconds": 5,
+                       "fps": [24]}}
+
+
+def model_guide(model):
+    return GUIDE.get(model, {"how": [], "examples": []})
+
+
+def image_can(model):
+    return IMAGE_CAN.get(model, CAN_LEAST["image"])
+
+
+def video_can(model):
+    return VIDEO_CAN.get(model, CAN_LEAST["video"])
+
+
+def look_ok(model, style):
+    """Whether an image model can draw a Look. Auto (or a name that is not a Look) asks for nothing, so it always is."""
+    looks = image_can(model)["looks"]
+    return style not in STYLES or looks is None or style in looks
+
+
+# ---------------------------------------------------------------- is it here: the seam
+
+_probe = None
+
+
+def use(probe):
+    """Set what says whether a Model is on this Mac: probe(key) for a Model id, "flux_base" or "planner". The server
+    uses the files on disk (installed.py), test mode uses everything, and a test can pass only(...)."""
+    global _probe
+    _probe = probe
+
+
+def everything(key):
+    """The probe for test mode: the stand-ins need no models, so everything counts as here."""
+    return True
+
+
+def only(*keys):
+    """A probe for tests: just these are here."""
+    return lambda key: key in keys
+
+
+def here(key):
+    if _probe is None:
+        raise RuntimeError("models.use() has not been called, so nothing says which Models are on this Mac.")
+    return bool(_probe(key))
+
+
+def setup_command(profile=None):
+    """The command that gets the models, written so it works even when `backlot` is not on PATH yet."""
+    return f"{shlex.quote(str(APP_DIR / 'bin' / 'backlot'))} setup" + (f" --profile {profile}" if profile else "")
+
+
+def message(key):
+    """One plain sentence: what is missing and, where setup installs it, the command that gets it."""
+    if key == "flux_base":
+        return (f"{SETUP_NAMES[key]} is not installed on this Mac, and setup does not install it. "
+                "Choose Quick or Draft quality instead.")
+    if key in SETUP_NAMES:
+        return (f"{SETUP_NAMES[key]} is not installed on this Mac yet. To get it, open Terminal and run: "
+                f"{setup_command('full' if key in ('ltx', 'planner') else None)}")
+    return f"{MODELS[key]['name'] if key in MODELS else key} is not installed on this Mac."
+
+
+def status():
+    """What the page needs to say before the Creator tries: which models are here, and the command for the rest."""
+    ready = {key: here(key) for key in ("flux", "ltx", "planner")}
+    return {"image": ready["flux"], "video": ready["ltx"], "director": all(ready.values()),
+            "best_detail": here("flux_base"),
+            "messages": {"image": None if ready["flux"] else message("flux"),
+                         "video": None if ready["ltx"] else message("ltx"),
+                         "director": next((message(k) for k in ("flux", "ltx", "planner") if not ready[k]), None),
+                         "film": next((message(k) for k in ("flux", "ltx", "planner") if not ready[k]), None)}}
+
+
+# ---------------------------------------------------------------- what a Job loads
+
+def loads(kind, params=None):
+    """The Models a Job of this kind runs, in the order it loads them."""
+    p = params or {}
+    if kind == "image":
+        model = p.get("model") or DEFAULT["image"]
+        return ("flux", "flux_base") if model == "flux" and p.get("quality") == "max" else (model,)
+    if kind == "video":
+        return (p.get("model") or DEFAULT["video"],)
+    return LOADS.get(kind, ())
+
+
+def missing(kind, params=None):
+    """The first Model this Job needs that is not here, or None."""
+    return next((key for key in loads(kind, params) if not here(key)), None)
+
+
+def engine(job):
+    """The model a Job needs in memory, as a name to compare; None for a Job that loads several or none (a Director
+    Shot, an assembly). The queue keeps Jobs with the same engine together."""
+    kind, p = job["type"], job.get("params") or {}
+    if kind == "image":
+        return f"image:{p.get('model') or 'flux'}:{'max' if p.get('quality') == 'max' else 'fast'}"
+    if kind == "video":
+        return f"video:{p.get('model') or 'ltx'}"
+    if kind == "extend":
+        return "video:ltx"
+    if kind in ("plan", "enhance", "outline"):
+        return "llm"
+    return None
+
+
+# ---------------------------------------------------------------- may this request run
+
+def can_here(model):
+    """What a Model can do on this Mac right now: FLUX Klein's Best detail only while its base model is here."""
+    can = dict(MODELS[model]["can"])
+    if model == "flux" and not here("flux_base"):
+        can["qualities"] = [q for q in can["qualities"] if q != "max"]
+    return can
+
+
+def offer():
+    """Every Model, whether it is here, what it can do here and how to write for it, with the default of each kind."""
+    def listed(kind):
+        return [{"id": k, "name": m["name"], "installed": here(k), "can": can_here(k), "guide": m["guide"]}
+                for k, m in MODELS.items() if m["kind"] == kind]
+    return {"image_models": listed("image"), "video_models": listed("video"), "default": dict(DEFAULT)}
+
+
+def _known(kind, p):
+    model = p.get("model") or DEFAULT[kind]
+    if model not in MODELS or MODELS[model]["kind"] != kind:
+        raise Refused(400, f"Unknown {kind} model.")
+    return MODELS[model]["name"], MODELS[model]["can"]
+
+
+def _admit_image(p):
+    name, can = _known("image", p)
+    refs = p.get("refs") or []
+    if not can["refs"] and (refs or p.get("size") == "ref" or p.get("edit_of")):
+        raise Refused(400, f"{name} makes images from text only. Remove the reference images, or use FLUX Klein.")
+    style = p.get("style")
+    if style in STYLES and can["looks"] is not None and style not in can["looks"]:
+        raise Refused(400, f"{name} draws {can.get('draws', 'its own look')} only, so it cannot make the Look "
+                           f"\"{style}\". Choose Auto or one of: {', '.join(can['looks']) or 'none'}. FLUX Klein draws every Look.")
+    if len(refs) > can["refs"]:
+        raise Refused(400, f"Use at most {can['refs']} reference images.")
+
+
+def _admit_video(p):
+    name, can = _known("video", p)
+    if can["start"] == "required" and not p.get("image"):
+        raise Refused(400, f"{name} animates a picture: add a start frame, or use Wan 2.2 5B or LTX-2.5.")
+    if p.get("image") and not can["start"]:
+        raise Refused(400, f"{name} does not take a start frame. Remove it, or use another model.")
+    if p.get("end_image") and not can["end"]:
+        raise Refused(400, f"{name} does not take an end frame. Remove it, or use Wan 2.2 or LTX-2.5.")
+    if p.get("look_image") and not can["look"]:
+        raise Refused(400, f"{name} does not take a look reference. Remove it, or use LTX-2.5.")
+    try:
+        seconds = 0.0 if p.get("seconds", "auto") == "auto" else float(p["seconds"])
+    except (TypeError, ValueError):
+        seconds = 0.0  # not a number: the caller's own check says so
+    if (p.get("res") or "720p") not in can["sizes"] or seconds > can["max_seconds"]:
+        raise Refused(400, f"{name} makes clips of up to {can['max_seconds']} seconds, at {' or '.join(can['sizes'])}.")
+
+
+def admit(kind, params):
+    """Check a request against the Model it names and against what is on this Mac. Returns the params as they will run
+    and a sentence for each thing that was changed to make it runnable; raises Refused (HTTP 400) with a plain sentence
+    when it cannot run. Nothing is changed yet: the frame rate and quality changes are step 3 of .scratch/model-capability."""
+    p = dict(params or {})
+    if kind == "image":
+        _admit_image(p)
+    elif kind == "video":
+        _admit_video(p)
+    key = missing(kind, p)
+    if key:
+        raise Refused(400, message(key))
+    return p, []
+
+
+# ---------------------------------------------------------------- what a stored Job was
+
+def facts(job):
+    """What a stored Job really was: the Model that made its picture or video (None for a Job that makes neither), that
+    Model's name (None when the studio no longer has it) and, for a video, its true frame rate: a Model with one frame
+    rate made its clip at that rate whatever the Job stored."""
+    kind, p = job["type"], job.get("params") or {}
+    if kind == "image":
+        model = p.get("model") or DEFAULT["image"]
+    elif kind == "video":
+        model = p.get("model") or DEFAULT["video"]
+    elif kind in ("extend", "director"):
+        model = "ltx"
+    else:
+        return {"model": None, "name": None, "fps": None}
+    rec = MODELS.get(model)
+    fps = None
+    if kind != "image":
+        rates = rec["can"]["fps"] if rec else []
+        fps = rates[0] if len(rates) == 1 else int(p.get("fps") or 24)
+    return {"model": model, "name": rec["name"] if rec else None, "fps": fps}

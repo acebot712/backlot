@@ -8,7 +8,7 @@ import threading
 import time
 import uuid
 
-from . import estimates, installed
+from . import estimates, installed, models
 from .settings import STATE_FILE, TEST_MODE
 from .storage import write_json
 
@@ -147,19 +147,7 @@ MAX_PASSED = 6  # how many times a waiting Job may be overtaken before it runs n
 last_engine = {"name": None}  # the model the last Job left in memory
 
 
-def engine(job):
-    """The model a Job needs in memory, as a name to compare; None for a Job that loads several or none (a Director
-    Shot, an assembly)."""
-    kind, p = job["type"], job["params"]
-    if kind == "image":
-        return f"image:{p.get('model') or 'flux'}:{'max' if p.get('quality') == 'max' else 'fast'}"
-    if kind == "video":
-        return f"video:{p.get('model') or 'ltx'}"
-    if kind == "extend":
-        return "video:ltx"
-    if kind in ("plan", "enhance", "outline"):
-        return "llm"
-    return None
+engine = models.engine  # the model a Job needs in memory, as a name to compare
 
 
 SWITCH_SECONDS = 45  # roughly what unloading one model and loading another costs; a Job that needs it counts as that much longer

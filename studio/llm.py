@@ -7,7 +7,7 @@ import subprocess
 from .director import PLAN_KEYS, anchor_start, director_brief, estimate
 from .flux import comfy_free
 from .jobs import check_cancel, communicate, update
-from .presets import image_can, video_can
+from .models import image_can, video_can
 from .settings import DIRECTOR_SYSTEM, ENHANCE_MODEL, LTX_DIR, PLANNER, PLANNER_MODEL
 
 ENHANCE_SYSTEM = {
@@ -23,7 +23,7 @@ ENHANCE_SYSTEM = {
               "effects, any short dialogue in quotes). Keep every subject and detail the user gave. Keep tokens like @Name exactly "
               "as written. Reply with the prompt only: no preamble, no quotes, no Markdown."),
 }
-# For the image models that read tags (IMAGE_CAN "tags"), by what the model draws.
+# For the image models that read tags (its "tags" in models.py), by what the model draws.
 ENHANCE_TAGS = {
     "anime": ("You rewrite a short image idea into a prompt for an anime image model that reads Danbooru-style tags. Reply with 15 "
               "to 35 short tags separated by commas, most important first: the number of people (1girl, 1boy, 2girls), or no humans "
@@ -39,7 +39,7 @@ ENHANCE_TAGS = {
 }
 
 
-# The video models with no sound (VIDEO_CAN "sound" false) get a brief that asks for motion only.
+# The video models with no sound ("sound" false in models.py) get a brief that asks for motion only.
 ENHANCE_SILENT = {
     "wan": ("You rewrite a short video idea into one prompt for an image-to-video model with no sound. The clip starts from a "
             "picture the model can see, so do not describe the picture again. In 20 to 45 words of plain prose, in time order: "

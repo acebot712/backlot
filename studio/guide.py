@@ -10,7 +10,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .api import app
 from .jobs import jobs, lock
-from .presets import ASPECTS, CAMERAS, IMAGE_MODELS, VIDEO_MODELS, VIDEO_SIZES
+from .models import IMAGE_MODELS, VIDEO_MODELS
+from .presets import ASPECTS, CAMERAS, VIDEO_SIZES
 from .settings import APP_DIR, NAME
 
 GUIDE = APP_DIR / "docs" / "api.md"

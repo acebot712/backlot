@@ -1,9 +1,9 @@
 """Edits: a change to a finished image saved as the next version of the same Generation, with undo and redo."""
-from . import installed, library
+from . import library, models
 from .errors import Refused
 from .jobs import enqueue, jobs, lock, save_state
 from .presets import resolve
-from .settings import IMAGE_DIR, TEST_MODE
+from .settings import IMAGE_DIR
 
 # Remove is a Region edit with no description: this fixed change fills the painted area
 REMOVE_INSTRUCTION = ("remove what is in the painted area and fill it with what plausibly belongs behind it, "
@@ -26,7 +26,7 @@ def queue_edit(job_id, instruction, quality, mask):
         raise Refused(400, "Describe the edit, or paint over something to remove it.")
     if any(j.get("params", {}).get("edit_of") == job_id and j["status"] in ("queued", "running") for j in jobs.values()):
         raise Refused(400, "This image already has an edit in progress.")
-    quality = edit_quality(quality, TEST_MODE or installed.present("flux_base"))
+    quality = edit_quality(quality, models.here("flux_base"))
     change = instruction.rstrip(".") if instruction else REMOVE_INSTRUCTION
     prompt = (f"In <ref_image_0>, {change}. "
               "Keep everything else in the image unchanged: composition, lighting, colors and all other details.")

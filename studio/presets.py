@@ -1,7 +1,6 @@
 """Sizes, Presets and the prompt that actually runs: the Creator's prompt with @Elements and Presets applied."""
 import re
 
-from .elements import mentioned
 from .errors import Refused
 
 # FLUX 3 Klein sizes, about 1 megapixel, multiples of 16. The old names stay for jobs saved before aspect ratios.
@@ -11,141 +10,20 @@ IMAGE_SIZES = {
     "square": (1024, 1024), "landscape": (1344, 768), "portrait": (768, 1344),
     "photo": (1152, 896), "photo-portrait": (896, 1152),
 }
-# Image models, id -> name. FLUX Klein reads reference images; the others read text only: NoobAI-XL, WAI-illustrious
-# and One obsession draw anime, RealVisXL and FinePorn make photorealistic pictures.
-IMAGE_MODELS = {"flux": "FLUX Klein", "noobai": "NoobAI-XL", "realvis": "RealVisXL", "wai": "WAI-illustrious",
-                "obsession": "One obsession", "fineporn": "FinePorn"}
-# Video models. LTX-2.5 makes clips from text or frames, with sound; Wan 2.2 animates a start frame, silent.
-VIDEO_MODELS = {"ltx": "LTX-2.5", "wan": "Wan 2.2", "wan5b": "Wan 2.2 5B"}
-# What each model can take and make. The API refuses what a model cannot do with these, and the page shows only the
-# controls they allow (GET /api/options sends them as each model's "can"), so the two cannot drift apart.
-#   refs: reference images it reads (0: text only); elements: an @Name brings its picture, not just its name
-#   tags: it reads comma-separated tags better than sentences (Improve then writes tags)
-#   looks: the Looks (STYLES keys) it can draw; None: every Look. An anime checkpoint stays anime whatever it is asked,
-#   and a photo checkpoint stays a photo, so each is offered only the Looks it follows.
-ANIME_LOOKS = ["modern-anime", "retro-cel", "shoujo", "shounen", "dark-sakuga", "dark-fantasy"]
-PHOTO_LOOKS = ["photo", "cinematic"]
-#   qualities: the quality names it takes. They mean different things: on FLUX Klein "max" (Best detail) runs the base
-#   model, which setup does not install (GET /api/options leaves it out while that file is missing); on the SDXL
-#   checkpoints and the other text-only models the three names are only step counts.
-IMAGE_CAN = {"flux": {"refs": 10, "elements": True, "looks": None, "qualities": ["draft", "fast", "max"]},
-             "noobai": {"refs": 0, "elements": False, "looks": ANIME_LOOKS, "draws": "anime", "tags": True,
-                        "qualities": ["draft", "fast", "max"]},
-             "realvis": {"refs": 0, "elements": False, "looks": PHOTO_LOOKS, "draws": "photos", "tags": True,
-                         "qualities": ["draft", "fast", "max"]},
-             "wai": {"refs": 0, "elements": False, "looks": ANIME_LOOKS, "draws": "anime", "tags": True,
-                     "qualities": ["draft", "fast", "max"]},
-             "obsession": {"refs": 0, "elements": False, "looks": ANIME_LOOKS, "draws": "anime", "tags": True,
-                           "qualities": ["draft", "fast", "max"]},
-             # a Krea 2 model reads sentences, so Improve writes sentences for it (no "tags")
-             "fineporn": {"refs": 0, "elements": False, "looks": PHOTO_LOOKS, "draws": "photos", "qualities": ["draft", "fast", "max"]}}
-#   start: a start frame is "required", "optional" or not taken (False); end, look: an end frame, a look reference
-#   sound: the clip has sound (dialogue, effects); sizes: the res values it makes; max_seconds: its longest clip
-#   fps: the frame rates to choose from (one value: fixed)
-VIDEO_CAN = {"ltx": {"start": "optional", "end": True, "look": True, "sound": True, "sizes": ["480p", "720p", "1080p"],
-                     "max_seconds": 20, "fps": [24, 25, 30]},
-             "wan": {"start": "required", "end": True, "look": False, "sound": False, "sizes": ["320p", "480p", "720p"],
-                     "max_seconds": 5, "fps": [16]},
-             "wan5b": {"start": "optional", "end": False, "look": False, "sound": False, "sizes": ["320p", "480p", "720p"],
-                       "max_seconds": 5, "fps": [24]}}
-# A model with no entry yet is given the least: text only, short and silent. The page then promises nothing it may not do.
-CAN_LEAST = {"image": {"refs": 0, "elements": False, "looks": [], "qualities": ["draft", "fast"]},
-             "video": {"start": "optional", "end": False, "look": False, "sound": False, "sizes": ["480p", "720p"], "max_seconds": 5,
-                       "fps": [24]}}
+
+# The Model tables and checks moved to models.py. These names still answer here until every caller imports them from
+# there (step 2 of .scratch/model-capability); asked for lazily, because models.py imports this module's Looks.
+MOVED = ("IMAGE_MODELS", "VIDEO_MODELS", "IMAGE_CAN", "VIDEO_CAN", "CAN_LEAST", "MODEL_GUIDE", "ANIME_LOOKS", "PHOTO_LOOKS",
+         "model_guide", "image_can", "video_can", "look_ok")
 
 
-# How to get the best from each model: "how" is a few plain tips the page shows beside the model, "examples" are prompts
-# written the way that model reads them (Surprise me uses them, so a surprise always suits the chosen model).
-MODEL_GUIDE = {
-    "flux": {"how": ["Write plain sentences: who or what, where, the light and the mood.",
-                     "Add up to 10 reference images and name them in your words as <ref_image_0>, <ref_image_1> and so on.",
-                     "Type @Name to bring in a saved Element, so a character or place looks the same every time.",
-                     "For words in the picture, put them in quotes and say where they sit."],
-             "examples": ["A lighthouse keeper in a yellow raincoat feeding three cats on wet rocks at dusk, warm light from the open door behind her",
-                          "A tiny greenhouse on a windowsill at sunrise, dew on the glass, soft morning haze outside",
-                          "A bakery run by owls, warm bread on wooden shelves, a chalkboard that says \"FRESH AT DAWN\" above the counter"]},
-    "noobai": {"how": ["Write short tags separated by commas, not sentences: the subject first, then looks, clothes, pose, place and light.",
-                       "It draws anime only. For photos choose RealVisXL or FLUX Klein.",
-                       "Quality tags are added for you, so leave out words like masterpiece or best quality.",
-                       "It reads text only: reference images are not used, and @Name adds just the name."],
-               "examples": ["1woman, solo, silver hair, red scarf, long coat, looking back, city rooftop, sunset, wind, dramatic lighting",
-                            "1man, solo, black hair, samurai armor, katana, standing, bamboo forest, morning mist, cinematic angle",
-                            "2women, sitting, cafe, window seat, rain outside, warm light, smiling, coffee cups, cozy atmosphere",
-                            "no humans, scenery, floating islands, waterfalls, giant tree, golden hour, clouds, wide shot"]},
-    "realvis": {"how": ["Describe a photograph: the subject, the place, the light, and how it was shot (portrait, wide shot, 85 mm, shallow depth of field).",
-                        "It makes photos only: the Photo and Cinematic Looks suit it. For drawings or anime choose another model.",
-                        "Short descriptive phrases separated by commas work well.",
-                        "It reads text only: reference images are not used, and @Name adds just the name."],
-                "examples": ["portrait photo of a fisherman in his sixties mending a net on a wooden pier, overcast morning light, weathered hands, 85 mm, shallow depth of field",
-                             "wide shot of a mountain cabin at blue hour, warm light in the windows, fresh snow, pine trees, long exposure",
-                             "street photo of a woman with a red umbrella crossing a wet road at night, neon reflections, 35 mm, candid",
-                             "close-up photo of a barista pouring latte art, steam rising, soft window light, shallow depth of field"]},
-    "wai": {"how": ["Write short tags separated by commas, not sentences: the subject first, then looks, clothes, pose, place and light.",
-                    "It draws anime only. For photos choose FinePorn or FLUX Klein.",
-                    "A few quality tags are added for you. Keep your own short: long lists of quality words blur its pictures.",
-                    "It reads text only: reference images are not used, and @Name adds just the name."],
-            "examples": ["1woman, solo, short blue hair, pilot jacket, goggles, airship deck, clouds, wind, dynamic angle",
-                         "1man, solo, red hair, chef uniform, tossing a wok, flames, busy kitchen, warm light",
-                         "2women, back to back, swords drawn, ruined temple, moonlight, dramatic shadows",
-                         "no humans, scenery, seaside town, tiled roofs, lighthouse, summer noon, bright colors"]},
-    "obsession": {"how": ["Write short tags separated by commas, or a couple of full sentences, or both: it reads either.",
-                          "It draws anime and illustration only. For photos choose FinePorn or FLUX Klein.",
-                          "Quality tags are added for you, so leave out words like masterpiece or best quality.",
-                          "It reads text only: reference images are not used, and @Name adds just the name.",
-                          "It is slower than Anima: about 30 steps a picture. Characters are always adults."],
-                  "examples": ["1woman, solo, silver hair, black dress, holding a violin, concert hall, spotlight, falling petals",
-                               "1man, solo, glasses, lab coat, holding a glowing flask, cluttered laboratory, night, blue light",
-                               "2women, walking, festival street, paper lanterns, yukata, fireworks, laughing",
-                               "no humans, scenery, train crossing a viaduct, mountains, evening sky, long shadows"]},
-    "fineporn": {"how": ["Describe a photograph in plain sentences: the subject, the place, the light, and how it was shot (portrait, wide shot, 85 mm, shallow depth of field).",
-                         "It makes photos only: the Photo and Cinematic Looks suit it. For drawings or anime choose another model.",
-                         "It follows full sentences better than lists of tags.",
-                         "It reads text only: reference images are not used, and @Name adds just the name."],
-                 "examples": ["A portrait photo of a woman in her thirties in a linen shirt by a window, soft morning light, 85 mm, shallow depth of field",
-                              "A candid photo of a couple dancing in a kitchen at night, warm lamp light, 35 mm, slight motion blur",
-                              "A wide shot of a surfer walking out of the sea at sunset, golden light, wet sand reflections",
-                              "A close-up photo of a tattoo artist at work, focused expression, studio lights, shallow depth of field"]},
-    "ltx": {"how": ["Say what happens in order, like a short scene: the place and light, who is there, what they do.",
-                    "Name one camera move (a slow push in, a pan left) and the sounds you want: ambience, effects, a short line of dialogue in quotes.",
-                    "Add a start frame to animate a picture, an end frame to arrive at one, or a look reference to guide the style.",
-                    "Try Preview first. Final is cleaner and takes about six times longer."],
-            "examples": ["Waves roll onto black sand at dusk. A woman in a red coat walks toward the water and stops. The camera slowly pushes in. Wind, surf and distant seabirds.",
-                         "A cat leaps from a bookshelf and lands softly on a sunlit rug. The camera follows it down. A soft thud, then purring.",
-                         "Rain streaks down a cafe window while a candle flickers inside. Slow pan right across the empty tables. Rain, a ticking clock, quiet jazz."]},
-    "wan": {"how": ["Start from a picture: it animates the start frame you give it.",
-                    "Describe only what moves and how the camera moves. The picture already says who and where.",
-                    "Clips are silent and up to 5 seconds, so ask for one clear action.",
-                    "Add an end frame when the clip must arrive at an exact picture."],
-            "examples": ["She turns her head toward the camera and smiles, her hair lifting in the wind. The camera slowly pushes in.",
-                         "The leaves sway and light flickers across the scene as the camera drifts slowly to the right.",
-                         "He raises the lantern and steps forward, shadows sliding across the wall. The camera stays still.",
-                         "Snow begins to fall and the subject looks up. The camera slowly pulls back."]},
-    "wan5b": {"how": ["The quick one for trying an idea: from text alone, or from a start frame.",
-                      "Ask for one simple action and one camera move. Clips are silent and up to 5 seconds.",
-                      "Results are rougher than Wan 2.2 or LTX-2.5: use it to test, then make the keeper with one of those."],
-              "examples": ["A paper boat drifts along a rain gutter past fallen leaves, the camera following beside it.",
-                           "A red fox trots across a snowy field toward the camera, breath steaming in the cold air.",
-                           "A paper lantern rises slowly into a starry sky, the camera tilting up to follow it.",
-                           "Steam curls up from a bowl of ramen as chopsticks lift the noodles, close-up."]},
-}
+def __getattr__(name):
+    if name in MOVED:
+        from . import models
+        return getattr(models, name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-def model_guide(model):
-    return MODEL_GUIDE.get(model, {"how": [], "examples": []})
-
-
-def image_can(model):
-    return IMAGE_CAN.get(model, CAN_LEAST["image"])
-
-
-def video_can(model):
-    return VIDEO_CAN.get(model, CAN_LEAST["video"])
-
-
-def look_ok(model, style):
-    """Whether an image model can draw a Look. Auto (or a name that is not a Look) asks for nothing, so it always is."""
-    looks = image_can(model)["looks"]
-    return style not in STYLES or looks is None or style in looks
 ASPECTS = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]
 # LTX-2.5 sizes, multiples of 32
 VIDEO_SIZES = {
@@ -285,6 +163,7 @@ def resolve(kind, p):
     prompt = p["prompt"].strip()
     if prompt and prompt[-1] not in ".!?" and preset_text(p, kind):
         prompt += "."
+    from .elements import mentioned  # here, not at the top: this module loads without settings.py (models.py needs it to)
     mention = mentioned(prompt)
     if kind == "image" and p.get("model", "flux") != "flux":  # a text-only model: an @mention is just the name
         prompt = p["prompt"].strip()

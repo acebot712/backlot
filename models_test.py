@@ -1,0 +1,182 @@
+"""Tests for the Models (studio/models.py): what each can do, what is on this Mac, what a Job loads and which requests
+are refused. Runs in this Python with a made-up answer to "what is installed": no server, no model files, no settings.
+
+Run on its own: uv run python models_test.py
+"""
+import sys
+from pathlib import Path
+
+APP = Path(__file__).resolve().parent
+sys.path.insert(0, str(APP))
+
+import checks  # noqa: E402
+from checks import check  # noqa: E402
+from studio import models  # noqa: E402
+from studio.errors import Refused  # noqa: E402
+from studio.presets import STYLES, VIDEO_SIZES  # noqa: E402
+
+IMAGE = {"prompt": "a fox", "size": "1:1", "quality": "fast"}
+VIDEO = {"prompt": "a fox runs", "size": "16:9", "res": "720p", "quality": "draft", "fps": 24, "seconds": 4}
+
+
+def refusal(kind, params):
+    """The sentence a request is refused with, or None when it may run."""
+    try:
+        models.admit(kind, params)
+    except Refused as e:
+        return e.detail if e.status == 400 else f"status {e.status}"
+    return None
+
+
+def run():
+    r = []
+    r.append(check("models: the module loads without settings.py, so no config is read and no folder is made",
+                   not any(name.endswith("studio.settings") for name in sys.modules)))
+
+    models.use(None)
+    try:
+        models.here("flux")
+        asked = False
+    except RuntimeError:
+        asked = True
+    r.append(check("models: asking what is installed before anything says so is an error, not a guess", asked))
+
+    # ---- every record is whole and agrees with the tables it names
+    image_keys = {"refs", "elements", "looks", "qualities"}
+    video_keys = {"start", "end", "look", "sound", "sizes", "max_seconds", "fps"}
+    whole = {k: m for k, m in models.MODELS.items()
+             if not ({"name", "kind", "can", "guide"} <= set(m) and m["kind"] in ("image", "video")
+                     and (image_keys if m["kind"] == "image" else video_keys) <= set(m["can"])
+                     and m["guide"]["how"] and m["guide"]["examples"])}
+    r.append(check("models: every Model has a name, a kind, everything it can do and a guide", not whole, str(list(whole))))
+    looks = [l for m in models.MODELS.values() if m["kind"] == "image" for l in (m["can"]["looks"] or []) if l not in STYLES]
+    sizes = [s for m in models.MODELS.values() if m["kind"] == "video" for s in m["can"]["sizes"] if s not in VIDEO_SIZES]
+    r.append(check("models: every Look and size a Model lists is one the studio has", not looks and not sizes, str(looks + sizes)))
+    r.append(check("models: the default of each kind is a Model of that kind",
+                   all(models.MODELS[models.DEFAULT[k]]["kind"] == k for k in ("image", "video"))))
+
+    # ---- what a Job loads, and what it holds in memory
+    r.append(check("models: each kind of Job loads its Models in order (assembling loads none)",
+                   [models.loads(k) for k in ("image", "video", "extend", "director", "plan", "enhance", "outline", "assemble")]
+                   == [("flux",), ("ltx",), ("ltx",), ("flux", "ltx"), ("planner",), ("planner",), ("planner",), ()]))
+    r.append(check("models: Best detail also loads FLUX Klein's base model, and another Model loads only itself",
+                   models.loads("image", {"quality": "max"}) == ("flux", "flux_base")
+                   and models.loads("image", {"model": "noobai", "quality": "max"}) == ("noobai",)
+                   and models.loads("video", {"model": "wan"}) == ("wan",) and models.loads("video", {"model": None}) == ("ltx",)))
+    job = lambda kind, **p: {"type": kind, "params": p}
+    r.append(check("models: the queue's name for what a Job holds in memory",
+                   [models.engine(j) for j in (job("image"), job("image", quality="max"), job("image", model="noobai"), job("video"),
+                                               job("video", model="wan"), job("extend"), job("plan"), job("outline"), job("director"),
+                                               job("assemble"))]
+                   == ["image:flux:fast", "image:flux:max", "image:noobai:fast", "video:ltx", "video:wan", "video:ltx", "llm", "llm",
+                       None, None]))
+
+    # ---- what is here
+    models.use(models.only())
+    r.append(check("models: with nothing installed, each kind of Job names the first Model it lacks",
+                   [models.missing(k) for k in ("image", "video", "extend", "director", "plan", "assemble")]
+                   == ["flux", "ltx", "ltx", "flux", "planner", None]))
+    st = models.status()
+    r.append(check("models: with nothing installed, the page is told no mode can run, each with its sentence",
+                   (st["image"], st["video"], st["director"], st["best_detail"]) == (False, False, False, False)
+                   and st["messages"]["image"] == models.message("flux") and st["messages"]["director"] == models.message("flux")))
+    msgs = {k: models.message(k) for k in ("flux", "flux_base", "ltx", "planner", "noobai", "wan")}
+    r.append(check("models: the missing sentence is plain and gives the setup command for what setup installs",
+                   all("is not installed on this Mac" in m for m in msgs.values()) and msgs["flux"].endswith("bin/backlot setup")
+                   and msgs["ltx"].endswith("setup --profile full") and "Choose Quick or Draft" in msgs["flux_base"]
+                   and msgs["noobai"] == "NoobAI-XL is not installed on this Mac.", str(msgs)))
+
+    models.use(models.only("flux"))
+    st = models.status()
+    offer = models.offer()
+    by_id = {m["id"]: m for m in offer["image_models"] + offer["video_models"]}
+    r.append(check("models: an images install can make images; video and Director say what they lack",
+                   st["image"] is True and st["video"] is False and st["director"] is False
+                   and st["messages"]["image"] is None and st["messages"]["director"] == models.message("ltx")))
+    r.append(check("models: the offer lists every Model with whether it is here, and the default of each kind",
+                   [m["id"] for m in offer["image_models"]] == ["flux", "noobai", "realvis"]
+                   and [m["id"] for m in offer["video_models"]] == ["ltx", "wan", "wan5b"]
+                   and [k for k, m in by_id.items() if m["installed"]] == ["flux"] and offer["default"] == {"image": "flux", "video": "ltx"}))
+    r.append(check("models: FLUX Klein offers Best detail only while its base model is here; the record is not changed",
+                   by_id["flux"]["can"]["qualities"] == ["draft", "fast"] and models.MODELS["flux"]["can"]["qualities"] == ["draft", "fast", "max"]
+                   and by_id["noobai"]["can"]["qualities"] == ["draft", "fast", "max"]))
+    models.use(models.only("flux", "flux_base"))
+    r.append(check("models: with the base model here, FLUX Klein offers Best detail",
+                   models.can_here("flux")["qualities"] == ["draft", "fast", "max"]))
+
+    # ---- which requests may run
+    models.use(models.everything)
+    p, changes = models.admit("image", IMAGE)
+    r.append(check("models: a request that can run comes back as it will run, with nothing changed, as a copy",
+                   p == IMAGE and p is not IMAGE and changes == [] and refusal("video", VIDEO) is None))
+    r.append(check("models: a Model the studio does not have, or one of the other kind, is refused",
+                   refusal("image", dict(IMAGE, model="dalle")) == "Unknown image model."
+                   and refusal("image", dict(IMAGE, model="ltx")) == "Unknown image model."
+                   and refusal("video", dict(VIDEO, model="flux")) == "Unknown video model."))
+    text_only = [refusal("image", dict(IMAGE, model="noobai", **extra)) for extra in ({"refs": ["a.png"]}, {"size": "ref"}, {"edit_of": "x"})]
+    r.append(check("models: a text-only Model refuses reference images, matching a reference's size, and Edits",
+                   all(t and "makes images from text only" in t for t in text_only) and refusal("image", dict(IMAGE, model="noobai")) is None,
+                   str(text_only)))
+    r.append(check("models: a Model refuses a Look it cannot draw and names the ones it can; Auto and unknown names ask for nothing",
+                   "draws anime only" in (refusal("image", dict(IMAGE, model="noobai", style="watercolor")) or "")
+                   and "photo, cinematic" in (refusal("image", dict(IMAGE, model="realvis", style="shoujo")) or "")
+                   and refusal("image", dict(IMAGE, model="noobai", style="shoujo")) is None
+                   and refusal("image", dict(IMAGE, model="noobai", style="auto")) is None
+                   and refusal("image", dict(IMAGE, model="noobai", style="not-a-look")) is None
+                   and refusal("image", dict(IMAGE, style="watercolor")) is None))
+    r.append(check("models: FLUX Klein takes 10 reference images and no more",
+                   refusal("image", dict(IMAGE, refs=["r.png"] * 10)) is None
+                   and refusal("image", dict(IMAGE, refs=["r.png"] * 11)) == "Use at most 10 reference images."))
+    frames = {"start required": refusal("video", dict(VIDEO, model="wan")),
+              "end not taken": refusal("video", dict(VIDEO, model="wan5b", end_image="e.png")),
+              "look not taken": refusal("video", dict(VIDEO, model="wan", image="s.png", look_image="l.png"))}
+    r.append(check("models: a video Model refuses a missing start frame it needs, and an end frame or look reference it does not take",
+                   "add a start frame" in (frames["start required"] or "") and "does not take an end frame" in (frames["end not taken"] or "")
+                   and "does not take a look reference" in (frames["look not taken"] or "")
+                   and refusal("video", dict(VIDEO, model="wan", image="s.png", end_image="e.png")) is None
+                   and refusal("video", dict(VIDEO, model="wan5b")) is None
+                   and refusal("video", dict(VIDEO, image="s.png", end_image="e.png", look_image="l.png")) is None, str(frames)))
+    limit = "Wan 2.2 makes clips of up to 5 seconds, at 320p or 480p or 720p."
+    r.append(check("models: a video Model refuses a size it does not make and a clip longer than its longest",
+                   refusal("video", dict(VIDEO, model="wan", image="s.png", seconds=6)) == limit
+                   and refusal("video", dict(VIDEO, model="wan", image="s.png", res="1080p")) == limit
+                   and refusal("video", dict(VIDEO, model="wan", image="s.png", seconds=5, res="320p")) is None
+                   and refusal("video", dict(VIDEO, res="320p")) == "LTX-2.5 makes clips of up to 20 seconds, at 480p or 720p or 1080p."
+                   and refusal("video", dict(VIDEO, seconds="auto", res="1080p")) is None))
+    # every Model accepts what its own record says it makes (frame rates join this in step 3: see .scratch/model-capability)
+    own = {}
+    for k, m in models.MODELS.items():
+        if m["kind"] == "video":
+            base = dict(VIDEO, model=k, image="s.png" if m["can"]["start"] else None)
+            own[k] = [refusal("video", dict(base, res=s, seconds=m["can"]["max_seconds"])) for s in m["can"]["sizes"]]
+        else:
+            own[k] = [refusal("image", dict(IMAGE, model=k, quality=q, style=l)) for q in m["can"]["qualities"] for l in (m["can"]["looks"] or STYLES)]
+    r.append(check("models: every Model accepts every size, length, quality and Look its own record lists",
+                   all(x is None for v in own.values() for x in v), str({k: [x for x in v if x] for k, v in own.items() if any(v)})))
+
+    models.use(models.only("flux", "ltx"))
+    r.append(check("models: a request for a Model that is not here is refused with that Model's sentence",
+                   refusal("image", dict(IMAGE, quality="max")) == models.message("flux_base")
+                   and refusal("image", dict(IMAGE, model="noobai")) == "NoobAI-XL is not installed on this Mac."
+                   and refusal("video", dict(VIDEO, model="wan", image="s.png")) == "Wan 2.2 is not installed on this Mac."
+                   and refusal("plan", {}) == models.message("planner") and refusal("outline", {}) == models.message("planner")
+                   and refusal("image", IMAGE) is None and refusal("director", {}) is None and refusal("assemble", {}) is None))
+    r.append(check("models: what a Model cannot do is said before whether it is installed",
+                   "add a start frame" in (refusal("video", dict(VIDEO, model="wan")) or "")))
+
+    # ---- what a stored Job was
+    r.append(check("models: a stored Job says which Model made it; a Director Shot and an Extend are LTX-2.5's",
+                   [models.facts(j)["model"] for j in (job("image"), job("image", model="realvis"), job("video", model="wan"),
+                                                       job("director"), job("extend"), job("plan"), job("assemble"))]
+                   == ["flux", "realvis", "wan", "ltx", "ltx", None, None] and models.facts(job("image"))["name"] == "FLUX Klein"))
+    r.append(check("models: a clip from a Model with one frame rate was made at that rate, whatever the Job stored",
+                   models.facts(job("video", model="wan", fps=24))["fps"] == 16 and models.facts(job("video", fps=30))["fps"] == 30
+                   and models.facts(job("video"))["fps"] == 24 and models.facts(job("image"))["fps"] is None))
+    gone = models.facts(job("video", model="retired", fps=25))
+    r.append(check("models: a Job naming a Model the studio no longer has is still described, without a name",
+                   gone == {"model": "retired", "name": None, "fps": 25}, str(gone)))
+    return r
+
+
+if __name__ == "__main__":
+    checks.main(run)

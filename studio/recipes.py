@@ -9,7 +9,8 @@ import re
 from .director import PLAN_KEYS
 from .elements import MENTION_RE, elements
 from .errors import Refused
-from .presets import CAMERAS, COLORS, GENRES, IMAGE_MODELS, IMAGE_SIZES, LANGUAGES, LEGACY_VIDEO, STYLES, TEMPOS, VIDEO_MODELS, check_video_settings
+from .models import IMAGE_MODELS, VIDEO_MODELS
+from .presets import CAMERAS, COLORS, GENRES, IMAGE_SIZES, LANGUAGES, LEGACY_VIDEO, STYLES, TEMPOS, check_video_settings
 
 RECIPE_VERSION = 1
 RECIPE_HEADER_RE = re.compile(r"Backlot Recipe v(\S+)", re.I)
