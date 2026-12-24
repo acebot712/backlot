@@ -8,7 +8,7 @@ import threading
 import time
 import uuid
 
-from . import estimates, installed, models  # noqa: F401 (installed tells models what is on this Mac)
+from . import estimates, models
 from .settings import STATE_FILE, TEST_MODE
 from .storage import write_json
 

@@ -8,7 +8,7 @@ their clips joinable with LTX's.
 """
 import subprocess
 
-import comfyui
+from model_files import WAN5B_FILES, WAN_FILES
 
 from . import media
 from .flux import COMFYUI, comfy_upload, comfy_wait, ensure_comfy
@@ -18,31 +18,10 @@ from .settings import VIDEO_DIR
 
 WAN_FPS = 16
 WAN_MAX_SECONDS = 5
-WAN_FILES = {
-    "high": ("diffusion_models", "wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors"),
-    "low": ("diffusion_models", "wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors"),
-    "high_lora": ("loras", "wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors"),
-    "low_lora": ("loras", "wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors"),
-    "text": ("text_encoders", "umt5_xxl_fp8_e4m3fn_scaled.safetensors"),
-    "vae": ("vae", "wan_2.1_vae.safetensors"),
-}
 WAN5B_FPS = 24
-WAN5B_FILES = {
-    "model": ("diffusion_models", "wan2.2_ti2v_5B_fp16.safetensors"),
-    "lora": ("loras", "Wan2_2_5B_FastWanFullAttn_lora_rank_128_bf16.safetensors"),
-    "text": ("text_encoders", "umt5_xxl_fp8_e4m3fn_scaled.safetensors"),
-    "vae": ("vae", "wan2.2_vae.safetensors"),
-}
-MODEL_FILES = {"wan": WAN_FILES, "wan5b": WAN5B_FILES}
 # an unfiltered model: characters are always adults
 WAN_NEGATIVE = ("blurry, low quality, worst quality, jpeg artifacts, still picture, static, overexposed, subtitles, watermark, text, "
                 "deformed, disfigured, extra limbs, extra fingers, fused fingers, messy background, child, minor")
-
-
-def installed(model="wan"):
-    """Whether every file of this Wan 2.2 model is in model storage."""
-    return all(any((COMFYUI.models / folder / name).is_file() for folder in comfyui.MODEL_FOLDERS[kind])
-               for kind, name in MODEL_FILES[model].values())
 
 
 def wan_frames(seconds):

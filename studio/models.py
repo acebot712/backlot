@@ -6,7 +6,7 @@ The interface:
     offer()               every Model with what it can do on this Mac right now (GET /api/options)
     loads(kind, params)   the Models a Job runs, in the order it loads them; engine(job) is the one it holds in memory
     facts(job)            what a stored Job really was: its Model and its true frame rate
-    use(probe)            the seam: what says whether a Model is here (files on disk, everything, or a named set)
+    use(probe)            the seam: what says whether a Model is here (on_disk, everything, or only(...))
 
 Rules that do not depend on the Model (an empty prompt, how many copies, whether a file exists) are the caller's.
 Loads without settings.py, so it can be tested in a plain Python (models_test.py).
@@ -14,6 +14,9 @@ Loads without settings.py, so it can be tested in a plain Python (models_test.py
 import re
 import shlex
 from pathlib import Path
+
+import comfyui
+from model_files import FILES
 
 from .errors import Refused
 from .looks import STYLES
@@ -156,6 +159,8 @@ GUIDE = {
 
 for _id, _guide in GUIDE.items():
     MODELS[_id]["guide"] = _guide
+for _id in MODELS:  # files: what must be in model storage for it to be installed (LTX-2.5 is a folder: see on_disk)
+    MODELS[_id]["files"] = FILES.get(_id, [])
 
 # What can be on this Mac besides the Models themselves: FLUX Klein's base model (its Best detail) and the planner.
 # These four are the ones setup installs or names, so each has its own sentence (message()).
@@ -191,7 +196,7 @@ _probe = None
 
 def use(probe):
     """Set what says whether a Model is on this Mac: probe(key) for a Model id, "flux_base" or "planner". The server
-    uses the files on disk (installed.py), test mode uses everything, and a test can pass only(...)."""
+    uses the files on disk (on_disk, chosen in runners.py), test mode uses everything, and a test can pass only(...)."""
     global _probe
     _probe = probe
 
@@ -204,6 +209,23 @@ def everything(key):
 def only(*keys):
     """A probe for tests: just these are here."""
     return lambda key: key in keys
+
+
+def on_disk(storage, ltx, planner, planner_elsewhere=False):
+    """The probe for a real server: a Model is here when every one of its files is in model storage (storage, where
+    each kind of file may sit in any of ComfyUI's folders for it). LTX-2.5 and the planner are here when their folder
+    (ltx, planner) holds something; planner_elsewhere says the planner was pointed at another model."""
+    def folder(path):
+        return Path(path).is_dir() and any(Path(path).iterdir())
+
+    def probe(key):
+        if key == "ltx":
+            return folder(ltx)
+        if key == "planner":
+            return planner_elsewhere or folder(planner)
+        files = FILES.get(key)  # an id the studio does not have is not here
+        return bool(files) and all(any((Path(storage) / f / name).is_file() for f in comfyui.MODEL_FOLDERS[kind]) for kind, name in files)
+    return probe
 
 
 def here(key):

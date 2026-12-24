@@ -10,6 +10,8 @@ from pathlib import Path
 from websockets.sync.client import connect as ws_connect
 
 import comfyui
+from model_files import (ANIMA_TEXT_ENCODER, FINEPORN_UNET, KREA2_TEXT_ENCODER, NOOBAI_FILE, OBSESSION_UNET, QWEN_IMAGE_VAE, REALVIS_FILE,
+                         WAI_FILE)
 
 from . import media
 from .jobs import check_cancel, update
@@ -60,7 +62,6 @@ def comfy_upload(path: str) -> str:
     return f"{res['subfolder']}/{res['name']}" if res.get("subfolder") else res["name"]
 
 
-NOOBAI_FILE = "NoobAI-XL-v1.1.safetensors"
 # NoobAI-XL's own recommended tags (its model card), without "safe" and "nsfw" so the prompt decides the content
 NOOBAI_QUALITY = "masterpiece, best quality, newest, absurdres, highres, "
 NOOBAI_NEGATIVE = ("worst quality, old, early, low quality, lowres, signature, username, logo, bad hands, mutated hands, "
@@ -69,32 +70,30 @@ NOOBAI_NEGATIVE = ("worst quality, old, early, low quality, lowres, signature, u
 
 
 # RealVisXL V5.0: an SDXL checkpoint for photorealistic pictures, unfiltered. People in its pictures are always adults.
-REALVIS_FILE = "RealVisXL_V5.0_fp16.safetensors"
 REALVIS_NEGATIVE = ("worst quality, low quality, blurry, jpeg artifacts, illustration, painting, drawing, cartoon, anime, 3d render, "
                     "cgi, bad anatomy, bad hands, extra fingers, deformed, disfigured, watermark, text, signature, "
                     "child, minor, underage")
 # WAI-illustrious-SDXL v17: an Illustrious (SDXL) anime checkpoint, unfiltered. Its page asks for few quality tags and a
 # short negative prompt. Characters are always adults.
-WAI_FILE = "WAI-Nsfw-Illustrious-17.safetensors"
 WAI_QUALITY = "masterpiece, best quality, amazing quality, "
 WAI_NEGATIVE = "bad quality, worst quality, worst detail, sketch, censor, loli, shota, child, toddler, aged down"
-# the image models that are one SDXL checkpoint, text only
+# the image models that are one SDXL checkpoint, text only (file names: model_files.py)
 SDXL_FILES = {"noobai": NOOBAI_FILE, "realvis": REALVIS_FILE, "wai": WAI_FILE}
 
 # Photorealistic models that are a diffusion model file plus a text encoder and a VAE they share with other models,
 # unfiltered and text only. A Krea 2 model reads FLUX Klein's text encoder (Qwen3-VL 4B) and the Anima family's VAE.
 #   clip: the text encoder file and its CLIPLoader type; latent: the node that makes the empty latent
 #   steps by quality, cfg, sampler, scheduler: the model's own page
-KREA2 = {"clip": ("qwen3vl_4b_bf16.safetensors", "krea2"), "vae": "qwen_image_vae.safetensors", "latent": "EmptyLatentImage"}
+KREA2 = {"clip": (KREA2_TEXT_ENCODER, "krea2"), "vae": QWEN_IMAGE_VAE, "latent": "EmptyLatentImage"}
 SPLIT_MODELS = {
-    "fineporn": {**KREA2, "unet": "FinePorn_V7_FP8.safetensors", "steps": {"draft": 8, "fast": 12, "max": 16}, "cfg": 1.0,
+    "fineporn": {**KREA2, "unet": FINEPORN_UNET, "steps": {"draft": 8, "fast": 12, "max": 16}, "cfg": 1.0,
                  "sampler": "euler", "scheduler": "beta"},  # its page: euler, beta, cfg 1, 12 steps
 }
 
 # The Anima family: anime models, unfiltered, text only. Each is one diffusion model file; all share Anima's text encoder
 # and VAE (circlestone-labs/Anima on Hugging Face). "obsession" is One obsession, a fine-tune of Anima 2.9B.
-ANIMA_UNETS = {"obsession": "One obsession_anima29B_v2.safetensors"}
-ANIMA_SHARED = {"text_encoders": "qwen_3_06b_base.safetensors", "vae": "qwen_image_vae.safetensors"}
+ANIMA_UNETS = {"obsession": OBSESSION_UNET}
+ANIMA_SHARED = {"text_encoders": ANIMA_TEXT_ENCODER, "vae": QWEN_IMAGE_VAE}
 # steps by quality, cfg, sampler: the Anima base model's card, since One obsession's page gives none
 ANIMA_SETTINGS = {"obsession": ({"draft": 20, "fast": 30, "max": 40}, 4.0, "er_sde")}
 # Its model card's quality tags, without "safe" and the score tags, so the prompt decides the content
@@ -103,20 +102,6 @@ ANIMA_QUALITY = "masterpiece, best quality, "
 # What keeps characters adult whatever the cfg is the adults-only rule in models.py, checked before a Job is queued.
 ANIMA_NEGATIVE = ("worst quality, low quality, score_1, score_2, score_3, artist name, blurry, jpeg artifacts, chromatic aberration, "
                   "loli, shota, child, toddler, aged down")
-def model_installed(model):
-    """Whether the files of an image model are in model storage. FLUX Klein is the model Backlot is set up with."""
-    if model in ANIMA_UNETS:
-        return all(any((COMFYUI.models / folder / name).is_file() for folder in comfyui.MODEL_FOLDERS[kind])
-                   for kind, name in {"diffusion_models": ANIMA_UNETS[model], **ANIMA_SHARED}.items())
-    if model in SPLIT_MODELS:
-        m = SPLIT_MODELS[model]
-        return all(any((COMFYUI.models / folder / name).is_file() for folder in comfyui.MODEL_FOLDERS[kind])
-                   for kind, name in (("diffusion_models", m["unet"]), ("text_encoders", m["clip"][0]), ("vae", m["vae"])))
-    if model not in SDXL_FILES:
-        return True
-    return any((COMFYUI.models / folder / SDXL_FILES[model]).is_file() for folder in comfyui.MODEL_FOLDERS["checkpoints"])
-
-
 def sdxl_graph(p, seed, text, file, negative, steps, cfg, sampler, scheduler):
     """One SDXL checkpoint, from text only."""
     W, H = IMAGE_SIZES.get(p["size"], IMAGE_SIZES["1:1"])

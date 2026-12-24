@@ -1,5 +1,6 @@
 """The model file and folder names Backlot uses, kept in one place. Names only: no imports, no side effects.
 
+FILES lists, for FLUX Klein and every optional Model, the files that make it installed (studio/models.py reads it).
 FLUX files are the names ComfyUI's loaders take (the file inside its ComfyUI model folder, which setup's manifest
 places under diffusion_models/, text_encoders/ and vae/). LTX and the planner are folder names inside model storage.
 """
@@ -9,3 +10,45 @@ FLUX_TEXT_ENCODER = "qwen3vl_4b_bf16.safetensors"
 FLUX_VAE = "flux2-vae.safetensors"
 LTX_FOLDER = "ltx-2.5-mlx-q8"
 PLANNER_FOLDER = "qwen3.5-9b-mlx-8bit"
+
+# The optional image Models. Three are one SDXL checkpoint each.
+NOOBAI_FILE = "NoobAI-XL-v1.1.safetensors"
+REALVIS_FILE = "RealVisXL_V5.0_fp16.safetensors"
+WAI_FILE = "WAI-Nsfw-Illustrious-17.safetensors"
+# A Krea 2 model is its own diffusion model on FLUX Klein's text encoder and the Anima family's VAE.
+KREA2_TEXT_ENCODER = FLUX_TEXT_ENCODER
+QWEN_IMAGE_VAE = "qwen_image_vae.safetensors"
+FINEPORN_UNET = "FinePorn_V7_FP8.safetensors"
+# An Anima family model is its own diffusion model on Anima's text encoder and VAE.
+ANIMA_TEXT_ENCODER = "qwen_3_06b_base.safetensors"
+OBSESSION_UNET = "One obsession_anima29B_v2.safetensors"
+
+# Wan 2.2, by the part each file plays in its graph: (ComfyUI model folder kind, file name).
+WAN_FILES = {
+    "high": ("diffusion_models", "wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors"),
+    "low": ("diffusion_models", "wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors"),
+    "high_lora": ("loras", "wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors"),
+    "low_lora": ("loras", "wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors"),
+    "text": ("text_encoders", "umt5_xxl_fp8_e4m3fn_scaled.safetensors"),
+    "vae": ("vae", "wan_2.1_vae.safetensors"),
+}
+WAN5B_FILES = {
+    "model": ("diffusion_models", "wan2.2_ti2v_5B_fp16.safetensors"),
+    "lora": ("loras", "Wan2_2_5B_FastWanFullAttn_lora_rank_128_bf16.safetensors"),
+    "text": ("text_encoders", "umt5_xxl_fp8_e4m3fn_scaled.safetensors"),
+    "vae": ("vae", "wan2.2_vae.safetensors"),
+}
+
+# The files that make each Model installed, as (ComfyUI model folder kind, file name). Every one must be in model
+# storage. "flux_base" is FLUX Klein's Best detail. LTX-2.5 and the planner are whole folders, placed by config.json.
+FILES = {
+    "flux": [("diffusion_models", FLUX_UNET), ("text_encoders", FLUX_TEXT_ENCODER), ("vae", FLUX_VAE)],
+    "flux_base": [("diffusion_models", FLUX_BASE_UNET)],
+    "noobai": [("checkpoints", NOOBAI_FILE)],
+    "realvis": [("checkpoints", REALVIS_FILE)],
+    "wai": [("checkpoints", WAI_FILE)],
+    "obsession": [("diffusion_models", OBSESSION_UNET), ("text_encoders", ANIMA_TEXT_ENCODER), ("vae", QWEN_IMAGE_VAE)],
+    "fineporn": [("diffusion_models", FINEPORN_UNET), ("text_encoders", KREA2_TEXT_ENCODER), ("vae", QWEN_IMAGE_VAE)],
+    "wan": list(WAN_FILES.values()),
+    "wan5b": list(WAN5B_FILES.values()),
+}

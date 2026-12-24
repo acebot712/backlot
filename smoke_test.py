@@ -825,47 +825,28 @@ print("RESULT " + json.dumps({"one": {"calls": one_calls, "seconds": m["seconds"
 
 
 def installed_checks():
-    """The files-on-disk answer to "is this Model here" (installed.py), against temporary folders in a test-mode Python
-    of its own with the test-mode pass switched off, and a Job refused through it. What each kind of Job needs and the
-    sentences are checked in models_test.py."""
+    """A Job whose Model is not on this Mac is refused before it is queued, and a server knows what is here from the
+    moment its runners are chosen. In a test-mode Python of its own; what counts as installed is checked in models_test.py."""
     code = """
-import json, tempfile
-from pathlib import Path
-from studio import installed, jobs, models
+import json
+from studio import jobs, models, runners
 from studio.errors import Refused
-from model_files import FLUX_UNET, FLUX_TEXT_ENCODER, FLUX_VAE
-tmp = Path(tempfile.mkdtemp())
-store, ltx, planner = tmp / "models", tmp / "models" / "ltx", tmp / "models" / "planner"
-f = dict(models=store, ltx=ltx, planner=planner)
-here = lambda: [k for k in ("flux", "flux_base", "ltx", "planner") if installed.present(k, **f)]
-out = {"empty": here()}
-for folder, name in (("diffusion_models", FLUX_UNET), ("text_encoders", FLUX_TEXT_ENCODER), ("vae", FLUX_VAE)):
-    (store / folder).mkdir(parents=True, exist_ok=True); (store / folder / name).write_bytes(b"x")
-out["images_only"] = here()
-ltx.mkdir(); (ltx / "model.safetensors").write_bytes(b"x"); planner.mkdir(); (planner / "config.json").write_bytes(b"{}")
-out["full"] = here()
-out["test_mode"] = [installed.here(k) for k in ("flux", "flux_base", "ltx", "planner", "noobai", "wan")]
-installed.TEST_MODE = False          # as on a real server whose models are missing
-installed.CFG = dict(installed.CFG, models=tmp / "nothing"); installed.LTX_MODEL = installed.PLANNER_MODEL = tmp / "nothing"
+out = {"test_mode": [models.here(k) for k in ("flux", "flux_base", "ltx", "planner", "noobai", "wan")]}
+models.use(models.only("flux"))          # as on a real server with an images install
 before = len(jobs.jobs)
 try:
     jobs.enqueue("video", {"prompt": "x"}, -1); out["refused"] = None
 except Refused as e:
     out["refused"] = [e.status, e.detail == models.message("ltx"), len(jobs.jobs) - before]
-st = models.status()
-out["status"] = [st["image"], st["video"], st["director"], st["best_detail"]]
 print("RESULT " + json.dumps(out))
 """
     r = subprocess.run([sys.executable, "-c", code], cwd=APP, capture_output=True, text=True, timeout=60,
                        env={k: v for k, v in dict(os.environ, STUDIO_TEST="1").items() if k != "STUDIO_PLANNER_MODEL"})
     line = next((x for x in r.stdout.splitlines() if x.startswith("RESULT ")), "RESULT {}")
     o, detail = json.loads(line[7:]), r.stdout[-600:] + r.stderr[-600:]
-    return [check("the model folders say what is installed: nothing, an images install, a full install (never the base model)",
-                  o.get("empty") == [] and o.get("images_only") == ["flux"] and o.get("full") == ["flux", "ltx", "planner"], detail),
-            check("test mode has every Model, so the stand-ins need no files", o.get("test_mode") == [True] * 6, detail),
+    return [check("test mode has every Model, so the stand-ins need no files", o.get("test_mode") == [True] * 6, detail),
             check("a Job whose model is missing is refused with HTTP 400 and its sentence, and never queued",
-                  o.get("refused") == [400, True, 0], detail),
-            check("with the files gone the page is told no mode can run", o.get("status") == [False] * 4, detail)]
+                  o.get("refused") == [400, True, 0], detail)]
 
 
 def film_checks(videos):

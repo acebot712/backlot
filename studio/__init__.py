@@ -2,11 +2,11 @@
 
 settings, errors, storage, media      where things live and small file helpers
 looks, elements, presets               the Looks, Elements, Presets, sizes and the prompt that actually runs
-models, installed                      the Models: what each can do, whether it is on this Mac, what a Job loads
+models                                 the Models: what each can do, whether it is on this Mac, what a Job loads
 jobs                                   the Job store, queue and worker loop
 flux, wan, ltx, llm, assembly,         runners (real ones, and the test-mode stand-ins); flux also holds the
 standins                               ComfyUI calls that wan shares
-runners                                which runner each Job type uses, chosen once
+runners                                which runner each Job type uses, and what says which Models are here, chosen once
 director, extend, edits, library,      domain: Director, Extend, Edits, the Library, Scenes, Recipes
 scenes, recipes
 pipeline                               the worker's runner table, what happens after a Job, Cancel and Quit

@@ -1,9 +1,13 @@
-"""The one place that picks real runners or test-mode stand-ins (standins.py), once at startup."""
+"""The one place that picks real runners or test-mode stand-ins (standins.py), once at startup, and with them what says
+which Models are on this Mac: the files on disk, or in test mode everything (the stand-ins need no models)."""
 import os
 
 from . import assembly, flux, llm, ltx, media, models, outline, standins, wan
-from .settings import TEST_MODE
+from .settings import CFG, LTX_MODEL, PLANNER_MODEL, TEST_MODE
 
+# STUDIO_PLANNER_MODEL points the planner at another model (see llm.py), so the planner then counts as here
+models.use(models.everything if TEST_MODE else
+           models.on_disk(CFG["models"], LTX_MODEL, PLANNER_MODEL, planner_elsewhere=bool(os.environ.get("STUDIO_PLANNER_MODEL"))))
 if TEST_MODE:
     run_image, run_video, run_extend = standins.run_image, standins.run_video, standins.run_extend
     run_assemble, move_to_trash = standins.run_assemble, standins.move_to_trash

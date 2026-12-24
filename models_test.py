@@ -4,6 +4,7 @@ are refused. Runs in this Python with a made-up answer to "what is installed": n
 Run on its own: uv run python models_test.py
 """
 import sys
+import tempfile
 from pathlib import Path
 
 APP = Path(__file__).resolve().parent
@@ -14,6 +15,7 @@ from checks import check  # noqa: E402
 HAD_SETTINGS = "studio.settings" in sys.modules  # true when the smoke test runs these checks after its own imports
 from studio import models  # noqa: E402
 PURE = HAD_SETTINGS or "studio.settings" not in sys.modules
+import model_files  # noqa: E402
 from studio.errors import Refused  # noqa: E402
 from studio.looks import STYLES  # noqa: E402
 from studio.presets import VIDEO_SIZES  # noqa: E402
@@ -126,6 +128,44 @@ def run():
                    models.offered_quality("flux", "max") == "max"))
     r.append(check("models: with the base model here, FLUX Klein offers Best detail",
                    models.can_here("flux")["qualities"] == ["draft", "fast", "max"]))
+
+    # ---- the files on disk
+    with tempfile.TemporaryDirectory() as tmp:
+        store, ltx, planner = Path(tmp) / "models", Path(tmp) / "ltx", Path(tmp) / "planner"
+        models.use(models.on_disk(store, ltx, planner))
+        keys = list(models.MODELS) + ["flux_base", "planner"]
+        here = lambda: [k for k in keys if models.here(k)]
+        put = lambda kind, name, folder=None: ((store / (folder or kind)).mkdir(parents=True, exist_ok=True),
+                                                (store / (folder or kind) / name).write_bytes(b"x"))
+        empty = here()
+        for kind, name in model_files.FILES["flux"]:
+            put(kind, name)
+        images_only, status = here(), models.status()
+        (ltx).mkdir(), (ltx / "model.safetensors").write_bytes(b"x"), (planner).mkdir(), (planner / "config.json").write_bytes(b"{}")
+        full = here()
+        r.append(check("models: the model folders say what is installed: nothing, an images install, a full install (never the base model)",
+                       empty == [] and images_only == ["flux"] and full == ["flux", "ltx", "planner"]
+                       and status["image"] is True and status["video"] is False, f"{empty} {images_only} {full}"))
+        put("diffusion_models", model_files.FINEPORN_UNET)
+        shares_encoder = models.here("fineporn")  # FLUX Klein's text encoder is here, the shared VAE is not
+        put("vae", model_files.QWEN_IMAGE_VAE)
+        r.append(check("models: a Model that shares files with another is here only when every one of its own files is",
+                       shares_encoder is False and models.here("fineporn") is True and models.here("obsession") is False))
+        for kind, name in model_files.FILES["wan"][:-1]:
+            put(kind, name)
+        most = models.here("wan")
+        put(*model_files.FILES["wan"][-1])
+        put("diffusion_models", model_files.FLUX_BASE_UNET, folder="unet")  # ComfyUI's older folder name for the same kind
+        r.append(check("models: every file of a Model must be there, in any of ComfyUI's folders for its kind",
+                       most is False and models.here("wan") is True and models.here("flux_base") is True))
+        (ltx / "model.safetensors").unlink()
+        r.append(check("models: an empty folder is not LTX-2.5, an id the studio does not have is not here, and a planner pointed elsewhere is",
+                       models.here("ltx") is False and models.here("anima") is False
+                       and models.on_disk(store, ltx, Path(tmp) / "none", planner_elsewhere=True)("planner") is True
+                       and models.on_disk(store, ltx, Path(tmp) / "none")("planner") is False))
+    listed = {k: m["files"] for k, m in models.MODELS.items()}
+    r.append(check("models: every Model but LTX-2.5 (a folder) names the files that make it installed",
+                   [k for k, f in listed.items() if not f] == ["ltx"] and listed["wan"] == model_files.FILES["wan"]))
 
     # ---- which requests may run
     models.use(models.everything)
