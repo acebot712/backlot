@@ -744,8 +744,21 @@ def fake(job, req, what):
     return {"raw": json.dumps(reply)}
 outline.ask, outline.update, outline.comfy_free = fake, (lambda *a, **k: None), (lambda: None)
 r = outline.run_outline({"id": "x", "seed": 1, "params": {"prompt": "a 12 second film: a fox finds a lantern, like a Pixar film", "seconds": None, "size": None}})
+# the Creator's own Elements: the planner here ignores the given place and calls the prop a person
+outline.mentioned = lambda prompt: [{"name": "Kit", "kind": "character"}, {"name": "Lamp", "kind": "prop"}, {"name": "Harbor", "kind": "location"}]
+story["cast"] = [{"name": "kit", "kind": "person", "spec": "a tall woman"}, {"name": "Lamp", "kind": "person", "spec": "a lamp"}]
+shots["shots"][0]["cast"] = ["Kit", "Lamp"]
+n_before = len(sent)
+g = outline.run_outline({"id": "y", "seed": 1, "params": {"prompt": "@Kit carries @Lamp across @Harbor", "seconds": 8, "size": None}})["outline"]
+story["parts"][0]["place_name"] = "The harbor"
+shots["shots"][0].update(cast=["Kit"], action="Kit lifts the Lamp.")
+g2 = outline.run_outline({"id": "z", "seed": 1, "params": {"prompt": "@Kit carries @Lamp across @Harbor", "seconds": 8, "size": None}})["outline"]
+story["parts"][0]["place_name"] = "Forest"
 d = outline.describe_style
-print("RESULT " + json.dumps({"brief": r["brief"], "seconds": r["seconds"], "look": r["outline"]["look"], "cast": r["outline"]["cast"],
+print("RESULT " + json.dumps({"own": {"cast": g["cast"], "places": g["places"], "scene_place": g["scenes"][0]["place"], "asked": sent[n_before + 1]["brief"],
+                                      "named": [[pl["name"] for pl in g2["places"]], g2["places"][0]["spec"], g2["scenes"][0]["shots"][0]["cast"]],
+                                      "lines": outline.cast_lines(g["cast"])},
+    "brief": r["brief"], "seconds": r["seconds"], "look": r["outline"]["look"], "cast": r["outline"]["cast"],
     "idea": sent[1]["brief"], "shots_brief": sent[2]["brief"],
     "styles": [d("like a 1990s Disney film"), d("a family visits Disney World"), d("the story of Laika the space dog"), d("Ghibliesque"),
                d("in the style of Hayao Miyazaki"), d("a modern Disney look"), d("Disney", True), d("soft global illumination", True)],
@@ -757,6 +770,7 @@ print("RESULT " + json.dumps({"brief": r["brief"], "seconds": r["seconds"], "loo
     line = next((l for l in r.stdout.splitlines() if l.startswith("RESULT ")), "RESULT {}")
     o, detail = json.loads(line[7:]), r.stdout[-300:] + r.stderr[-900:]
     cast = {c["name"]: c for c in o.get("cast", [])}
+    own = o.get("own") or {}
     st = o.get("styles") or [""] * 8
     low = json.dumps([o.get("look"), o.get("cast"), o.get("idea"), o.get("brief")]).lower()
     return [check("outline: the real Outline code runs, and returns what was read in the prompt with the Film's length",
@@ -770,6 +784,13 @@ print("RESULT " + json.dumps({"brief": r["brief"], "seconds": r["seconds"], "loo
                   and "hand-painted anime" in st[3] and "hayao" not in st[4].lower() and "3D animated" in st[5] and "hand-drawn" in st[6]
                   and st[7] == "soft global illumination" and o.get("kept") == ["Live-action, shot on 35mm.", "Anime. Soft greens."],
                   json.dumps([st, o.get("kept")])),
+            check("outline: the Creator's own Elements are told to the planner and used even when it ignores them",
+                  [(c["name"], c["kind"], c["spec"]) for c in own.get("cast", [])] == [("Kit", "person", ""), ("Lamp", "object", "")]
+                  and [pl["name"] for pl in own.get("places", [])] == ["Harbor"] and own.get("scene_place") == 0
+                  and own["places"][0]["spec"] == "" and "GIVEN CAST: Kit, Lamp (an object)" in own.get("asked", "")
+                  and "GIVEN PLACES: Harbor" in own.get("asked", "")
+                  and own.get("named") == [["Harbor"], "a snowy pine forest", ["Kit", "Lamp"]]
+                  and "Lamp (object): an existing object with its own reference picture" in own.get("lines", ""), json.dumps(own)[:700]),
             check("outline: each character keeps its kind, and the planner's later calls are told it",
                   [cast.get(n, {}).get("kind") for n in ("Rusty", "Bolt", "Mira", "Wisp")] == ["animal", "machine", "person", "creature"]
                   and "Rusty (animal)" in o.get("shots_brief", ""), json.dumps(o.get("cast")) + o.get("shots_brief", "")[:300])]
@@ -979,6 +1000,29 @@ def film_checks(videos):
                          and "exactly 1 character is" in words
                          and "one adult" in person and person == old_cast
                          and "Every person is an adult" in planning.STORY_SYSTEM, json.dumps(fjobs)[:600]))
+        pic = str(next((APP / ".test" / "library" / "images").glob("*.png")))
+        els = [call("/api/elements", {"name": n, "kind": k, "image": pic}) for n, k in (("Kit", "character"), ("Harbor", "location"), ("Lamp", "prop"))]
+        try:
+            own = settled({"prompt": "@Kit carries @Lamp across @Harbor at night"})
+            ojobs = {j["params"]["film"]["key"]: j for j in call("/api/jobs")["jobs"] if (j["params"].get("film") or {}).get("id") == own["id"]}
+            refs = (ojobs.get("start:0.0", {}).get("run") or {}).get("refs", [])
+            by = {e["name"]: e["image"] for e in els}
+            lamp = next((c for c in own["cast"] if c["name"] == "Lamp"), {})
+            out.append(check("film: a saved character, location and prop each join the Film with their own picture",
+                             own["status"] == "review" and not any(k.startswith(("cast:", "place:")) for k in ojobs)
+                             and set(refs) == set(by.values()) and len(refs) == 3 and refs[-1] == by["Harbor"]
+                             and [pl["name"] for pl in own["places"]] == ["Harbor"] and "local-file" in (own["places"][0]["url"] or "")
+                             and lamp.get("kind") == "object" and "local-file" in (lamp.get("url") or "")
+                             and "@" not in ojobs["start:0.0"]["run"]["prompt"], json.dumps([refs, own["places"], own["cast"]])[:600]))
+            sp = ojobs["start:0.0"]["run"]["prompt"]
+            call_delete(f"/api/elements/{els[2]['id']}")
+            out.append(check("film: a saved prop is called an object, a saved place is shown by its picture alone, and their pictures outlive the Element",
+                             "Lamp (the object shown in <ref_image_1>)" in sp and "Kit (the character shown in <ref_image_0>)" in sp
+                             and "the Creator's own place" not in sp and own["places"][0]["url"] == "/api/local-file?path=" + urllib.parse.quote(by["Harbor"])
+                             and Path(by["Lamp"]).is_file() and Path(by["Harbor"]).is_file(), sp[:400]))
+        finally:
+            for e in els:
+                http_error(lambda e=e: call_delete(f"/api/elements/{e['id']}"))  # one of them is already deleted
         for fid in made:
             call_delete(f"/api/films/{fid}")
         out.append(check("film: bad requests are refused",

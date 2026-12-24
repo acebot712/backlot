@@ -8,7 +8,8 @@ A Film record: {"id", "name", "prompt", "created", "updated",
       seconds and size are None while the Creator left them to Backlot, and are filled in when the Outline is written
   "brief": what the planner read in the prompt (outline.py), None until the Outline is written
   "approved": the Creator approved the Storyboard, "outline": see outline.py (None until written),
-  "given": {character name: image path} for cast the Creator named with @,
+  "given": {name: image path} for the cast the Creator named with @ (saved characters and props),
+  "given_places": {name: image path} for the saved locations they named,
   "steps": {step key: {"job": the Job making it, "file": its result once done, "tries": n}}, "video": the joined film}
 Every step is an ordinary Job (image, video, assemble) carrying params["film"] = {"id", "key"}, and all of a Film's Jobs
 form one Workflow. A Film is driven from its record alone: advance() queues whatever is unblocked, so a failed step, a
@@ -18,7 +19,9 @@ import json
 import re
 import threading
 import time
+import urllib.parse
 import uuid
+from pathlib import Path
 
 from .elements import mentioned
 from .errors import Refused
@@ -88,7 +91,8 @@ def counted(cast):
 def point_at(caption, cast, offset):
     """Name each character's reference image where the caption first mentions them."""
     for k, c in enumerate(cast):
-        tag = f"{c['name']} (the character shown in <ref_image_{k + offset}>)"
+        what = "character" if c.get("kind", "person") == "person" else c["kind"]
+        tag = f"{c['name']} (the {what} shown in <ref_image_{k + offset}>)"
         pat = re.compile(rf"\b{re.escape(c['name'])}\b")
         caption = pat.sub(tag, caption, count=1) if pat.search(caption) else caption.rstrip(" .") + f". Featuring {tag}."
     return caption
@@ -123,9 +127,10 @@ def start_prompt(film, sc, shot):
     o = film["outline"]
     cast = cast_of(film, shot["cast"])
     place = o["places"][sc["place"]]
+    words = "" if given_place(film, sc["place"]) else place["spec"]  # the Creator's own place is shown by its picture alone
     return (f"{shot['size'].capitalize()} shot. {point_at(shot['start'], cast, 0)} {specs(cast)} {counted(cast)} "
             f"The place is {place['name']}, the one shown in <ref_image_{len(cast)}>, seen from the position this shot describes: "
-            f"{place['spec']} {sc['light']}. {o['look']}")
+            f"{words} {sc['light']}. {o['look']}")
 
 
 def end_prompt(film, sc, shot):
@@ -149,13 +154,15 @@ def step_list(film):
         if c["name"] not in film["given"]:
             steps.append({"key": f"cast:{i}", "kind": "cast", "phase": "draw", "deps": [], "group": "Cast and places", "label": c["name"], "i": i})
     for i, pl in enumerate(o["places"]):
-        steps.append({"key": f"place:{i}", "kind": "place", "phase": "draw", "deps": [], "group": "Cast and places", "label": pl["name"], "i": i})
+        if not given_place(film, i):
+            steps.append({"key": f"place:{i}", "kind": "place", "phase": "draw", "deps": [], "group": "Cast and places", "label": pl["name"], "i": i})
     names = [c["name"] for c in o["cast"]]
     videos = []
     for s, sc in enumerate(o["scenes"]):
         for n, shot in enumerate(sc["shots"]):
             at, group = f"{s}.{n}", f"Scene {s + 1}: {sc['title']}"
-            deps = [f"place:{sc['place']}"] + [f"cast:{names.index(x)}" for x in shot["cast"] if x not in film["given"]]
+            deps = ([] if given_place(film, sc["place"]) else [f"place:{sc['place']}"]) + [
+                f"cast:{names.index(x)}" for x in shot["cast"] if x not in film["given"]]
             steps.append({"key": f"start:{at}", "kind": "start", "phase": "draw", "deps": deps, "group": group,
                           "label": f"Shot {n + 1} first frame", "s": s, "n": n})
             vdeps = [f"start:{at}"]
@@ -173,6 +180,29 @@ def step_list(film):
 def image_of(film, key):
     """The picture a finished draw step made, as a path; a given character's picture is its Element's."""
     return str(IMAGE_DIR / film["steps"][key]["file"])
+
+
+def local_url(path):
+    """The page's URL for an Element's picture (served by /api/local-file)."""
+    return "/api/local-file?path=" + urllib.parse.quote(str(path))
+
+
+def holds(path):
+    """Whether a Film uses this picture of one of the Creator's Elements. Its frames are drawn from it for as long as
+    the Film exists, so the file must outlive the Element."""
+    f = Path(path).resolve()
+    with flock:
+        used = [p for film in films.values() for p in [*film["given"].values(), *film.get("given_places", {}).values()]]
+    return any(Path(p).resolve() == f for p in used)
+
+
+def given_place(film, i):
+    """The picture of the Creator's own saved location for place i, or None when the studio draws that place."""
+    return film.get("given_places", {}).get(film["outline"]["places"][i]["name"])
+
+
+def place_image(film, i):
+    return given_place(film, i) or image_of(film, f"place:{i}")
 
 
 def cast_images(film, names):
@@ -204,7 +234,7 @@ def queue_step(film, st, workflow):
     shot = sc["shots"][st["n"]]
     at = f"{st['s']}.{st['n']}"
     if kind == "start":
-        return image(start_prompt(film, sc, shot), cast_images(film, shot["cast"]) + [image_of(film, f"place:{sc['place']}")],
+        return image(start_prompt(film, sc, shot), cast_images(film, shot["cast"]) + [place_image(film, sc["place"])],
                      set_["size"], "draft")
     if kind == "end":
         return image(end_prompt(film, sc, shot), [image_of(film, f"start:{at}")] + cast_images(film, shot["cast"]),
@@ -331,7 +361,8 @@ def create(prompt, settings, name=""):
     now = time.time()
     film = {"id": uuid.uuid4().hex, "name": name.strip()[:120], "prompt": prompt.strip(), "created": now, "updated": now,
             "status": "planning", "error": "", "settings": settings, "approved": False, "outline": None, "brief": None,
-            "given": {e["name"]: e["image"] for e in mentioned(prompt) if e["kind"] == "character"}, "steps": {}, "video": None}
+            "given": {e["name"]: e["image"] for e in mentioned(prompt) if e["kind"] in ("character", "prop")},
+            "given_places": {e["name"]: e["image"] for e in mentioned(prompt) if e["kind"] == "location"}, "steps": {}, "video": None}
     with flock:
         films[film["id"]] = film
     advance(film)
@@ -494,9 +525,10 @@ def film_view(film):
                                   video_state=state(f"video:{at}")))
             scenes.append({"title": sc["title"], "summary": sc["summary"], "place": o["places"][sc["place"]]["name"],
                            "seconds": sc["seconds"], "shots": shots})
-        cast = [dict(c, url=(f"/api/local-file?path={film['given'][c['name']]}" if c["name"] in film["given"] else url(f"cast:{i}")))
+        cast = [dict(c, url=(local_url(film["given"][c["name"]]) if c["name"] in film["given"] else url(f"cast:{i}")))
                 for i, c in enumerate(o["cast"])]
-        places = [dict(pl, url=url(f"place:{i}")) for i, pl in enumerate(o["places"])]
+        places = [dict(pl, url=local_url(given_place(film, i)) if given_place(film, i) else url(f"place:{i}"))
+                  for i, pl in enumerate(o["places"])]
         return dict(v, outline={k: o[k] for k in ("title", "logline", "look")}, scenes=scenes, cast=cast, places=places,
                     counts={"shots": vids[1], "seconds": sum(sc["seconds"] for sc in o["scenes"]), "frames": frames, "videos": vids})
 

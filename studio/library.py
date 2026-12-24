@@ -5,7 +5,7 @@ import urllib.parse
 import uuid
 from pathlib import Path
 
-from . import media
+from . import films, media
 from .director import is_continue
 from .errors import Refused
 from .jobs import jobs, lock, save_state
@@ -38,7 +38,7 @@ def list_uploads():
 
 
 def _in_use(path):
-    """Whether a Job that is queued or running reads this image file."""
+    """Whether a Job that is queued or running reads this image file, or a Film was made with it."""
     f = Path(path).resolve()
 
     def reads(job):
@@ -49,7 +49,8 @@ def _in_use(path):
                 found += d.get(k) or []
         return any(x and Path(x).resolve() == f for x in found if isinstance(x, str))
     with lock:
-        return any(j["status"] in ("queued", "running") and reads(j) for j in jobs.values())
+        queued = any(j["status"] in ("queued", "running") and reads(j) for j in jobs.values())
+    return queued or films.holds(f)
 
 
 def delete_upload(path):

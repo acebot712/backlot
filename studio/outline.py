@@ -62,9 +62,10 @@ STORY_SYSTEM = f"""You are the writer and director of a short film made by AI im
 RULES
 - Write exactly the number of parts asked for. Each part is one place and one unbroken stretch of time. Reuse the same place_name, spelled the same, whenever the story returns to a place.
 - Give the story a beginning, a turn and an ending the pictures can show without words. Prefer action and reaction to talk.
-- Two to four characters unless the idea asks for more. Every person is an adult unless the idea says otherwise. A character keeps its kind: an animal in the idea is that animal, with its own body and the way it stands and moves, wearing nothing unless the idea says so, never a person in costume. Characters named in GIVEN CAST already exist: list them in cast with exactly that name and an empty spec.
+- Two to four characters unless the idea asks for more. Every person is an adult unless the idea says otherwise. A character keeps its kind: an animal in the idea is that animal, with its own body and the way it stands and moves, wearing nothing unless the idea says so, never a person in costume. A name in GIVEN CAST marked (an object) is a thing, with kind object. Characters named in GIVEN CAST already exist: list them in cast with exactly that name and an empty spec.
 - Keep every subject, place and event the idea gives. Decide everything left open.
 - A studio, film or series the idea mentions is a request for a visual style only. Invent your own characters, places and story; never use the characters, titles or places of an existing film or series.
+- Places named in GIVEN PLACES already exist, each with its own picture. Set the parts that happen there in them, using exactly that place_name, and use every given place at least once.
 - Lines under STATED BY THE WRITER are fixed for the whole film: the look sentence keeps the stated MEDIUM and LOOK in the writer's words, and every part's light follows a stated LIGHT."""
 BEATS_NOTE = ("\nThis film is long, so each part here is a story BEAT covering several scenes, not one scene: give title and summary "
               "(4 to 6 sentences), and leave place_name, place and light as empty strings.")
@@ -73,7 +74,7 @@ SCENES_SYSTEM = f"""You are the writer of one stretch of a short film. From the 
 {{"parts": [{{"title": "2 to 5 words", "place_name": "1 to 3 words", "place": "under 40 words: the empty location, its layout and two or three anchor objects. No people.", "light": "time of day and light, under 12 words", "summary": "2 or 3 sentences: what happens here, in order, and how it ends"}}]}}
 RULES
 - Write exactly the number of parts asked for. Each part is one place and one unbroken stretch of time.
-- Use only the characters in CAST, by exactly those names. Reuse a place_name from KNOWN PLACES, spelled the same, when the story is there again.
+- Use only the characters in CAST, by exactly those names. Reuse a place_name from KNOWN PLACES, spelled the same, when the story is there again. A place marked (the writer's own) exists already with its own picture: set a scene there wherever the story allows.
 - Pick up from WHAT CAME BEFORE and end where this beat's summary ends."""
 SHOTS_SYSTEM = f"""You are the director of one scene of a short film. Each shot is made in two steps: an image model draws its first frame, then a video model animates that frame for a few seconds. Break the scene into shots.
 {JSON_RULES}
@@ -258,7 +259,7 @@ def cast_kind(said):
     return kind if kind in CAST_KINDS else KIND_WORDS.get(kind, "creature" if kind else "person")
 
 
-def clean_story(d, n, given, beats):
+def clean_story(d, n, given, beats, objects=()):
     parts = clean_parts(d, n, beats)
     cast = []
     for c in d.get("cast") or []:
@@ -267,10 +268,11 @@ def clean_story(d, n, given, beats):
             cast.append({"name": name, "kind": cast_kind(c.get("kind")), "spec": text(describe_style(text(c.get("spec"), 320)), 320)})
     for name in given:  # an Element the Creator named is always in the cast, under its own name and picture
         hit = next((c for c in cast if c["name"].lower() == name.lower()), None)
+        kind = "object" if name in objects else (hit or {}).get("kind", "person")  # a saved prop is a thing, whatever the planner wrote
         if hit:
-            hit.update(name=name, spec="")
+            hit.update(name=name, kind=kind, spec="")
         else:
-            cast.append({"name": name, "kind": "person", "spec": ""})
+            cast.append({"name": name, "kind": kind, "spec": ""})
     if not parts or not cast or not text(d.get("look")):
         return None
     return {"title": text(d.get("title"), 80) or "Untitled film", "logline": text(d.get("logline"), 300),
@@ -296,8 +298,9 @@ def clean_shots(d, n, seconds, names):
         camera = text(s.get("camera"), 40).lower()
         size = text(s.get("size"), 40).lower()
         cast = [known[str(x).lower()] for x in s.get("cast") or [] if str(x).lower() in known]
-        # a character named in the first frame is in the shot, whatever the cast list says
-        cast += [x for x in names if x not in cast and re.search(rf"\b{re.escape(x)}\b", text(s.get("start")), re.I)]
+        # a character or prop the Shot names is in the shot, whatever the cast list says
+        said = " ".join(text(s.get(k)) for k in ("start", "action", "end"))
+        cast += [x for x in names if x not in cast and re.search(rf"\b{re.escape(x)}\b", said, re.I)]
         shots.append({"seconds": s.get("seconds"), "size": size if size in SIZES else "medium",
                       "camera": camera if camera in CAMERAS else "static frame", "cast": cast[:4],
                       "start": text(describe_style(text(s.get("start")))), "action": text(s.get("action"), 400),
@@ -319,21 +322,47 @@ def scene_count(seconds):
 
 
 def cast_lines(cast):
-    return "\n".join(f"- {c['name']} ({c.get('kind', 'person')}): {c['spec'] or 'an existing character with its own reference picture'}"
-                     for c in cast)
+    def known(c):  # one of the Creator's own Elements: it has a picture, so it needs no description
+        return f"an existing {'character' if c.get('kind', 'person') == 'person' else c['kind']} with its own reference picture"
+    return "\n".join(f"- {c['name']} ({c.get('kind', 'person')}): {c['spec'] or known(c)}" for c in cast)
+
+
+def place_key(name):
+    """A place name for comparing: "The Harbor" and "harbor" are one place."""
+    return re.sub(r"^(?:the|a|an) ", "", re.sub(r"[^a-z0-9 ]+", "", name.lower()).strip())
 
 
 def add_scenes(outline, parts, seconds):
     """Turn planned parts into Scenes of the Outline, sharing one place record per place name."""
     each = max(SHOT_MIN, round(seconds / max(len(parts), 1)))
     for p in parts:
-        key = (p["place_name"] or p["title"]).lower()
-        i = next((i for i, x in enumerate(outline["places"]) if x["name"].lower() == key), None)
+        key = place_key(p["place_name"] or p["title"])
+        i = next((i for i, x in enumerate(outline["places"]) if place_key(x["name"]) == key), None)
         if i is None:
             outline["places"].append({"name": p["place_name"] or p["title"], "spec": p["place"]})
             i = len(outline["places"]) - 1
+        elif not outline["places"][i]["spec"]:  # a given place: the planner's words for it help it plan the Shots there
+            outline["places"][i]["spec"] = p["place"]  # (the pictures show the Creator's own picture, not these words)
         outline["scenes"].append({"title": p["title"], "place": i, "light": p["light"], "summary": p["summary"],
                                   "seconds": each, "shots": []})
+
+
+def use_given_places(outline, names):
+    """A place the Creator named with @ that no Scene is set in takes the first Scene set in a place the studio would
+    have drawn. With more given places than such Scenes, the ones left over stay listed on the Film, unused. Places the
+    studio would have drawn that no Scene is set in any more are dropped."""
+    given = {place_key(x) for x in names}
+    is_given = lambda i: place_key(outline["places"][i]["name"]) in given
+    for i in range(len(outline["places"])):
+        if is_given(i) and not any(sc["place"] == i for sc in outline["scenes"]):
+            free = next((sc for sc in outline["scenes"] if not is_given(sc["place"])), None)
+            if free:
+                free["place"] = i
+    used = {sc["place"] for sc in outline["scenes"]}
+    keep = [i for i in range(len(outline["places"])) if i in used or is_given(i)]
+    outline["places"] = [outline["places"][i] for i in keep]
+    for sc in outline["scenes"]:
+        sc["place"] = keep.index(sc["place"])
 
 
 def run_outline(job):
@@ -346,25 +375,29 @@ def run_outline(job):
     idea = describe_style(idea)  # from here on the planner works from the style, not from a studio's name
     seconds, size = settle(p, brief)
     wishes = stated_lines(brief)
-    given = [e["name"] for e in mentioned(p["prompt"]) if e["kind"] == "character"]
+    named = mentioned(p["prompt"])  # the Creator's saved Elements: characters and props join the cast, locations are places
+    given = [e["name"] for e in named if e["kind"] in ("character", "prop")]
+    objects = [e["name"] for e in named if e["kind"] == "prop"]
+    own_places = [e["name"] for e in named if e["kind"] == "location"]
     n = scene_count(seconds)
     beats = n > PART_LIMIT
     n_parts = min(math.ceil(n / PART_LIMIT), 2 * PART_LIMIT) if beats else n
     update(job["id"], stage="Writing the story", progress=0.02)
     asked = (f"IDEA: {idea}\nLENGTH: {seconds} seconds\nPARTS: exactly {n_parts}"
-             + (f"\nGIVEN CAST: {', '.join(given)}" if given else "") + wishes)
+             + (f"\nGIVEN CAST: {', '.join(x + (' (an object)' if x in objects else '') for x in given)}" if given else "")
+             + (f"\nGIVEN PLACES: {', '.join(own_places)}" if own_places else "") + wishes)
     story = ask_json(job, STORY_SYSTEM + (BEATS_NOTE if beats else ""), asked,
-                     lambda d: clean_story(d, n_parts, given, beats), "Story")
+                     lambda d: clean_story(d, n_parts, given, beats, objects), "Story")
     outline = {"title": story["title"], "logline": story["logline"], "look": keep_stated(describe_style(story["look"]), brief),
                "cast": story["cast"],
-               "places": [], "scenes": []}
+               "places": [{"name": x, "spec": ""} for x in own_places], "scenes": []}
     film = f"FILM: {outline['title']}. {outline['logline']}\nLOOK: {outline['look']}\nCAST:\n{cast_lines(outline['cast'])}{wishes}"
     if beats:
         before = "The film begins here."
         for i, beat in enumerate(story["parts"]):
             update(job["id"], stage=f"Writing the scenes of part {i + 1} of {len(story['parts'])}", progress=0.05 + 0.25 * i / len(story["parts"]))
             k = min(max(1, round(n / len(story["parts"]))), PART_LIMIT + 2)
-            known = ", ".join(x["name"] for x in outline["places"]) or "none yet"
+            known = ", ".join(x["name"] + (" (the writer's own)" if x["name"] in own_places else "") for x in outline["places"]) or "none yet"
             parts = ask_json(job, SCENES_SYSTEM, f"{film}\nKNOWN PLACES: {known}\nWHAT CAME BEFORE: {before}\n"
                              f"THIS BEAT: {beat['title']}. {beat['summary']}\nPARTS: exactly {k}",
                              lambda d, k=k: clean_parts(d, k), "Scenes")
@@ -372,6 +405,7 @@ def run_outline(job):
             before = parts[-1]["summary"]
     else:
         add_scenes(outline, story["parts"], seconds)
+    use_given_places(outline, own_places)
     names = [c["name"] for c in outline["cast"]]
     before, total = "The film begins here.", len(outline["scenes"])
     for i, sc in enumerate(outline["scenes"]):

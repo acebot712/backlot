@@ -67,7 +67,7 @@ export function setMode(m) {
 document.querySelectorAll('#modes button').forEach(b => b.onclick = () => setMode(b.dataset.m));
 
 function placeholder() {
-  if (mode === 'film') return 'Describe the film in your own words. Say as much or as little as you like: the story, the look, how long, the light, the camera. Backlot works out the rest. @Name uses a saved character.';
+  if (mode === 'film') return 'Describe the film in your own words. Say as much or as little as you like: the story, the look, how long, the light, the camera. Backlot works out the rest. @Name uses a saved character, place or prop.';
   if (mode === 'image') return can().refs ? 'What do you want to see? Describe it in your own words, or tap an idea below.'
                                           : 'What do you want to see? This model reads text only: describe it, or list tags.';
   return can().sound ? 'What happens in the clip? Say what moves, and what we hear.' : 'What happens in the clip? Say what moves. This model makes silent clips.';
@@ -160,7 +160,7 @@ function filmShapePop(el) {
 function setFilmShape(a) { S.film.aspect = a; drawComposer(); closePop(); }
 function drawFilmBar() {
   const s = S.video;
-  let h = `<button class="chip ic" title="Saved characters (type @)" onclick="app.openLib('elements')">${ic('at')}</button><span class="sep"></span>`;
+  let h = `<button class="chip ic" title="Saved characters, places and props (type @)" onclick="app.openLib('elements')">${ic('at')}</button><span class="sep"></span>`;
   const a = S.film.aspect;
   h += `<button class="chip ${a ? 'set' : ''}" onclick="app.filmShapePop(this)" title="The film's shape. Auto follows your prompt.">${arIcon(a || '16:9')}<span class="lbl">${a ? shapeName(a) : 'Auto shape'}</span></button>`;
   h += chip('filmLengthPop(this)', 'clock', S.film.seconds ? filmLength(S.film.seconds) : 'Auto length', !!S.film.seconds, 'How long the film is. Auto follows your prompt.');
