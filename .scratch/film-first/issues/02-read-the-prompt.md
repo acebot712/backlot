@@ -8,10 +8,20 @@
 
 Spec: `.scratch/film-first/spec.md`
 
-- [ ] `{"prompt": "..."}` alone starts a Film
-- [ ] A length in the prompt sets the Film's length; a chip set by the Creator beats it; with neither, a story is 20 s
-- [ ] A shape in the prompt (vertical, widescreen, square) sets the size
-- [ ] Stated light, camera and pacing appear in the story and Shot prompts as requirements
-- [ ] The Film view carries `brief`, and the page shows what was read
-- [ ] Smoke test: canned brief in the stand-in, precedence of chip over prompt over default
+- [x] `{"prompt": "..."}` alone starts a Film
+- [x] A length in the prompt sets the Film's length; a chip set by the Creator beats it; with neither, a story is 20 s
+- [x] A shape in the prompt (vertical, widescreen, square) sets the size
+- [x] Stated light, camera and pacing appear in the story and Shot prompts as requirements
+- [x] The Film view carries `brief`, and the page shows what was read
+- [x] Smoke test: canned brief in the stand-in, precedence of chip over prompt over default
 - [ ] Real planner tried on five fixed prompts, results in this file
+
+## Comments
+
+Built 2026-12-23, stand-ins only so far. The real planner has not read a prompt yet, so the last box stays open.
+
+- `studio/outline.py`: `BRIEF_SYSTEM` and `read_brief` (one planner call before the story; a reply that cannot be read does not stop the Film), `stated(prompt)` (length and shape read by pattern, for wordings that cannot mean anything else; it wins over the planner's reading), `clean_brief`, `settle(asked, brief)` (the Creator's setting, else the prompt, else 20 s and 16:9; 5 s for one moment) and `stated_lines` (the stated medium, look, light, camera and pacing, added to the story brief and to every later call).
+- `run_outline` returns `brief`, `seconds` and `size` with the Outline; `films.job_ended` puts them on the Film. `settings.seconds` and `settings.size` are null until then.
+- `POST /api/films`: `seconds` and `size` are optional (null is Auto). The Film view has `brief`.
+- Page: the Film bar's shape and length chips start at Auto; the Films panel shows "From your prompt: ..." under the look.
+- Not done here: the stated medium is passed on but the system prompts still say "animated film" (ticket 03); `one_moment` only shortens the default length to 5 s (ticket 06 plans the single Shot).

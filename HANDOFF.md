@@ -76,6 +76,7 @@ Updated 2026-12-23. Model setup, measured timings and commands below the app lay
 
 ## Film first (2026-12-23)
 - The owner wants Film to be the one way to make planned video, from a single prompt, with Director folded into it. Spec and tickets: `.scratch/film-first/` (01 done; 02 to 09 open; 08 removes Director's tab and needs the owner's go-ahead).
+- Ticket 02 built (stand-ins only): a Film needs only a prompt. The planner first reads what the prompt states (`outline.read_brief`: length, shape, medium, look, light, camera, pacing, one moment); a set chip beats the prompt, the prompt beats the default (20 s, 16:9). `POST /api/films` takes `seconds` and `size` as optional and the Film view carries `brief`. Not yet tried on the real planner.
 - First real Film: 10 s, 2 Shots, 480p Preview on LTX-2.5, 776 s end to end (Outline 42 s, cast picture 118 s with the first load, place 87 s, first frames about 70 s each, videos about 190 s each, join 3 s). About 4.4 minutes per 5 s Shot. Faults and what was good are in ticket 01's comments.
 
 ## Improve (2026-12-23)

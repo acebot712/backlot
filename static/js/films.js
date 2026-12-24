@@ -36,6 +36,12 @@ function draw(force = false) {
   if (d.querySelector('.db')) d.querySelector('.db').scrollTop = top;
 }
 const mins = s => s < 90 ? `${s} s` : `${Math.round(s / 6) / 10} min`;
+// What Backlot read in the prompt, as short pieces; '' when the prompt stated nothing about how to make the film.
+function briefLine(f) {
+  const b = f.brief; if (!b) return '';
+  const got = [b.seconds && mins(b.seconds), b.shape, b.medium, b.look, b.light, b.camera, b.pacing, b.one_moment && 'one moment'].filter(Boolean);
+  return got.length ? `<p class="muted">From your prompt: ${got.map(esc).join(' · ')}</p>` : '';
+}
 function progress(f) {
   const c = f.counts;
   if (!c.shots) return STATUS[f.status];
@@ -75,7 +81,7 @@ function detail(f) {
       <div class="fsec"><div class="fstatus">${esc(progress(f))}</div>${f.error ? `<p class="ferr">${esc(f.error)}</p>` : ''}
         <div class="row">${act}<button class="btn ghost" style="margin-left:auto" onclick="app.deleteFilm('${f.id}')">${ic('trash', 'sm')}Delete film</button></div></div>
       ${f.video ? `<div class="fsec"><video class="ffilm" src="${f.video}" controls playsinline></video></div>` : ''}
-      ${o ? `<div class="fsec"><p>${esc(o.logline)}</p><p class="muted">${esc(o.look)}</p></div><div class="fthumbs">${thumbs}</div>` : `<div class="qempty">${esc(f.prompt)}</div>`}
+      ${o ? `<div class="fsec"><p>${esc(o.logline)}</p><p class="muted">${esc(o.look)}</p>${briefLine(f)}</div><div class="fthumbs">${thumbs}</div>` : `<div class="qempty">${esc(f.prompt)}</div>`}
       ${f.scenes.map((sc, s) => `<div class="fsec"><h4>Scene ${s + 1}: ${esc(sc.title)} <small>${esc(sc.place)} · ${mins(sc.seconds)}</small></h4><p class="muted">${esc(sc.summary)}</p></div>
         <div class="fgrid">${sc.shots.map((shot, n) => shotCard(f, s, n, shot)).join('')}</div>`).join('')}
     </div>`;

@@ -1,4 +1,8 @@
-"""The Outline of a Film: the local planner writes a story, its Scenes and each Scene's Shots, one small call at a time.
+"""The Outline of a Film: the local planner reads the prompt for what the Creator stated (the brief), then writes a
+story, its Scenes and each Scene's Shots, one small call at a time.
+
+A brief: {"seconds": int or None, "shape": an aspect or None, "medium", "look", "light", "camera", "pacing": the
+Creator's own words or "", "one_moment": bool}. None and "" mean the prompt did not say, and Backlot decides.
 
 An Outline: {"title", "logline", "look", "cast": [{"name", "spec"}], "places": [{"name", "spec"}],
   "scenes": [{"title", "place": index into places, "light", "summary", "seconds",
@@ -22,8 +26,25 @@ PART_LIMIT = 10  # most Scenes (or story beats) the planner is asked for in one 
 CAMERAS = ["static frame", "slow push in", "pull back", "pan left", "pan right", "tilt up", "tilt down",
            "tracking alongside", "orbit left", "orbit right", "crane up", "handheld follow"]
 SIZES = ["wide", "full", "medium", "close-up", "extreme close-up"]
+DEFAULT_SECONDS = 20  # a story's length when neither the Creator nor the prompt gives one: about five Shots
+MIN_SECONDS, MAX_SECONDS = 4, 3 * 60 * 60
+SHAPES = ("16:9", "9:16", "1:1", "4:3", "3:4", "21:9")
+STATED = (("MEDIUM", "medium"), ("LOOK", "look"), ("LIGHT", "light"), ("CAMERA", "camera"), ("PACING", "pacing"))
 
 JSON_RULES = "Reply with ONLY one JSON object: no Markdown fences, no commentary, double quotes, no trailing commas. All prose in English."
+BRIEF_SYSTEM = f"""You read an idea for a film and note only what its writer STATED about how the film should be made. You never invent or decide anything.
+{JSON_RULES}
+{{"seconds": null, "shape": null, "medium": "", "look": "", "light": "", "camera": "", "pacing": "", "one_moment": false}}
+RULES
+- seconds: the length of the whole film as a whole number of seconds, only when the idea gives one ("two minutes" is 120, "a 10 second clip" is 10). Time that passes inside the story ("a minute later") is not the film's length. Otherwise null.
+- shape: one of "16:9", "9:16", "1:1", "4:3", "3:4", "21:9", only when the idea asks for one: vertical, portrait format or made for phones is "9:16"; widescreen or landscape is "16:9"; square format is "1:1"; cinemascope or ultra wide is "21:9". Otherwise null.
+- medium: the kind of picture asked for, in the writer's words, such as "anime", "3D animated", "hand-drawn animation", "stop motion", "live action", "photorealistic". Empty when not said.
+- look: any visual style, palette or era asked for, in the writer's words. Empty when not said.
+- light: any lighting or time of day asked for the whole film. Empty when not said.
+- camera: any camera style or movement asked for the whole film. Empty when not said.
+- pacing: any tempo asked for, such as "slow and quiet" or "fast cuts". Empty when not said.
+- one_moment: true only when the idea is a single continuous moment in one place, with no change of scene. false for a story with several events or places.
+Copy the writer's words. An empty string or null is the right answer whenever the idea does not say."""
 STORY_SYSTEM = f"""You are the writer and director of a short animated film made by AI image and video models. From the idea and the length, write the story plan.
 {JSON_RULES}
 {{
@@ -37,7 +58,8 @@ RULES
 - Write exactly the number of parts asked for. Each part is one place and one unbroken stretch of time. Reuse the same place_name, spelled the same, whenever the story returns to a place.
 - Give the story a beginning, a turn and an ending the pictures can show without words. Prefer action and reaction to talk.
 - Two to four characters unless the idea asks for more. Every character is an adult unless the idea says otherwise. Characters named in GIVEN CAST already exist: list them in cast with exactly that name and an empty spec.
-- Keep every subject, place and event the idea gives. Decide everything left open."""
+- Keep every subject, place and event the idea gives. Decide everything left open.
+- Lines under STATED BY THE WRITER are fixed for the whole film: the look sentence keeps the stated MEDIUM and LOOK in the writer's words, and every part's light follows a stated LIGHT."""
 BEATS_NOTE = ("\nThis film is long, so each part here is a story BEAT covering several scenes, not one scene: give title and summary "
               "(4 to 6 sentences), and leave place_name, place and light as empty strings.")
 SCENES_SYSTEM = f"""You are the writer of one stretch of a short animated film. From the film's plan and this beat's summary, write the scenes of this beat.
@@ -58,7 +80,8 @@ RULES
 - action: only motion, in time order, as one or two beats ("she takes two steps, then raises the lantern"). Say who moves and where to. Do not describe appearance or the place again.
 - end: leave it as an empty string, except when the scene needs this shot to finish on an exact picture (a reveal, an object now in a hand, a door now open). Then write the LAST frame in under 40 words: the same framing and camera position as start, with only that one change.
 - Each shot is a new camera setup on the same place. Vary the shot size from one shot to the next, keep each character on the same side of the frame through the scene, and open the scene with a wide shot that shows where everyone is.
-- Use only the characters in CAST, by exactly those names. A shot of the place alone has an empty cast."""
+- Use only the characters in CAST, by exactly those names. A shot of the place alone has an empty cast.
+- When the film has a stated CAMERA or PACING, follow it in every shot that allows it, still choosing camera from the list."""
 
 
 def parse_json(text):
@@ -87,6 +110,74 @@ def ask_json(job, system, brief, check, what, tries=3):
         if got is not None:
             return got
     raise RuntimeError(f"{what}: the planner did not return a usable plan after {tries} tries. Its last reply began: {raw.strip()[:300]}")
+
+
+UNIT_SECONDS = {"s": 1, "sec": 1, "second": 1, "min": 60, "minute": 60, "hr": 3600, "hour": 3600}
+FILM_WORDS = r"(?:film|movie|clip|video|short|episode|animation|anime|cartoon|piece|reel|trailer|long|runtime)"
+UNITS = r"(seconds?|secs?|minutes?|mins?|hours?|hrs?)"
+SHAPE_WORDS = ((r"\b(9:16|16:9|1:1|4:3|3:4|21:9)\b", None),
+               (r"\bvertical(?:ly)?\b|\bportrait (?:mode|format|orientation|video|film)\b|\bfor (?:phones?|tiktok|reels|shorts)\b", "9:16"),
+               (r"\bwide ?screen\b|\blandscape (?:mode|format|orientation|video|film)\b", "16:9"),
+               (r"\bsquare (?:format|video|film|frame|aspect|crop)\b", "1:1"),
+               (r"\bcinemascope\b|\bultra[ -]?wide\b|\banamorphic\b", "21:9"))
+
+
+def stated(prompt):
+    """What a prompt says outright about length and shape, read without the planner: {"seconds", "shape"}, None for
+    each it does not give. Only wordings that cannot mean anything else count ("a 2 minute film", "90 seconds long",
+    "runtime: 45 seconds", "vertical", "9:16"); time passing inside the story ("a minute later") does not."""
+    s = prompt.lower()
+    between = r"(?:[ -](?!later|after|before|into|ago|until|in|of|the|and|then)[a-z0-9:]+){0,2}"  # "40 second vertical film"
+    m = (re.search(rf"(\d+(?:\.\d+)?)[ -]?{UNITS}{between}[ -]{FILM_WORDS}\b", s)
+         or re.search(rf"\b(?:length|duration|runtime|lasting|lasts|runs for)\b\W{{0,6}}(?:of |about |around )?(\d+(?:\.\d+)?)[ -]?{UNITS}\b", s))
+    seconds = None
+    if m:
+        unit = re.sub(r"s$", "", m.group(2)) if m.group(2) not in ("s",) else "s"
+        seconds = round(float(m.group(1)) * UNIT_SECONDS.get(unit, 1))
+    shape = None
+    for pattern, value in SHAPE_WORDS:
+        hit = re.search(pattern, s)
+        if hit:
+            shape = value or hit.group(1)
+            break
+    return {"seconds": seconds, "shape": shape}
+
+
+def clean_brief(d, prompt=""):
+    """A brief in its fixed shape. What the prompt says outright (stated) wins over what the planner made of it."""
+    said = stated(prompt)
+    try:
+        seconds = said["seconds"] or (round(float(d.get("seconds"))) if d.get("seconds") not in (None, "", False) else None)
+    except (TypeError, ValueError):
+        seconds = None
+    shape = said["shape"] or (d.get("shape") if d.get("shape") in SHAPES else None)
+    brief = {"seconds": min(MAX_SECONDS, max(MIN_SECONDS, seconds)) if seconds else None, "shape": shape,
+             "one_moment": d.get("one_moment") is True}
+    for _, key in STATED:
+        brief[key] = text(d.get(key), 200)
+    return brief
+
+
+def settle(asked, brief):
+    """The Film's (seconds, size): what the Creator set, else what the prompt stated, else Backlot's default."""
+    seconds = asked.get("seconds") or brief["seconds"] or (SHOT_MAX if brief["one_moment"] else DEFAULT_SECONDS)
+    return int(seconds), asked.get("size") or brief["shape"] or "16:9"
+
+
+def stated_lines(brief):
+    """The brief's stated wishes as lines for the planner's later calls; "" when the prompt stated none."""
+    rows = [f"{label}: {brief[key]}" for label, key in STATED if brief.get(key)]
+    return "\nSTATED BY THE WRITER (fixed for the whole film):\n" + "\n".join(rows) if rows else ""
+
+
+def read_brief(job, prompt):
+    """Ask the planner what the prompt states. A reply that cannot be read costs nothing: the Film goes on with what
+    the prompt says outright and Backlot decides the rest."""
+    try:
+        d = ask_json(job, BRIEF_SYSTEM, f"IDEA: {prompt}", lambda d: d or None, "Reading the prompt", tries=2)
+    except RuntimeError:
+        d = {}
+    return clean_brief(d, prompt)
 
 
 def text(v, limit=600):
@@ -182,19 +273,23 @@ def run_outline(job):
     """Write a Film's Outline: the story, then (for a long film) each beat's Scenes, then each Scene's Shots."""
     p = job["params"]
     comfy_free()  # the planner needs GPU memory too
-    seconds, idea = int(p["seconds"]), plain_names(p["prompt"])
+    idea = plain_names(p["prompt"])
+    update(job["id"], stage="Reading your prompt", progress=0.01)
+    brief = read_brief(job, idea)
+    seconds, size = settle(p, brief)
+    wishes = stated_lines(brief)
     given = [e["name"] for e in mentioned(p["prompt"]) if e["kind"] == "character"]
     n = scene_count(seconds)
     beats = n > PART_LIMIT
     n_parts = min(math.ceil(n / PART_LIMIT), 2 * PART_LIMIT) if beats else n
     update(job["id"], stage="Writing the story", progress=0.02)
     brief = (f"IDEA: {idea}\nLENGTH: {seconds} seconds\nPARTS: exactly {n_parts}"
-             + (f"\nGIVEN CAST: {', '.join(given)}" if given else ""))
+             + (f"\nGIVEN CAST: {', '.join(given)}" if given else "") + wishes)
     story = ask_json(job, STORY_SYSTEM + (BEATS_NOTE if beats else ""), brief,
                      lambda d: clean_story(d, n_parts, given, beats), "Story")
     outline = {"title": story["title"], "logline": story["logline"], "look": story["look"], "cast": story["cast"],
                "places": [], "scenes": []}
-    film = f"FILM: {outline['title']}. {outline['logline']}\nLOOK: {outline['look']}\nCAST:\n{cast_lines(outline['cast'])}"
+    film = f"FILM: {outline['title']}. {outline['logline']}\nLOOK: {outline['look']}\nCAST:\n{cast_lines(outline['cast'])}{wishes}"
     if beats:
         before = "The film begins here."
         for i, beat in enumerate(story["parts"]):
@@ -220,4 +315,4 @@ def run_outline(job):
                                lambda d, k=k, sc=sc: clean_shots(d, k, sc["seconds"], names), "Shots")
         sc["seconds"] = sum(s["seconds"] for s in sc["shots"])
         before = sc["summary"]
-    return {"kind": "outline", "outline": outline}
+    return {"kind": "outline", "outline": outline, "brief": brief, "seconds": seconds, "size": size}

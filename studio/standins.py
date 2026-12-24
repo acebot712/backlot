@@ -9,6 +9,7 @@ from .director import anchor_start, director_brief, director_elements, estimate
 from .elements import mentioned, plain_names
 from .errors import Refused
 from .jobs import record_inputs, update
+from .outline import clean_brief, settle
 from .presets import IMAGE_SIZES, extend_frames, job_run, video_dims, video_fps, video_frames
 from .settings import IMAGE_DIR, TEST_DIR, VIDEO_DIR
 
@@ -103,20 +104,22 @@ def run_plan(job):
 def run_outline(job):
     """A canned Outline, no LLM at all: one Scene per 30 s (three at most), two Shots each, the second with a last frame."""
     p = job["params"]
+    brief = clean_brief({"look": "storybook"} if "storybook" in p["prompt"].lower() else {}, p["prompt"])  # a canned reading
+    seconds, size = settle(p, brief)
     names = [e["name"] for e in mentioned(p["prompt"]) if e["kind"] == "character"] or ["Hero"]
     scenes = [{"title": f"Test scene {i + 1}", "place": i % 2, "light": "noon light", "summary": plain_names(p["prompt"]), "seconds": 4,
                "shots": [{"seconds": 2, "size": "wide", "camera": "static frame", "cast": names, "start": f"{names[0]} stands at the left.",
                           "action": f"{names[0]} walks to the right.", "end": ""},
                          {"seconds": 2, "size": "close-up", "camera": "slow push in", "cast": names[:1], "start": f"{names[0]} looks up.",
                           "action": f"{names[0]} smiles.", "end": f"{names[0]} is smiling."}]}
-              for i in range(min(3, max(1, round(int(p["seconds"]) / 30))))]
+              for i in range(min(3, max(1, round(seconds / 30))))]
     outline = {"title": "Test film", "logline": "A canned test story.", "look": "Flat test colours.",
                "cast": [{"name": n, "spec": "" if mentioned("@" + n) else "a test person in a grey coat"} for n in names],
                "places": [{"name": "Yard", "spec": "an empty yard"}, {"name": "Hall", "spec": "an empty hall"}][:max(1, min(2, len(scenes)))],
                "scenes": scenes}
     record_inputs(job, "", {"prompt": p["prompt"], "start_image": None, "end_image": None, "refs": [], "seconds": p["seconds"]})
     update(job["id"], progress=1.0, stage="Test outline")
-    return {"kind": "outline", "outline": outline}
+    return {"kind": "outline", "outline": outline, "brief": brief, "seconds": seconds, "size": size}
 
 
 def run_enhance(job):

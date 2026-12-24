@@ -48,7 +48,7 @@ function fit() {
 const S = {
   image: { aspect: '1:1', quality: 'fast', model: 'flux', count: 1 },
   video: { aspect: '16:9', res: '720p', quality: 'draft', model: 'ltx', seconds: '4', fps: 24, count: 1 },
-  film: { seconds: 30, auto: false },
+  film: { seconds: null, aspect: null, auto: false },  // null: read it from the prompt, or let Backlot decide
   preset: { style: 'auto', genre: 'auto', color: 'auto', tempo: 'auto', language: 'auto', camera: 'auto' },
   seed: -1,
 };
@@ -67,7 +67,7 @@ export function setMode(m) {
 document.querySelectorAll('#modes button').forEach(b => b.onclick = () => setMode(b.dataset.m));
 
 function placeholder() {
-  if (mode === 'film') return 'Describe the whole film: who is in it, what happens, how it ends, and the look. @Name uses a saved character.';
+  if (mode === 'film') return 'Describe the film in your own words. Say as much or as little as you like: the story, the look, how long, the light, the camera. Backlot works out the rest. @Name uses a saved character.';
   if (mode === 'image') return can().refs ? 'What do you want to see? Describe it in your own words, or tap an idea below.'
                                           : 'What do you want to see? This model reads text only: describe it, or list tags.';
   return can().sound ? 'What happens in the clip? Say what moves, and what we hear.' : 'What happens in the clip? Say what moves. This model makes silent clips.';
@@ -142,7 +142,8 @@ const arIcon = a => { if (a === 'ref') a = '1:1'; const [w, h] = a.split(':').ma
 const FILM_LENGTHS = [[10, '10 s'], [20, '20 s'], [30, '30 s'], [60, '1 min'], [120, '2 min'], [300, '5 min'], [600, '10 min'], [1320, '22 min']];
 const filmLength = n => (FILM_LENGTHS.find(([v]) => v === n) || [n, n < 90 ? n + ' s' : Math.round(n / 6) / 10 + ' min'])[1];
 function filmLengthPop(el) {
-  const p = openPop(el, `<h4>Film length</h4><div class="grid2">${FILM_LENGTHS.map(([n, l]) =>
+  const p = openPop(el, `<h4>Film length</h4>` + optList([{ label: 'Auto', sub: 'what your prompt says, else about 20 s', on: 'app.setFilmLength(null)', active: S.film.seconds === null }]) +
+    `<div class="grid2">${FILM_LENGTHS.map(([n, l]) =>
       `<button class="opt ${S.film.seconds === n ? 'active' : ''}" onclick="app.setFilmLength(${n})">${l}<small>about ${Math.max(1, Math.round(n / 4))} shots</small></button>`).join('')}</div>` +
     `<div class="row"><input class="field num" id="filmIn" type="number" min="4" max="10800" step="1" placeholder="Other, in seconds" style="width:170px"></div>`);
   if (!p) return;
@@ -151,11 +152,18 @@ function filmLengthPop(el) {
 }
 function setFilmLength(n) { S.film.seconds = n; drawComposer(); closePop(); }
 function toggleFilmAuto() { S.film.auto = !S.film.auto; drawBar(); }
+function filmShapePop(el) {
+  openPop(el, '<h4>Shape</h4>' + optList([{ label: 'Auto', sub: 'what your prompt says, else wide', on: 'app.setFilmShape(null)', active: S.film.aspect === null }]) +
+    '<div class="grid2">' + store.opt.aspects.map(a =>
+      `<button class="opt ${a === S.film.aspect ? 'active' : ''}" onclick="app.setFilmShape('${a}')">${arIcon(a)} ${shapeName(a)}<small>${a}</small></button>`).join('') + '</div>');
+}
+function setFilmShape(a) { S.film.aspect = a; drawComposer(); closePop(); }
 function drawFilmBar() {
   const s = S.video;
   let h = `<button class="chip ic" title="Saved characters (type @)" onclick="app.openLib('elements')">${ic('at')}</button><span class="sep"></span>`;
-  h += `<button class="chip" onclick="app.aspectPop(this)" title="Shape: ${s.aspect}">${arIcon(s.aspect)}<span class="lbl">${shapeName(s.aspect)}</span></button>`;
-  h += chip('filmLengthPop(this)', 'clock', filmLength(S.film.seconds), true, 'How long the film is');
+  const a = S.film.aspect;
+  h += `<button class="chip ${a ? 'set' : ''}" onclick="app.filmShapePop(this)" title="The film's shape. Auto follows your prompt.">${arIcon(a || '16:9')}<span class="lbl">${a ? shapeName(a) : 'Auto shape'}</span></button>`;
+  h += chip('filmLengthPop(this)', 'clock', S.film.seconds ? filmLength(S.film.seconds) : 'Auto length', !!S.film.seconds, 'How long the film is. Auto follows your prompt.');
   h += chip('qualityPop(this)', 'gauge', `${SIZE_NAME[s.res]} · ${s.quality === 'final' ? 'Final' : 'Preview'}`, s.quality === 'final' || s.res !== '720p', 'Size and quality of every Shot');
   if (models().length > 1) h += chip('modelPop(this)', 'layers', modelName(s.model), s.model !== 'ltx', 'Video model');
   h += chip('toggleFilmAuto()', 'eye', S.film.auto ? 'No pause' : 'Pause at storyboard', S.film.auto, 'Pause for your review once the storyboard is drawn, or render straight through');
@@ -191,7 +199,7 @@ function drawBar() {
   $('dbar').innerHTML = h;
 }
 function goLabel() {
-  if (film()) return `Make the film <small>about ${Math.max(1, Math.round(S.film.seconds / 4))} shots</small>`;
+  if (film()) return `Make the film <small>${S.film.seconds ? `about ${Math.max(1, Math.round(S.film.seconds / 4))} shots` : 'from your prompt'}</small>`;
   if (director()) return `Plan the shot${dirEst ? ` <small>then ${approx(dirEst)}</small>` : ''}`;
   const n = S[kind()].count;
   return `Create${n > 1 ? ' ' + n : ''} <small>${approx(estimateFor(kind(), currentParams()) * n)}</small>`;
@@ -212,7 +220,7 @@ function drawHint() {
     return;
   }
   const t = run ? `Developing now, ready in ${approx(remaining(run))}${waiting ? ` · ${waiting} waiting` : ''}. Keep creating, new ideas wait in line.`
-    : mode === 'film' ? 'One prompt becomes a whole film: Backlot writes it, draws the storyboard, and waits for your OK before rendering video.'
+    : mode === 'film' ? 'One prompt becomes a whole film. Backlot reads what you ask for, decides the rest, draws the storyboard, and waits for your OK before rendering video.'
     : mode === 'director' ? 'Say who, where and what happens. Backlot plans the shot and you approve it before it renders.'
     : mode === 'video' ? videoHint() : can().refs ? 'Everything is made on this Mac. Nothing is uploaded.'
     : `${picked('image').name} draws ${can().draws ? can().draws + ', ' : ''}from text only: no reference images, and an @Name adds only the name.`;
@@ -439,7 +447,7 @@ async function submitFilm() {
   const s = S.video;
   $('go').disabled = true;
   try {
-    const f = await post('/api/films', { prompt, seconds: S.film.seconds, size: s.aspect, res: s.res, fps: s.fps, quality: s.quality, video_model: s.model, auto: S.film.auto });
+    const f = await post('/api/films', { prompt, seconds: S.film.seconds, size: S.film.aspect, res: s.res, fps: s.fps, quality: s.quality, video_model: s.model, auto: S.film.auto });
     toast('Writing the film. Its storyboard appears under Films as it is drawn.', 'ok'); $('prompt').value = ''; autoGrow(); refresh(); app.openFilms(f.id);
   } catch (e) { fail(e); }
   finally { const g = $('go'); if (g) g.disabled = false; }
@@ -564,6 +572,6 @@ function loadRecipe(kindName, q) {
 
 provide('composer', {
   setMode, surprise, moreSparks, addSpark, detach, addPop, pickFile, insertMention, setCount, setSetting, setPreset, randomSeed,
-  aspectPop, qualityPop, modelPop, tipsPop, useTipExample, durationPop, filmLengthPop, setFilmLength, toggleFilmAuto, cameraPop, stylePop, tempoPop, languagePop, advPop, enhance, submitJob, usePrompt,
+  aspectPop, qualityPop, modelPop, tipsPop, useTipExample, durationPop, filmLengthPop, setFilmLength, filmShapePop, setFilmShape, toggleFilmAuto, cameraPop, stylePop, tempoPop, languagePop, advPop, enhance, submitJob, usePrompt,
   attach, insertAtEnd, loadFromJob, loadAsStartFrame, loadTemplate, loadRecipe,
 });

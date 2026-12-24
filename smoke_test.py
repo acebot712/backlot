@@ -811,6 +811,27 @@ def film_checks(videos):
         out.append(check("film: stop keeps what is made, resume finishes it, and auto skips the pause",
                          stopped["status"] == "stopped" and g["status"] == "done" and len(g["scenes"]) == 2 and g["counts"]["videos"] == [4, 4],
                          f"{stopped['status']} {g['status']} {g.get('error')}"))
+        made = []
+
+        def settled(body):  # a Film once its Outline is written: its settings and what was read in the prompt
+            made.append(call("/api/films", body)["id"])
+            return until(made[-1], ("review", "failed"))
+
+        vague = settled({"prompt": "a hero finds a lantern"})
+        said = settled({"prompt": "a 40 second vertical film about a hero and a lantern, storybook look"})
+        chips = settled({"prompt": "a 40 second vertical film about a hero and a lantern", "seconds": 8, "size": "1:1"})
+        story = settled({"prompt": "a minute later the hero crosses the town square, portrait in hand"})
+        out.append(check("film: a prompt alone is enough, and what it states about length, shape and look is used",
+                         (vague["settings"]["seconds"], vague["settings"]["size"]) == (20, "16:9") and vague["brief"]["seconds"] is None
+                         and (said["settings"]["seconds"], said["settings"]["size"]) == (40, "9:16")
+                         and (said["brief"]["seconds"], said["brief"]["shape"], said["brief"]["look"]) == (40, "9:16", "storybook"),
+                         json.dumps([vague["settings"], vague["brief"], said["settings"], said["brief"]])))
+        out.append(check("film: what the Creator sets beats the prompt, and time inside the story is not the film's length",
+                         (chips["settings"]["seconds"], chips["settings"]["size"]) == (8, "1:1") and chips["brief"]["seconds"] == 40
+                         and (story["settings"]["seconds"], story["settings"]["size"]) == (20, "16:9"),
+                         json.dumps([chips["settings"], story["settings"], story["brief"]])))
+        for fid in made:
+            call_delete(f"/api/films/{fid}")
         out.append(check("film: bad requests are refused",
                          http_error(lambda: call("/api/films", {"prompt": " "}))[0] == 400
                          and http_error(lambda: call("/api/films", {"prompt": "x", "seconds": 2}))[0] == 400

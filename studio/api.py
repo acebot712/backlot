@@ -123,10 +123,10 @@ class SceneShotReq(BaseModel):
 
 
 class FilmReq(BaseModel):
-    prompt: str  # the whole idea; @Name uses a saved character Element as cast
-    seconds: int = 30  # the Film's length
+    prompt: str  # the whole idea, and all a Film needs; @Name uses a saved character Element as cast
+    seconds: int | None = None  # the Film's length; None: what the prompt says, else 20 s
     name: str = ""
-    size: str = "16:9"
+    size: str | None = None  # the shape; None: what the prompt says, else 16:9
     res: str = "480p"
     fps: int = 24
     quality: str = "draft"
@@ -352,13 +352,13 @@ def create_film(r: FilmReq):
     """Start a Film from one prompt: Outline, cast and places, Storyboard, then (once approved) video and the join."""
     if not r.prompt.strip():
         raise HTTPException(400, "Describe the film.")
-    if not 4 <= r.seconds <= 3 * 60 * 60:
+    if r.seconds is not None and not 4 <= r.seconds <= 3 * 60 * 60:
         raise HTTPException(400, "A Film is from 4 seconds to 3 hours long.")
     if r.video_model not in VIDEO_MODELS:
         raise HTTPException(400, "Unknown video model.")
     settings = {"seconds": r.seconds, "size": r.size, "res": r.res, "fps": r.fps, "quality": r.quality,
                 "video_model": r.video_model, "auto": r.auto}
-    check_video_settings(dict(settings, seconds="4", model=r.video_model))
+    check_video_settings(dict(settings, seconds="4", size=r.size or "16:9", model=r.video_model))
     if r.video_model != "ltx":
         name = VIDEO_MODELS[r.video_model]
         if r.res == "1080p":

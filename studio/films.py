@@ -4,7 +4,9 @@ Storyboard, then renders each Shot's video and joins them.
 
 A Film record: {"id", "name", "prompt", "created", "updated",
   "status": planning | drawing | review | rendering | done | stopped | failed, "error",
-  "settings": {"seconds", "size", "res", "fps", "quality", "video_model", "auto"},  auto: no pause at the Storyboard
+  "settings": {"seconds", "size", "res", "fps", "quality", "video_model", "auto"},  auto: no pause at the Storyboard;
+      seconds and size are None while the Creator left them to Backlot, and are filled in when the Outline is written
+  "brief": what the planner read in the prompt (outline.py), None until the Outline is written
   "approved": the Creator approved the Storyboard, "outline": see outline.py (None until written),
   "given": {character name: image path} for cast the Creator named with @,
   "steps": {step key: {"job": the Job making it, "file": its result once done, "tries": n}}, "video": the joined film}
@@ -234,6 +236,7 @@ def advance_steps(film):
                 else:
                     st["tries"] += 1
                     st["job"] = enqueue("outline", {"prompt": film["prompt"], "seconds": film["settings"]["seconds"],
+                                                    "size": film["settings"]["size"],
                                                     "film": {"id": film["id"], "key": "outline"}}, -1, front=True,
                                         workflow={"id": film["id"], "name": f"Film: {film['name']}", "step": "Outline",
                                                   "group": "Outline", "total": 1})["id"]
@@ -285,6 +288,9 @@ def job_ended(job):
         if job["status"] == "done":
             if ref["key"] == "outline":
                 film["outline"] = job["result"]["outline"]
+                film["brief"] = job["result"].get("brief")
+                for key in ("seconds", "size"):  # what the Creator left open is now decided
+                    film["settings"][key] = job["result"].get(key) or film["settings"][key]
                 film["name"] = film["name"] or film["outline"]["title"]
                 if film["status"] == "planning":  # a Film stopped meanwhile stays stopped, with its Outline kept
                     film["status"] = "drawing"
@@ -305,7 +311,7 @@ def create(prompt, settings, name=""):
     """Start a Film: its Outline is written first, at the front of the queue."""
     now = time.time()
     film = {"id": uuid.uuid4().hex, "name": name.strip()[:120], "prompt": prompt.strip(), "created": now, "updated": now,
-            "status": "planning", "error": "", "settings": settings, "approved": False, "outline": None,
+            "status": "planning", "error": "", "settings": settings, "approved": False, "outline": None, "brief": None,
             "given": {e["name"]: e["image"] for e in mentioned(prompt) if e["kind"] == "character"}, "steps": {}, "video": None}
     with flock:
         films[film["id"]] = film
@@ -394,6 +400,7 @@ def film_view(film):
     """A Film as the page shows it: the record, with each Shot's pictures and video as URLs and each step's state."""
     with flock:
         v = {k: film[k] for k in ("id", "name", "prompt", "created", "updated", "status", "error", "settings", "approved")}
+        v["brief"] = film.get("brief")
         o = film["outline"]
         v["video"] = f"/files/videos/{film['video']}" if film["video"] else None
         if not o:
