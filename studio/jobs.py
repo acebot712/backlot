@@ -44,8 +44,7 @@ def update(job_id, **kw):
 def enqueue(kind, params, seed, run=None, front=False, workflow=None, changes=None):
     """Queue a Job. workflow ({"id", "name", "step", "group", "total", "plan"}) marks it as one step of a workflow (see
     workflows). changes: sentences saying what was changed to make the request runnable. A Job whose Model is not on this Mac is refused here, before it is queued (models.py)."""
-    if kind != "outline":  # an Outline was never checked: step 3 of .scratch/model-capability does it with the rest of a Film
-        models.require(kind, params)
+    models.require(kind, params)
     job_id = uuid.uuid4().hex
     job = {"id": job_id, "type": kind, "params": params, "status": "queued", "created": time.time(),
            "seed": seed if seed >= 0 else random.randint(0, 2**31 - 1), "progress": 0.0, "stage": "Queued"}

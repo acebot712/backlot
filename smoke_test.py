@@ -907,6 +907,14 @@ def film_checks(videos):
                          and longer["status"] == "review" and longer["counts"]["videos"] == [0, 2] and f["settings"]["seconds"] == 4
                          and film_rules.shot_seconds(one) == [4, 20]
                          and film_rules.shot_seconds(dict(one, settings={"video_model": "wan"})) == [4, 5], json.dumps(longer["settings"])))
+        ending = lambda model: {"settings": {"video_model": model}, "given": [], "outline": {
+            "cast": [], "places": [{"name": "a hill"}], "scenes": [{"title": "t", "place": 0, "shots": [{"cast": [], "end": "the lantern is lit"}]}]}}
+        keys = lambda model: [st["key"] for st in film_rules.step_list(ending(model))]
+        out.append(check("film: a last frame is drawn only for a video model that can end on one, and the Film says whether a Shot can have an ending",
+                         "end:0.0" in keys("ltx") and "end:0.0" in keys("wan") and "end:0.0" not in keys("wan5b")
+                         and keys("wan5b") == ["place:0", "start:0.0", "video:0.0", "join"]
+                         and film_rules.takes_end(ending("ltx")) and not film_rules.takes_end(ending("wan5b")) and f.get("can_end") is True,
+                         json.dumps(keys("wan5b"))))
         call(f"/api/films/{f['id']}/approve", {})
         f = until(f["id"], ("done", "failed"))
         film_file = videos / (f["video"] or "/x").rsplit("/", 1)[-1]

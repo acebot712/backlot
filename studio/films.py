@@ -149,9 +149,14 @@ def video_prompt(film, shot):
     return f"{shot['action'].rstrip(' .')}. {CAMERA_WORDS[shot['camera']]} One continuous, seamless shot."
 
 
+def takes_end(film):
+    """Whether the Film's video Model can end a Shot on an exact picture. Where it cannot, no last frame is drawn."""
+    return bool(models.can("video", film["settings"]["video_model"])["end"])
+
+
 def step_list(film):
     """Every step of the Film in order: {"key", "kind", "phase": draw | video | join, "deps", "group", "label", ...}."""
-    o = film["outline"]
+    o, ends = film["outline"], takes_end(film)
     steps = []
     for i, c in enumerate(o["cast"]):
         if c["name"] not in film["given"]:
@@ -169,7 +174,7 @@ def step_list(film):
             steps.append({"key": f"start:{at}", "kind": "start", "phase": "draw", "deps": deps, "group": group,
                           "label": f"Shot {n + 1} first frame", "s": s, "n": n})
             vdeps = [f"start:{at}"]
-            if shot["end"]:
+            if shot["end"] and ends:
                 steps.append({"key": f"end:{at}", "kind": "end", "phase": "draw", "deps": [f"start:{at}"], "group": group,
                               "label": f"Shot {n + 1} last frame", "s": s, "n": n})
                 vdeps.append(f"end:{at}")
@@ -246,8 +251,9 @@ def queue_step(film, st, workflow):
         prompt = video_prompt(film, shot)
         params = {"prompt": prompt, "size": set_["size"], "res": set_["res"], "fps": set_["fps"], "quality": set_["quality"],
                   "seconds": str(shot["seconds"]), "model": set_["video_model"], "seed": -1, "image": image_of(film, f"start:{at}"),
-                  "end_image": image_of(film, f"end:{at}") if shot["end"] else None, "look_image": None, "film": ref}
-        return enqueue("video", params, -1, run={"prompt": prompt, "guides": []}, workflow=workflow)
+                  "end_image": image_of(film, f"end:{at}") if shot["end"] and takes_end(film) else None, "look_image": None, "film": ref}
+        params, changes = models.admit("video", params)  # the same check as a single video (POST /api/video)
+        return enqueue("video", params, -1, run={"prompt": prompt, "guides": []}, workflow=workflow, changes=changes)
 
 
 # ---------------------------------------------------------------- driving a Film
@@ -270,6 +276,10 @@ def advance(film):
     in the Film itself stops that Film with the reason; it never reaches the queue's worker."""
     try:
         advance_steps(film)
+    except Refused as e:  # a step the studio will not queue (models.admit): its own sentence is the reason
+        with flock:
+            stop_with(film, "failed", str(e.detail)[:600])
+        save_films()
     except Exception as e:  # noqa: BLE001 - shown on the Film
         with flock:
             stop_with(film, "failed", f"The Film could not go on: {e!r}"[:600])
@@ -355,6 +365,10 @@ def job_ended(job):
         if job["status"] == "done":
             if ref["key"] == "outline":
                 film["outline"] = job["result"]["outline"]
+                if not takes_end(film):  # the planner may ask for exact endings; this Model cannot make them
+                    for sc in film["outline"]["scenes"]:
+                        for shot in sc["shots"]:
+                            shot["end"] = ""
                 film["brief"] = job["result"].get("brief")
                 for key in ("seconds", "size"):  # what the Creator left open is now decided
                     film["settings"][key] = job["result"].get(key) or film["settings"][key]
@@ -463,6 +477,9 @@ def redraw(film, s, n, which, caption=None):
         new = shot[which] if caption is None else caption.strip()[:600]
         if which == "start" and not new:
             raise Refused(400, "The first frame needs a caption.")
+        if which == "end" and new and not takes_end(film):
+            name = models.MODELS[film["settings"]["video_model"]]["name"]
+            raise Refused(400, f"{name} does not take an end frame, so a Shot made with it cannot be given an ending.")
         if which == "end" and not new and not shot["end"]:
             raise Refused(400, "This Shot has no last frame. Give it a caption to add one.")
         at = f"{s}.{n}"
@@ -584,6 +601,7 @@ def film_view(film):
         v["error"] = v["error"] or film.get("note", "")  # a note: something the Creator asked for did not happen, the Film is fine
         v["cameras"], v["shot_seconds"] = list(CAMERA_WORDS), shot_seconds(film)  # what a Shot can be changed to
         v["can_extend"] = can_extend(film)
+        v["can_end"] = takes_end(film)  # whether a Shot can be given a last frame (the video Model takes one)
         o = film["outline"]
         v["video"] = f"/files/videos/{film['video']}" if film["video"] else None
         if not o:

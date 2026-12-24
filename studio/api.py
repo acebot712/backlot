@@ -343,6 +343,8 @@ def create_film(r: FilmReq):
     check_video_settings(dict(settings, seconds="4", size=r.size or "16:9", model=r.video_model))
     # every Shot starts from its Storyboard frame, so the Model is asked about a clip with a start frame at this size
     models.admit("video", {"model": r.video_model, "res": r.res, "seconds": "4", "image": "storyboard"})
+    models.require("outline")  # a Film is planned by the planner and drawn by FLUX Klein: said now, not hours in
+    models.require("image")
     return films.film_view(films.create(r.prompt, settings, r.name))
 
 

@@ -71,7 +71,7 @@ function shotCard(f, s, n, shot) {
     <p>${esc(shot.start)}</p>
     ${editing === `${s}.${n}` ? shotForm(f, s, n, shot) : `<p class="muted">${esc(shot.action)}</p>
     <div class="row"><button class="btn ghost" onclick="app.redrawFilmFrame('${f.id}',${s},${n},'start')">${ic('retry', 'sm')}Redraw</button>
-      <button class="btn ghost" onclick="app.redrawFilmFrame('${f.id}',${s},${n},'end')">${shot.end ? 'Redraw ending' : 'Set an ending'}</button>
+      ${f.can_end === false ? '' : `<button class="btn ghost" onclick="app.redrawFilmFrame('${f.id}',${s},${n},'end')">${shot.end ? 'Redraw ending' : 'Set an ending'}</button>`}
       ${shot.end ? `<button class="btn ghost" onclick="app.removeFilmEnding('${f.id}',${s},${n})" title="Let the Shot end wherever the motion takes it">No ending</button>` : ''}
       <button class="btn ghost" onclick="app.editFilmShot(${s},${n})" title="Change what happens, the camera move or the length">Change Shot</button>
       ${shot.video_url && !busy ? `<button class="btn ghost" onclick="app.retakeFilmShot('${f.id}',${s},${n})" title="Render this Shot again from the same frames">Take again</button>` : ''}
