@@ -66,7 +66,7 @@ Updated 2026-12-23. Model setup, measured timings and commands below the app lay
 - `smoke_test.py` `workflow_checks`: an image, a video and a Director render in one workflow, grouped with done and remaining counts; a second workflow with groups and a plan.
 
 ## Improve (2026-12-23)
-- Improve (Enhance) writes tags when the image model reads tags (`studio/presets.py` `IMAGE_CAN` `tags`): Danbooru-style tags for NoobAI-XL, short comma-separated photo phrases for RealVisXL; sentences for FLUX Klein and for video (`studio/llm.py` `ENHANCE_TAGS`, `enhance_system`). The page sends the chosen model with `/api/enhance` (`model`). Not run on the real LLM yet: the two tag instructions are first drafts.
+- Improve (Enhance) writes tags when the image model reads tags (`studio/presets.py` `IMAGE_CAN` `tags`): Danbooru-style tags for NoobAI-XL, short comma-separated photo phrases for RealVisXL; sentences for FLUX Klein and for video (`studio/llm.py` `ENHANCE_TAGS`, `enhance_system`). The page sends the chosen model with `/api/enhance` (`model`). Run on the real Qwen (2026-12-23, about 4 s each once warm): "a fox in snow" came back as tags for both models and as sentences for FLUX Klein. The first anime draft turned the fox into a fox girl, so the instruction now says a subject that is not a person stays what it is; when the idea names a person without a gender the model picks one.
 - `enhance_model` in config.json names a model folder for Improve alone (a name inside `models`, or a full path; any MLX chat model). Empty, the default, means the planner's model. Director plans and Film outlines always use `planner_model`, so their JSON does not depend on what Improve runs.
 
 ## Queue and memory (2026-12-23)

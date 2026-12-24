@@ -26,7 +26,8 @@ ENHANCE_SYSTEM = {
 # For the image models that read tags (IMAGE_CAN "tags"), by what the model draws.
 ENHANCE_TAGS = {
     "anime": ("You rewrite a short image idea into a prompt for an anime image model that reads Danbooru-style tags. Reply with 15 "
-              "to 35 short tags separated by commas, most important first: the number of people (1girl, 1boy, 2girls, no humans), "
+              "to 35 short tags separated by commas, most important first: the number of people (1girl, 1boy, 2girls), or no humans "
+              "when the idea has no person in it (an animal, an object or a place stays what it is: never turn it into a person), "
               "then who they are and how they look, clothing, pose and expression, the setting, the framing (close-up, "
               "upper body, full body, wide shot), and the lighting. Lower case, no sentences, no full stops. Keep every "
               "subject and detail the user gave. Reply with the tags only: no preamble, no quotes, no Markdown."),
