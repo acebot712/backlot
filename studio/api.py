@@ -333,16 +333,15 @@ def create_film(r: FilmReq):
         raise HTTPException(400, "A Film is from 4 seconds to 3 hours long.")
     settings = {"seconds": r.seconds, "size": r.size, "res": r.res, "fps": r.fps, "quality": r.quality,
                 "video_model": r.video_model, "auto": r.auto}
-    models.can("video", r.video_model)  # an unknown Model is refused before its settings are read
-    if models.MODELS[r.video_model].get("adults_only"):
-        # A Film's Shot prompts are written by the planner and queued without the check POST /api/video makes, so the
-        # adults-only word rule would not reach them. Until Film video Jobs are checked the same way, such a Model makes
-        # single clips only.
-        raise HTTPException(400, f"{models.MODELS[r.video_model]['name']} makes single clips only, not Films yet. "
-                                 "Choose LTX-2.5 or Wan 2.2 for a Film.")
+    name, can = models.MODELS.get(r.video_model, {}).get("name"), models.can("video", r.video_model)  # an unknown Model is refused here
+    if not can["start"]:  # every Shot of a Film opens on its Storyboard frame
+        makes = "a prompt and a reference picture" if can["look"] else "a prompt"
+        raise HTTPException(400, f"{name} makes clips from {makes}, not from a start frame, so it cannot make a Film, "
+                                 "which starts every Shot from a picture.")
     check_video_settings(dict(settings, seconds="4", size=r.size or "16:9", model=r.video_model))
-    # every Shot starts from its Storyboard frame, so the Model is asked about a clip with a start frame at this size
-    models.admit("video", {"model": r.video_model, "res": r.res, "seconds": "4", "image": "storyboard"})
+    # The Model is asked now about a clip like the Film's Shots (a start frame, this size) and about the Creator's own
+    # words; each Shot's video is asked again when it is queued, with the prompt the planner wrote for it (films.py).
+    models.admit("video", {"model": r.video_model, "res": r.res, "seconds": "4", "image": "storyboard", "prompt": r.prompt})
     models.require("outline")  # a Film is planned by the planner and drawn by FLUX Klein: said now, not hours in
     models.require("image")
     return films.film_view(films.create(r.prompt, settings, r.name))

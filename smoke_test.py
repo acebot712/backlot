@@ -1344,7 +1344,7 @@ def main():
                              and http_error(lambda: call("/api/video", {"prompt": "x", "model": "dasiwa"}))[0] == 400
                              and dcode == 400 and "adult characters only" in dwhy and "child" in dwhy
                              and call("/api/video", {"prompt": "a child waves", "seconds": "2", "model": "wan", "image": wstart})[0]["type"] == "video"
-                             and "single clips only" in http_error(lambda: call("/api/films", {"prompt": "a fox lifts a lantern", "video_model": "dasiwa"}))[1]
+                             and "adult characters only" in http_error(lambda: call("/api/films", {"prompt": "a child lifts a lantern", "video_model": "dasiwa"}))[1]
                              and any(m["id"] == "dasiwa" and m["can"]["start"] == "required" for m in call("/api/options")["video_models"]),
                              f"{dj.get('error', '')} | {dcode} {dwhy}"))
         from studio.h3 import h3_frames, h3_graph
@@ -1365,7 +1365,7 @@ def main():
                              and http_error(lambda: call("/api/video", {"prompt": "x", "model": "h3", "image": wstart}))[0] == 400
                              and http_error(lambda: call("/api/video", {"prompt": "x", "model": "h3", "seconds": "12"}))[0] == 400
                              and "adult characters only" in http_error(lambda: call("/api/video", {"prompt": "a child waves", "model": "h3"}))[1]
-                             and "single clips only" in http_error(lambda: call("/api/films", {"prompt": "a fox lifts a lantern", "video_model": "h3"}))[1]
+                             and "cannot make a Film" in http_error(lambda: call("/api/films", {"prompt": "a fox lifts a lantern", "video_model": "h3"}))[1]
                              and any(m["id"] == "h3" and m["can"]["sound"] and not m["can"]["start"] for m in call("/api/options")["video_models"]),
                              hj.get("error", "")))
         wdj = wait(call("/api/video", {"prompt": "a test clip", "seconds": "2", "model": "wan", "res": "320p", "image": wstart})[0]["id"])

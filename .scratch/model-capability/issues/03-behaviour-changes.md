@@ -36,8 +36,10 @@ sentence. `create_film` and the queue check the planner and FLUX Klein up front.
 4: each record has an `about` line, sent in `/api/options`; the composer's `MODEL_SUB` and its `'flux'`/`'ltx'`
 literals are gone (it reads `default`). The five "which Model made this Job" helpers in actions, details, viewer and
 jobs still hold ids: they wait for the next-steps work.
-Not done here: the image Models session's Film guard for adults-only video Models (in `create_film`) can go once its
-DaSiWa commit is on master and this branch is rebased, since Film clips now pass `admit`.
+After rebasing onto the DaSiWa and H3 commit (004f14a): the Film guard for adults-only video Models is gone, since Film
+clips pass `admit`; `create_film` also applies the word rule to the Creator's own prompt. A Model that takes no start
+frame (MiniMax H3) cannot make a Film and is refused there with that reason. Both new Models have their `about` line.
+An older stored Film on a Model that takes no last frame no longer counts or shows one (the Film session's catch).
 Checked in a browser on a test-mode server: the Model picker shows the lines from the server, the default Models
 load, and a `changes` sentence is shown once for a two-copy request. Not run: the real server.
-models_test.py: 41/41. Smoke test: 323/323, on port 8781.
+models_test.py: 42/42. Smoke test: 326/326, on port 8781.

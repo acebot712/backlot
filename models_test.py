@@ -202,6 +202,12 @@ def run():
                    and refusal("video", dict(VIDEO, model="wan", prompt="a child waves", image="start.png", seconds="2", res="480p")) is None
                    and word("1woman, childhood friend, baby blue dress") is None and word("Little Girl, park") == "little girl"
                    and word("a KID.") == "kid" and word("") is None))
+    shot = dict(VIDEO, model="dasiwa", image="start.png", end_image="end.png", seconds="4")
+    r.append(check("models: a Film's Shot on an adults-only video Model gets the word rule, its frames and its own frame rate like any clip",
+                   "adult characters only" in (refusal("video", dict(shot, prompt="the child waves")) or "")
+                   and refusal("video", dict(shot, prompt="she waves")) is None
+                   and models.admit("video", dict(shot, prompt="she waves", fps=24))[0]["fps"] == 16
+                   and "does not take a start frame" in (refusal("video", dict(shot, model="h3", prompt="she waves", end_image=None)) or "")))
     r.append(check("models: FLUX Klein takes 10 reference images and no more",
                    refusal("image", dict(IMAGE, refs=["r.png"] * 10)) is None
                    and refusal("image", dict(IMAGE, refs=["r.png"] * 11)) == "Use at most 10 reference images."))
