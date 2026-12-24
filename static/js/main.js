@@ -23,6 +23,7 @@ import './recipes.js';
 import './sidebar.js';
 import './select.js';
 import './tips.js';
+import './details.js';
 
 async function quitStudio() {
   const busy = store.jobs.some(isActive);

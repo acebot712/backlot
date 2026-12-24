@@ -122,7 +122,8 @@ function framesSection(job) {
 }
 function detailsSection(job) {
   return `<details class="psec"><summary>Details</summary><div class="specs" style="margin-top:10px">${describe(job).map(s => `<span>${esc(s)}</span>`).join('')}
-    <button onclick="app.copyText('${job.seed}')" title="The seed repeats a result when reused with the same idea">seed <span class="num">${job.seed}</span></button>${took(job) ? `<span class="num">took ${fmtTime(took(job))}</span>` : ''}</div></details>`;
+    <button onclick="app.copyText('${job.seed}')" title="The seed repeats a result when reused with the same idea">seed <span class="num">${job.seed}</span></button>${took(job) ? `<span class="num">took ${fmtTime(took(job))}</span>` : ''}</div>
+    <div class="setfull">${app.settingsHtml(job)}</div></details>`;
 }
 function toolsSection(job) {
   const id = job.id;
