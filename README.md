@@ -7,6 +7,9 @@
 **A private image and video studio that runs entirely on your Mac.** Make images, edit them, and direct short films with open models. No Backlot account, no credits, no cloud: nothing you make leaves your machine.
 
 <!-- DEMO -->
+![Backlot making an image of a fox, opening it, then making a short video of waves](docs/demo.gif)
+
+*Everything shown was made by Backlot on a Mac. The waiting is cut short: an image takes about 40 seconds and a short draft video about three minutes.*
 
 ## Install
 
