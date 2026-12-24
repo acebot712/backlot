@@ -75,10 +75,16 @@ export function remaining(j) {
   const el = Date.now() / 1000 - j.started, pr = j.progress || 0;
   return Math.max(5, pr > .08 ? el / pr - el : est - el);
 }
-export function queuePos(job) { return store.jobs.filter(j => j.status === 'queued').sort((a, b) => a.created - b.created).findIndex(j => j.id === job.id); }
+// The waiting Jobs in the order they will run: the server's (shortest first), or the order asked for with an older server.
+export function waitingInOrder() {
+  const waiting = store.jobs.filter(j => j.status === 'queued'), order = store.queueOrder;
+  const place = j => { const i = order ? order.indexOf(j.id) : -1; return i < 0 ? Infinity : i; };
+  return waiting.sort((a, b) => (place(a) - place(b)) || (a.created - b.created));
+}
+export function queuePos(job) { return waitingInOrder().findIndex(j => j.id === job.id); }
 export function waitBefore(job) {
   const run = running();
-  const ahead = store.jobs.filter(j => j.status === 'queued' && j.created < job.created);
+  const all = waitingInOrder(), at = all.findIndex(j => j.id === job.id), ahead = at < 0 ? [] : all.slice(0, at);
   return (run ? remaining(run) : 0) + ahead.reduce((s, j) => s + estimateFor(j.type, j.params), 0);
 }
 

@@ -13,7 +13,7 @@ from . import director, edits, elements, films, installed, library, media, pipel
 from .errors import Refused
 from .extend import extend_estimate, extend_params
 from .flux import comfy_up, model_installed
-from .jobs import enqueue, jobs, lock, update, workflows
+from .jobs import enqueue, jobs, lock, planned_order, update, workflows
 from .llm import ENHANCE_SYSTEM
 from .presets import (ASPECTS, CAMERAS, COLORS, GENRES, IMAGE_MODELS, IMAGE_SIZES, LANGUAGES, STYLES, TEMPOS, VIDEO_MODELS, VIDEO_SIZES,
                       check_video_settings, image_can, look_ok, model_guide, resolve, video_can)
@@ -697,7 +697,8 @@ def options():
 def list_jobs():
     with lock:
         data = sorted(jobs.values(), key=lambda j: j["created"], reverse=True)
-    return {"jobs": data, "workflows": workflows(), "comfy": comfy_up(), "memory": media.memory_tight()}
+        order = planned_order()  # the waiting Jobs in the order they will run: the shortest first (jobs._pick)
+    return {"jobs": data, "queue": order, "workflows": workflows(), "comfy": comfy_up(), "memory": media.memory_tight()}
 
 
 @app.post("/api/jobs/{job_id}/cancel")

@@ -671,7 +671,7 @@ def queue_order_checks():
     of its own; nothing is rendered or saved."""
     code = """
 import json
-from studio import jobs
+from studio import estimates, jobs
 def order(kinds, loaded):
     jobs.jobs.clear(); jobs.queue.clear(); jobs.last_engine["name"] = loaded
     for i, (t, p) in enumerate(kinds):
@@ -680,6 +680,16 @@ def order(kinds, loaded):
     while jobs.queue:
         j = jobs.jobs[jobs.next_job()]; jobs.last_engine["name"] = jobs.engine(j); out.append(int(j["id"]))
     return out
+def planned(kinds):
+    jobs.jobs.clear(); jobs.queue.clear(); jobs.last_engine["name"] = None
+    for i, (t, p) in enumerate(kinds):
+        jobs.jobs[str(i)] = {"id": str(i), "type": t, "params": p}; jobs.queue.append(str(i))
+    ahead = [int(x) for x in jobs.planned_order()]
+    untouched = not any("passed" in j for j in jobs.jobs.values()) and len(jobs.queue) == len(kinds)
+    out = []
+    while jobs.queue:
+        j = jobs.jobs[jobs.next_job()]; jobs.last_engine["name"] = jobs.engine(j); out.append(int(j["id"]))
+    return [ahead, out, untouched]
 img, vid, wan, plan, shot = ("image", {}), ("video", {}), ("video", {"model": "wan"}), ("plan", {}), ("director", {})
 print("RESULT " + json.dumps({
     "grouped": order([img, vid, img, vid, img], None),
@@ -688,6 +698,11 @@ print("RESULT " + json.dumps({
     "plan_holds": order([vid, plan, img], "image:flux:fast"),
     "shot_waits_its_turn": order([shot, img, shot], "image:flux:fast"),
     "capped": order([vid] + [img] * 9, "image:flux:fast"),
+    "shortest": order([("video", {"quality": "final", "res": "1080p", "seconds": "20"}), img, ("video", {"seconds": "2"}), ("image", {"quality": "draft"})], None),
+    "planned": planned([("video", {"seconds": "20"}), img, ("video", {"seconds": "2"}), plan, img]),
+    "learned": [estimates.expected_seconds({"type": "image", "params": {"model": "noobai"}}, []),
+                estimates.expected_seconds({"type": "image", "params": {"model": "noobai"}},
+                                           [{"type": "image", "status": "done", "params": {"model": "noobai"}, "started": 1000, "finished": 1000 + t} for t in (400, 500, 900)])],
 }))
 """
     r = subprocess.run([sys.executable, "-c", code], cwd=APP, capture_output=True, text=True, timeout=60,
@@ -699,7 +714,14 @@ print("RESULT " + json.dumps({
                   json.dumps(o) + r.stderr[-400:]),
             check("nothing overtakes a plan, and a Job overtaken 6 times runs next",
                   o.get("plan_holds") == [0, 1, 2] and o.get("shot_waits_its_turn") == [1, 0, 2]
-                  and o.get("capped") == [1, 2, 3, 4, 5, 6, 0, 7, 8, 9], json.dumps(o))]
+                  and o.get("capped") == [1, 2, 3, 4, 5, 6, 0, 7, 8, 9], json.dumps(o)),
+            check("the shortest waiting Job runs first, and a short Job is not stuck behind a long one",
+                  o.get("shortest") == [3, 1, 2, 0], json.dumps(o.get("shortest"))),
+            check("the order the page is told is the order the Jobs then run in, and working it out changes nothing",
+                  (o.get("planned") or [0, 1, 0])[0] == (o.get("planned") or [0, 1, 0])[1] and o["planned"][2] is True
+                  and o["planned"][0][0] == 1, json.dumps(o.get("planned"))),
+            check("a Job's expected time is the middle time of finished Jobs like it, or a starting guess",
+                  o.get("learned") == [60, 500], json.dumps(o.get("learned")))]
 
 
 def outline_checks():
@@ -1229,6 +1251,7 @@ def main():
                              and title == "Backlot", f"options={opts.get('name')} health={h} title={title}"))
 
         # what a script or an agent needs: one Job by id, the guide, a 404 that points at it, a schema that names values
+        results.append(check("the job list says in which order the waiting Jobs will run", call("/api/jobs").get("queue") == []))
         one = call(f"/api/jobs/{img['id']}")
         results.append(check("one Job can be read by its id", one["id"] == img["id"] and one["status"] == "done"
                              and one["result"]["url"].startswith("/files/images/"), str(one)[:200]))

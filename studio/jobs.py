@@ -8,7 +8,7 @@ import threading
 import time
 import uuid
 
-from . import installed
+from . import estimates, installed
 from .settings import STATE_FILE, TEST_MODE
 from .storage import write_json
 
@@ -162,23 +162,57 @@ def engine(job):
     return None
 
 
+SWITCH_SECONDS = 45  # roughly what unloading one model and loading another costs; a Job that needs it counts as that much longer
+
+
+def _pick(ids, loaded, passed, seconds):
+    """Which of the waiting Jobs (ids, in the order they were asked for) runs next, as an index: the shortest, where a
+    Job that needs another model than the one loaded counts as SWITCH_SECONDS longer. Only the Jobs in front of the
+    first held one can be chosen (seconds: each waiting Job's expected time): nothing overtakes a plan, Enhance or outline (the Creator is waiting on it), and a Job
+    overtaken MAX_PASSED times runs next whatever is behind it. Ties go to the Job asked for first."""
+    held = lambda jid: engine(jobs[jid]) == "llm" or passed.get(jid, 0) >= MAX_PASSED
+    if held(ids[0]):
+        return 0
+    stop = next((i for i, jid in enumerate(ids) if held(jid)), len(ids))
+
+    def cost(jid):
+        e = engine(jobs[jid])
+        return seconds[jid] + (SWITCH_SECONDS if loaded and e != loaded else 0)
+    return min(range(stop), key=lambda i: (cost(ids[i]), i))
+
+
+def _expected(ids):
+    history = [j for j in jobs.values() if j.get("status") == "done"]
+    return {jid: estimates.expected_seconds(jobs[jid], history) for jid in ids}
+
+
 def next_job():
-    """Take the next Job off the queue (call with the lock held). Usually the first one. When the first needs a
-    different model from the one loaded, the nearest waiting Job that can use the loaded model goes first, so the model
-    is not unloaded and loaded again in between. Nothing overtakes a plan, Enhance or outline (the Creator is waiting on
-    it), and a Job overtaken MAX_PASSED times runs next."""
-    held = lambda j: engine(j) == "llm" or j.get("passed", 0) >= MAX_PASSED
-    pick, loaded = 0, last_engine["name"]
-    if loaded and engine(jobs[queue[0]]) != loaded and not held(jobs[queue[0]]):
-        for i, jid in enumerate(queue[1:], 1):
-            if engine(jobs[jid]) == loaded:
-                pick = i
-                break
-            if held(jobs[jid]):
-                break
+    """Take the next Job off the queue (call with the lock held): the shortest waiting one (see _pick). The Jobs it
+    overtakes are counted, so a long Job is never passed more than MAX_PASSED times."""
+    passed = {jid: jobs[jid].get("passed", 0) for jid in queue}
+    pick = _pick(queue, last_engine["name"], passed, _expected(queue))
     for jid in queue[:pick]:
         jobs[jid]["passed"] = jobs[jid].get("passed", 0) + 1
     return queue.pop(pick)
+
+
+def planned_order():
+    """The waiting Jobs' ids in the order they are expected to run, if nothing else is asked for: next_job played
+    forward without changing anything (call with the lock held). The page shows places and waits from it."""
+    ids, loaded, order = list(queue), last_engine["name"], []
+    passed = {jid: jobs[jid].get("passed", 0) for jid in ids}
+    seconds = _expected(ids)
+    running = jobs.get(current.get("id") or "")
+    if running and running.get("status") == "running":
+        loaded = engine(running)
+    while ids:
+        i = _pick(ids, loaded, passed, seconds)
+        for jid in ids[:i]:
+            passed[jid] = passed.get(jid, 0) + 1
+        jid = ids.pop(i)
+        loaded = engine(jobs[jid])
+        order.append(jid)
+    return order
 
 
 def worker(runners, after_done, after_stop=None):

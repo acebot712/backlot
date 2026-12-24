@@ -4,7 +4,7 @@ import { app, provide } from './app.js';
 import { store } from './store.js';
 import { $, esc, ic, openDrawer, closeDrawer, fmtTime, approx } from './ui.js';
 import { cap } from './catalog.js';
-import { isActive, isMedia, promptOf, took, remaining, estimateFor, waitBefore, running, workflowOf, workflowView } from './jobs.js';
+import { isActive, isMedia, promptOf, took, remaining, estimateFor, waitBefore, running, workflowOf, workflowView, waitingInOrder } from './jobs.js';
 
 const DRAWER = 'qdrawer';
 export const queueOpen = () => !!$(DRAWER);
@@ -21,7 +21,7 @@ export function drawQueue() {
   const wf = app.queueWorkflows(), loose = j => !wf.ids.has(j.id);   // a workflow's jobs show as steps on its card instead
   const active = store.jobs.filter(isActive).length;
   const run = store.jobs.filter(j => j.status === 'running' && loose(j));
-  const wait = store.jobs.filter(j => j.status === 'queued').sort((a, b) => a.created - b.created).map((j, i) => ({ j, place: i + 1 })).filter(x => loose(x.j));
+  const wait = waitingInOrder().map((j, i) => ({ j, place: i + 1 })).filter(x => loose(x.j));
   const recent = store.jobs.filter(j => !isActive(j) && j.finished && j.type !== 'enhance' && j.type !== 'outline' && loose(j)).sort((a, b) => b.finished - a.finished).slice(0, 8);
   const name = j => esc(j.type === 'enhance' ? 'Enhance prompt' : promptOf(j) || 'Untitled');
   let h = `<div class="dh"><b>Queue</b><span class="muted">${active ? `${active} active` : 'idle'}</span>
@@ -31,7 +31,7 @@ export function drawQueue() {
   if (run.length) h += '<h4>Running</h4>' + run.map(j => `<div class="qi run"><div class="thumb">${thumb(j)}</div><div class="t"><p>${name(j)}</p>
       <small class="num">${esc(j.stage || 'Working')} · ${approx(remaining(j))} left</small><div class="bar"><div style="width:${Math.round((j.progress || 0) * 100)}%"></div></div></div>
       <button class="btn" onclick="app.cancelJob('${j.id}')">Cancel</button></div>`).join('');
-  if (wait.length) h += '<h4>Waiting</h4>' + wait.map(({ j, place }) => `<div class="qi"><div class="thumb">${thumb(j)}</div><div class="t"><p>${name(j)}</p>
+  if (wait.length) h += '<h4>Waiting, shortest first</h4>' + (wait.length > 1 ? '<div class="qnote">The quickest waiting job runs next, so short ones are not stuck behind long ones. A long job is never passed more than 6 times.</div>' : '') + wait.map(({ j, place }) => `<div class="qi"><div class="thumb">${thumb(j)}</div><div class="t"><p>${name(j)}</p>
       <small class="num">#${place} · starts in ${approx(waitBefore(j))} · takes ${approx(estimateFor(j.type, j.params))}</small></div>
       <button class="btn icon ghost" onclick="app.cancelJob('${j.id}')" title="Cancel">${ic('x')}</button></div>`).join('');
   if (recent.length || wf.ended) h += '<h4>Recently finished</h4>' + wf.ended + recent.map(j => `<div class="qi" ${isMedia(j) ? `style="cursor:pointer" onclick="app.closeQueue();app.openViewer('${j.id}')"` : ''}>
