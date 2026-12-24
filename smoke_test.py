@@ -751,6 +751,14 @@ specs = {"upright": o.spec_faults({"name": "Fox", "kind": "animal", "spec": "sma
          "names_other": o.spec_faults({"name": "Rusty", "kind": "animal", "spec": "a red fox beside the Lantern"}, cast)}
 story = {"title": "The Lantern", "logline": "A fox finds a lantern.", "look": "Soft greens and gold.", "cast": cast,
          "parts": [{"title": "The find", "place_name": "Forest", "place": "a snowy pine forest", "light": "dusk", "summary": "Rusty finds it."}]}
+tea = "A woman makes tea in a small kitchen in the morning: she fills the kettle at the sink, pours hot water into a cup, then sits down by the window and drinks. Live action, natural morning light."
+cup = {"name": "Cup", "kind": "object", "spec": "small ceramic cup with a chipped blue rim and a faint, glowing golden swirl pattern inside"}
+swirl = shot("Rusty watches as the swirl expands rapidly, glowing and filling the entire interior with warm light.")
+made_up = {"spec": o.spec_faults(cup, [cup], o.asked_for(tea)), "shot": o.shot_faults(swirl, cast, o.asked_for(tea)),
+           "asked": o.shot_faults(swirl, cast, o.asked_for("a fox finds a glowing lantern")) + o.spec_faults(cup, [cup], o.asked_for("a wizard brews tea")),
+           "stated": o.shot_faults(swirl, cast, o.asked_for("a fox in snow", {"look": "neon noir"})), "unknown": o.shot_faults(swirl, cast),
+           "plain": o.shot_faults(good[1], cast, o.asked_for(tea)) + o.spec_faults(dict(cup, spec="small ceramic cup with a chipped blue rim"), [cup], o.asked_for(tea)),
+           "rule": all("Invent no story fact" in x and "lantern" not in x for x in (o.STORY_SYSTEM, o.SHOTS_SYSTEM, o.ONE_SYSTEM))}
 sent = []
 def planner(first, second):
     def fake(job, req, what):
@@ -781,7 +789,7 @@ def cancelled():
         return str(e)
 print("RESULT " + json.dumps({
     "good": [o.shot_faults(x, cast) for x in good], "numbered": numbered, "bad": {k: o.shot_faults(v, cast) for k, v in bad.items()}, "specs": specs,
-    "fixed": run(bad["cause"], good[1]), "stuck": run(bad["cause"], bad["cause"]), "clean": run(good[1], good[1]), "cancel": cancelled(),
+    "fixed": run(bad["cause"], good[1]), "stuck": run(bad["cause"], bad["cause"]), "clean": run(good[1], good[1]), "cancel": cancelled(), "made_up": made_up,
     "rules": {"body": "own body can do" in o.SHOTS_SYSTEM and "own body can do" in o.ONE_SYSTEM,
               "two_shots": "two shots" in o.SHOTS_SYSTEM.lower() and "ends on the contact" in o.SHOTS_SYSTEM,
               "reach": "can reach" in o.SHOTS_SYSTEM, "no_hold": "quiet hold" not in o.ONE_SYSTEM and "holds still" in o.SHOTS_SYSTEM}}))
@@ -791,7 +799,7 @@ print("RESULT " + json.dumps({
     line = next((l for l in r.stdout.splitlines() if l.startswith("RESULT ")), "RESULT {}")
     o, detail = json.loads(line[7:]), r.stderr[-700:]
     bad, specs = o.get("bad") or {}, o.get("specs") or {}
-    fixed, stuck, clean = o.get("fixed") or {}, o.get("stuck") or {}, o.get("clean") or {}
+    fixed, stuck, clean, mu = o.get("fixed") or {}, o.get("stuck") or {}, o.get("clean") or {}, o.get("made_up") or {}
     return [check("plan: a Shot that joins a cause to its effect, asks for stillness, or acts on something its first frame does not show is caught; a sound one is not",
                   o.get("good") == [[], [], [], [], []] and (o.get("numbered") or [""])[0].startswith("Shot 2: ") and all(len(bad.get(k) or []) == 1 for k in ("cause", "still", "frozen", "hold", "absent"))
                   and "its effect" in bad["cause"][0] and "still" in bad["still"][0] and "Lantern" in bad["absent"][0],
@@ -804,6 +812,10 @@ print("RESULT " + json.dumps({
                   and fixed.get("action", "").startswith("Rusty takes two steps")
                   and len(stuck.get("faults") or []) == 1 and stuck.get("calls") == 4
                   and clean.get("faults") == [] and clean.get("calls") == 3 and o.get("cancel") == "Cancelled", json.dumps([fixed, stuck, clean])[:700]),
+            check("plan: an effect the idea never asked for (a glowing cup in a kitchen) is caught in a cast description and in a Shot, and not when the idea or its look calls for it",
+                  len(mu.get("spec") or []) == 1 and '"glowing"' in mu["spec"][0] and len(mu.get("shot") or []) == 1
+                  and mu.get("asked") == [] and mu.get("stated") == [] and mu.get("unknown") == [] and mu.get("plain") == [] and mu.get("rule") is True,
+                  json.dumps(mu)),
             check("plan: the planner is told what a body can do, that a contact and its result are two Shots, to stay in reach, and never to ask for stillness",
                   o.get("rules") == {"body": True, "two_shots": True, "reach": True, "no_hold": True}, json.dumps(o.get("rules")))]
 

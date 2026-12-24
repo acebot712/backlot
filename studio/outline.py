@@ -65,7 +65,8 @@ RULES
 - Give the story a beginning, a turn and an ending the pictures can show without words. Prefer action and reaction to talk.
 - Two to four characters unless the idea asks for more. Every person is an adult unless the idea says otherwise. A character keeps its kind: an animal in the idea is that animal, with its own body and the way it stands and moves, wearing nothing unless the idea says so, never a person in costume. A name in GIVEN CAST marked (an object) is a thing, with kind object. Characters named in GIVEN CAST already exist: list them in cast with exactly that name and an empty spec.
 - Keep every subject, place and event the idea gives. Decide everything left open.
-- A cast spec describes the character alone and at rest: what it looks like, never its pose, what it does in the story, or a story object it holds. An object the story turns on (a lantern, a key, a letter) is its own cast member of kind object.
+- Invent no story fact: no event, character, object, magic or change of place that the idea does not say or plainly imply. A plain thing stays plain: nothing glows, sparkles or floats unless the idea says so. Staging is yours: where everyone stands, the camera, the order of small movements.
+- A cast spec describes the character alone and at rest: what it looks like, never its pose, what it does in the story, or a story object it holds. An object the story turns on (a kettle, a key, a letter) is its own cast member of kind object.
 - A studio, film or series the idea mentions is a request for a visual style only. Invent your own characters, places and story; never use the characters, titles or places of an existing film or series.
 - Places named in GIVEN PLACES already exist, each with its own picture. Set the parts that happen there in them, using exactly that place_name, and use every given place at least once.
 - Lines under STATED BY THE WRITER are fixed for the whole film: the look sentence keeps the stated MEDIUM and LOOK in the writer's words, and every part's light follows a stated LIGHT."""
@@ -93,7 +94,7 @@ ONE_SYSTEM = f"""You are the director of ONE short shot made by AI image and vid
 }}
 HOW TO PLAN (decide in this order)
 1. The ending first. Decide what the viewer must understand in the last image: what changed, what someone chose, what it cost. Pick one small visual clue that sets it up and make sure it is already visible in the first frame.
-2. Before and after. The first frame shows the BEFORE state only. Nothing that happens later may appear in it: if a lantern flares, it starts dim; if a door opens, it starts closed; if someone arrives, they are not there yet.
+2. Before and after. The first frame shows the BEFORE state only. Nothing that happens later may appear in it: if a cup is filled, it starts empty; if a door opens, it starts closed; if someone arrives, they are not there yet.
 3. Timing. Give the setup a beat, put the change in the middle, and keep the last 1 to 2 seconds for the reaction, which is itself a small motion. A short shot (up to 5 s) holds one action; 6 to 12 s can hold a setup, a turn and a response; a longer one may add one more reversal.
 4. Staging, by the kind of action. Movement or chase: map the route (start side, destination, one landmark) and keep screen direction constant. Contact or force: show the load before the swing, hold the camera steady at the moment of contact and keep the point of contact visible. A quiet moment between people: decide which small gesture reveals the change, and give the listener time to react. Light, weather and mood: choose one light event and let the reaction follow it. A change of reality: set an ordinary rule, then break exactly one detail while something familiar stays readable.
 5. Camera. One move that serves the staging and fits the length.
@@ -107,10 +108,11 @@ RULES
 - end: the same place, characters, light and style as start, seen at the end of the camera move, with only the earned change. Leave it empty when the ending need not be exact.
 - One to three characters unless the idea asks for more. Every person is an adult unless the idea says otherwise. A character keeps its kind: an animal in the idea is that animal, with its own body and the way it stands and moves, wearing nothing unless the idea says so, never a person in costume. A name in GIVEN CAST marked (an object) is a thing, with kind object. Characters named in GIVEN CAST already exist: list them in cast with exactly that name and an empty spec.
 - A place named in GIVEN PLACES already exists with its own picture: set the shot there, using exactly that place_name.
-- A cast spec describes the character alone and at rest: what it looks like, never its pose, what it does in the story, or a story object it holds. An object the story turns on (a lantern, a key, a letter) is its own cast member of kind object.
+- A cast spec describes the character alone and at rest: what it looks like, never its pose, what it does in the story, or a story object it holds. An object the story turns on (a kettle, a key, a letter) is its own cast member of kind object.
 - A studio, film or series the idea mentions is a request for a visual style only. Invent your own characters and place; never use the characters, titles or places of an existing film or series.
 - Lines under STATED BY THE WRITER are fixed: the look sentence keeps the stated MEDIUM and LOOK in the writer's words, light follows a stated LIGHT, and the camera follows a stated CAMERA where one from the list fits.
 - Keep every subject, place and event the idea gives. Decide everything left open as one concrete plan.
+- Invent no story fact: no event, character, object, magic or change of place that the idea does not say or plainly imply. A plain thing stays plain: nothing glows, sparkles or floats unless the idea says so. Staging is yours: where everyone stands, the camera, the order of small movements.
 CHECK BEFORE ANSWERING
 Does the change read from the pictures alone? Can each character reach what they touch from where they stand? Does the framing show both the hand and its target at the moment of contact? Do left and right, gaze and travel direction stay consistent? Does the first frame avoid showing the outcome?"""
 SHOTS_SYSTEM = f"""You are the director of one scene of a short film. Each shot is made in two steps: an image model draws its first frame, then a video model animates that frame for a few seconds. Break the scene into shots.
@@ -121,14 +123,15 @@ RULES
 - Write exactly the number of shots asked for, and make their seconds add up to the scene's length.
 - ONE action and ONE camera move per shot. If two things happen, they are two shots. A fast or complex action gets a static frame.
 - A contact and what it causes are two shots: the shot with the touch, grab or lift ends on the contact, and the next shot shows what follows from it. Never join a cause to its effect in one action ("causing", "which makes", "so that").
-- An action is something that character's own body can do, by its kind. An animal uses its mouth, nose and paws the way that animal does: it does not lift, carry or hold things the way a person does, unless the idea says it is that sort of story. Where the idea asks for something the body cannot do, stage the nearest thing it can ("the fox closes its jaws on the lantern's ring and raises its head").
+- An action is something that character's own body can do, by its kind. An animal uses its mouth, nose and paws the way that animal does: it does not lift, carry or hold things the way a person does, unless the idea says it is that sort of story. Where the idea asks for something the body cannot do, stage the nearest thing it can ("the dog closes its jaws on the stick and raises its head").
 - A character can reach what it touches from where the first frame puts it: within a step or two for a short shot.
 - Every shot has motion. Never ask for stillness ("holds still", "remains", "pauses", "holds the pose"): if nothing else moves, the eyes or hands settle on something named, or the camera pushes in slowly.
 - start: the shot size and angle, each visible character by name with their pose and where they stand (left, right, centre, near, far), what they hold or carry, and where in the place this is. It shows the moment BEFORE the action: nothing that happens later is in it. Do not describe faces, hair or clothes; reference pictures supply those. No text or captions in the picture.
-- action: only motion, in time order, as one or two beats ("she takes two steps, then raises the lantern"). Say who moves and where to. Do not describe appearance or the place again.
+- action: only motion, in time order, as one or two beats ("she takes two steps, then raises the cup"). Say who moves and where to. Do not describe appearance or the place again.
 - end: leave it as an empty string, except when the scene needs this shot to finish on an exact picture (a reveal, an object now in a hand, a door now open). Then write the LAST frame in under 40 words: the same framing and camera position as start, with only that one change.
 - Each shot is a new camera setup on the same place. Vary the shot size from one shot to the next, keep each character on the same side of the frame through the scene, and open the scene with a wide shot that shows where everyone is.
 - Use only the characters in CAST, by exactly those names. A shot of the place alone has an empty cast.
+- Invent no story fact: no event, character, object, magic or change of place that the idea does not say or plainly imply. A plain thing stays plain: nothing glows, sparkles or floats unless the idea says so. Staging is yours: where everyone stands, the camera, the order of small movements.
 - When the film has a stated CAMERA or PACING, follow it in every shot that allows it, still choosing camera from the list."""
 
 
@@ -370,12 +373,34 @@ HELD_WORDS = re.compile(r"\b(?:holding|carrying|clutching|gripping|wielding|gras
 UPRIGHT_WORDS = re.compile(r"\bon (?:(?:its|his|her|their|two) )?hind legs\b|\bstanding upright\b|\bupright on\b", re.I)
 
 
+# an effect a plain story does not have, and the words in an idea that make such an effect its own (a light source, a
+# fantasy): with none of either in what the Creator asked for, the planner made the effect up
+EFFECT_WORDS = re.compile(r"\b(?:glow(?:s|ing|ed)?|magic(?:al|ally)?|sparkl(?:e|es|ing)|shimmer(?:s|ing)?|enchanted|luminous|ignit(?:e|es|ing)|levitat(?:e|es|ing)|"
+                          r"floats? in (?:the|mid)[ -]?air)\b", re.I)
+EFFECT_SOURCES = re.compile(r"glow|magic|sparkl|shimmer|enchant|lumin|ignit|levitat|float|wizard|witch|spell|fairy|faerie|dragon|ghost|spirit|fantas|myth|dream|"
+                            r"sci-?fi|neon|fire|flame|candle|lamp|lantern|torch|\bstars?\b|starry|moon|\bsun\b|sunset|sunrise|lightning|screen|laser|crystal|potion|alien|robot|superhero|power", re.I)
+
+
+def invented(words, asked):
+    """The effect word in a planner's text that nothing the Creator asked for calls for, or None. asked is the idea
+    with the look it states; None (not known) never faults."""
+    hit = EFFECT_WORDS.search(words) if asked is not None and not EFFECT_SOURCES.search(asked) else None
+    return hit.group(0).lower() if hit else None
+
+
+def invented_fault(what, word):
+    return f"{what} adds \"{word}\", which the idea does not ask for. Invent no story fact: keep it plain."
+
+
 CAUSE_FAULT = "The action joins a cause to its effect. Keep only the contact in this shot, ending on it; its effect belongs to the shot after it."
 
 
-def shot_faults(shot, cast):
-    """The rules one planned Shot breaks, each as a sentence; [] when it breaks none."""
+def shot_faults(shot, cast, asked=None):
+    """The rules one planned Shot breaks, each as a sentence; [] when it breaks none. asked: see invented()."""
     faults, action = [], shot["action"]
+    word = invented(f"{shot['start']} {action} {shot.get('end') or ''}", asked)
+    if word:
+        faults.append(invented_fault("The shot", word))
     if CAUSE_WORDS.search(action):
         faults.append(CAUSE_FAULT)
     if STILL_WORDS.search(CAMERA_CLAUSE.sub("", action)):
@@ -387,9 +412,11 @@ def shot_faults(shot, cast):
     return faults
 
 
-def spec_faults(c, cast):
-    """The rules one cast spec breaks: it must describe the character alone and at rest."""
+def spec_faults(c, cast, asked=None):
+    """The rules one cast spec breaks: it must describe the character alone and at rest, with nothing made up."""
     faults, spec = [], c.get("spec") or ""
+    if invented(spec, asked):
+        faults.append(invented_fault(f"The spec of {c['name']}", invented(spec, asked)))
     # a person may have "one prop" in their spec, and an object may hold its own parts ("a lantern holding a candle")
     if c.get("kind", "person") not in ("person", "object") and HELD_WORDS.search(spec):
         faults.append(f"The spec of {c['name']} says what it holds. Describe it alone: what it holds gets its own entry in the cast, of kind object.")
@@ -401,12 +428,17 @@ def spec_faults(c, cast):
     return faults
 
 
-def plan_faults(cast, shots, known=None):
+def plan_faults(cast, shots, known=None, asked=None):
     """Every fault of the cast specs and Shots of one planner reply, in order. known is the cast the Shots may name
-    when the reply itself carries none (a Scene's Shots, planned after the story)."""
+    when the reply itself carries none (a Scene's Shots, planned after the story). asked: see invented()."""
     numbered = len(shots) > 1  # the planner is told which Shot of the Scene broke the rule
-    return ([f for c in cast for f in spec_faults(c, cast)]
-            + [f"Shot {i + 1}: {f}" if numbered else f for i, s in enumerate(shots) for f in shot_faults(s, known or cast)])
+    return ([f for c in cast for f in spec_faults(c, cast, asked)]
+            + [f"Shot {i + 1}: {f}" if numbered else f for i, s in enumerate(shots) for f in shot_faults(s, known or cast, asked)])
+
+
+def asked_for(idea, brief=None):
+    """What the Creator asked for, as the checks read it: the idea and the look, medium and light it states."""
+    return " ".join([idea] + [(brief or {}).get(k) or "" for k in ("medium", "look", "light")])
 
 
 def broke_note(faults):
@@ -515,7 +547,7 @@ def one_shot(job, idea, seconds, size, brief, given, objects, own_places):
              + (f"\nGIVEN PLACES: {', '.join(own_places)}" if own_places else "") + stated_lines(brief))
     plan = kept_rules(job, ONE_SYSTEM, asked, lambda d: clean_one(d, given, objects, seconds), "Shot",
                       # one Shot cannot give an effect a Shot of its own, so that rule is not sent back here
-                      lambda p: [f for f in plan_faults(p["cast"], [p["shot"]]) if f != CAUSE_FAULT])
+                      lambda p: [f for f in plan_faults(p["cast"], [p["shot"]], asked=asked_for(idea, brief)) if f != CAUSE_FAULT])
     outline = {"title": plan["title"], "logline": plan["logline"], "look": keep_stated(describe_style(plan["look"]), brief),
                "cast": plan["cast"], "places": [{"name": x, "spec": ""} for x in own_places], "scenes": []}
     add_scenes(outline, plan["parts"], seconds)
@@ -549,7 +581,7 @@ def run_outline(job):
              + (f"\nGIVEN PLACES: {', '.join(own_places)}" if own_places else "") + wishes)
     story = kept_rules(job, STORY_SYSTEM + (BEATS_NOTE if beats else ""), asked,
                        lambda d: clean_story(d, n_parts, given, beats, objects), "Story",
-                       lambda st: plan_faults(st["cast"], []))
+                       lambda st: plan_faults(st["cast"], [], asked=asked_for(idea, brief)))
     outline = {"title": story["title"], "logline": story["logline"], "look": keep_stated(describe_style(story["look"]), brief),
                "cast": story["cast"],
                "places": [{"name": x, "spec": ""} for x in own_places], "scenes": []}
@@ -578,7 +610,7 @@ def run_outline(job):
                                  f"WHAT CAME BEFORE: {before}\nTHIS SCENE: {sc['title']}. {sc['summary']}\n"
                                  f"LENGTH: {sc['seconds']} seconds\nSHOTS: exactly {k}",
                                  lambda d, k=k, sc=sc: clean_shots(d, k, sc["seconds"], names), "Shots",
-                                 lambda shots: plan_faults([], shots, outline["cast"]))
+                                 lambda shots: plan_faults([], shots, outline["cast"], asked_for(idea, brief)))
         sc["seconds"] = sum(s["seconds"] for s in sc["shots"])
         before = sc["summary"]
     return {"kind": "outline", "outline": outline, "brief": brief, "seconds": seconds, "size": size}
