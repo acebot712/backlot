@@ -17,10 +17,10 @@
 .stopped img { width: 64px; height: 64px; opacity: .8; }
 
 /* Hover tips (tips.js): what a control does */
-.tip { position: fixed; z-index: 200; left: 0; top: 0; max-width: 280px; padding: 7px 10px; border-radius: 8px; background: #2a2420; color: var(--text);
+.hovertip { position: fixed; z-index: 200; left: 0; top: 0; max-width: 280px; padding: 7px 10px; border-radius: 8px; background: #2a2420; color: var(--text);
   border: 1px solid var(--line-2); box-shadow: var(--shadow); font-size: 12.5px; line-height: 1.4; pointer-events: none; opacity: 0; visibility: hidden;
   transition: opacity .12s ease; white-space: pre-line; }
-.tip.on { opacity: 1; visibility: visible; }
+.hovertip.on { opacity: 1; visibility: visible; }
 .pop .tips { margin: 0 9px 6px; padding-left: 18px; max-width: 360px; color: var(--text-2); font-size: 12.5px; line-height: 1.45; }
 .pop .tips li { margin-bottom: 5px; }
 .pop .eg { margin: 0 9px 8px; padding: 8px 10px; max-width: 360px; border-radius: 8px; background: var(--cream-soft); color: var(--text); font-size: 12.5px; line-height: 1.45; }

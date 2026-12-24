@@ -16,7 +16,7 @@ function hide() { clearTimeout(timer); timer = null; shownFor = null; if (tip) t
 function show(el) {
   const text = textOf(el);
   if (!text || !el.isConnected) return;
-  if (!tip) { tip = document.createElement('div'); tip.className = 'tip'; tip.setAttribute('role', 'tooltip'); document.body.appendChild(tip); }
+  if (!tip) { tip = document.createElement('div'); tip.className = 'hovertip'; tip.setAttribute('role', 'tooltip'); document.body.appendChild(tip); }
   tip.textContent = text;
   tip.classList.add('on');
   const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight, gap = 8;
