@@ -7,7 +7,8 @@ import subprocess
 from .director import PLAN_KEYS, anchor_start, director_brief, estimate
 from .flux import comfy_free
 from .jobs import check_cancel, communicate, update
-from .settings import DIRECTOR_SYSTEM, LTX_DIR, PLANNER, PLANNER_MODEL
+from .presets import image_can
+from .settings import DIRECTOR_SYSTEM, ENHANCE_MODEL, LTX_DIR, PLANNER, PLANNER_MODEL
 
 ENHANCE_SYSTEM = {
     "image": ("You rewrite a short image idea into one vivid, specific prompt for an image model. Describe the subject, setting, "
@@ -22,6 +23,25 @@ ENHANCE_SYSTEM = {
               "effects, any short dialogue in quotes). Keep every subject and detail the user gave. Keep tokens like @Name exactly "
               "as written. Reply with the prompt only: no preamble, no quotes, no Markdown."),
 }
+# For the image models that read tags (IMAGE_CAN "tags"), by what the model draws.
+ENHANCE_TAGS = {
+    "anime": ("You rewrite a short image idea into a prompt for an anime image model that reads Danbooru-style tags. Reply with 15 "
+              "to 35 short tags separated by commas, most important first: the number of people (1girl, 1boy, 2girls, no humans), "
+              "then who they are and how they look, clothing, pose and expression, the setting, the framing (close-up, "
+              "upper body, full body, wide shot), and the lighting. Lower case, no sentences, no full stops. Keep every "
+              "subject and detail the user gave. Reply with the tags only: no preamble, no quotes, no Markdown."),
+    "photos": ("You rewrite a short image idea into a prompt for a photorealistic image model that reads short comma-separated "
+               "phrases. Reply with 12 to 30 short phrases separated by commas, most important first: the subject and how it "
+               "looks, what it does, the setting, the framing, the lens or camera, the lighting, and the mood. No sentences, no "
+               "full stops. Keep every subject and detail the user gave. Reply with the phrases only: no preamble, no quotes, "
+               "no Markdown."),
+}
+
+
+def enhance_system(p):
+    """The instructions for one Improve: sentences, or tags when the image model it is for reads tags."""
+    can = image_can(p.get("model") or "flux") if p["kind"] == "image" else {}
+    return ENHANCE_TAGS.get(can.get("draws"), ENHANCE_SYSTEM["image"]) if can.get("tags") else ENHANCE_SYSTEM[p["kind"]]
 
 
 def clean_text(raw):
@@ -31,15 +51,15 @@ def clean_text(raw):
     return text.strip('"').strip()
 
 
-def planner_env():
-    """The planner reads its model from STUDIO_PLANNER_MODEL; an explicit override (a tiny test model) wins over the config."""
-    return dict(os.environ, STUDIO_PLANNER_MODEL=os.environ.get("STUDIO_PLANNER_MODEL") or str(PLANNER_MODEL))
+def planner_env(model=PLANNER_MODEL):
+    """planner.py reads its model from STUDIO_PLANNER_MODEL; an explicit override (a tiny test model) wins over the config."""
+    return dict(os.environ, STUDIO_PLANNER_MODEL=os.environ.get("STUDIO_PLANNER_MODEL") or str(model))
 
 
-def ask(job, req, what):
+def ask(job, req, what, model=PLANNER_MODEL):
     """Run planner.py on one request in the ltx-2-mlx venv and return its JSON answer; what names it in errors."""
     proc = subprocess.Popen(["uv", "run", "python", str(PLANNER)], cwd=LTX_DIR, stdin=subprocess.PIPE,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True, env=planner_env())
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, start_new_session=True, env=planner_env(model))
     out, err = communicate(proc, json.dumps(req))
     check_cancel(job)
     line = next((l for l in reversed(out.splitlines()) if l.startswith("{")), None)
@@ -67,9 +87,12 @@ def run_plan(job):
 def run_enhance(job):
     p = job["params"]
     comfy_free()  # the LLM needs GPU memory too
-    update(job["id"], stage="Enhancing the prompt (Qwen 3.5 9B)", progress=0.2)
-    req = {"system": ENHANCE_SYSTEM[p["kind"]], "brief": p["prompt"], "seed": job["seed"], "raw": True, "max_tokens": 400}
-    text = clean_text(ask(job, req, "Enhance")["raw"])
+    if not ENHANCE_MODEL.is_dir() and not os.environ.get("STUDIO_PLANNER_MODEL"):
+        raise RuntimeError(f"Improve's model is not at {ENHANCE_MODEL}. Check enhance_model in config.json, or leave it empty "
+                           "to use the planner's model.")
+    update(job["id"], stage="Improving the prompt", progress=0.2)
+    req = {"system": enhance_system(p), "brief": p["prompt"], "seed": job["seed"], "raw": True, "max_tokens": 400}
+    text = clean_text(ask(job, req, "Enhance", ENHANCE_MODEL)["raw"])
     if not text:
         raise RuntimeError("The model returned an empty prompt. Try again.")
     return {"kind": "text", "text": text}

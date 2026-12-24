@@ -144,6 +144,7 @@ class EditReq(BaseModel):
 class EnhanceReq(BaseModel):
     prompt: str
     kind: str = "image"  # image or video
+    model: str = ""  # the image model the prompt is for: one that reads tags gets tags back
 
 
 class ExtendReq(BaseModel):
@@ -299,7 +300,9 @@ def enhance(r: EnhanceReq):
         raise HTTPException(400, "Kind must be image or video.")
     if len(r.prompt) > 4000:
         raise HTTPException(400, "That prompt is too long to enhance.")
-    return enqueue("enhance", {"prompt": r.prompt.strip(), "kind": r.kind}, -1, front=True)
+    if r.model and r.model not in (IMAGE_MODELS if r.kind == "image" else VIDEO_MODELS):
+        raise HTTPException(400, "Unknown model.")
+    return enqueue("enhance", {"prompt": r.prompt.strip(), "kind": r.kind, "model": r.model}, -1, front=True)
 
 
 # ---------------------------------------------------------------- Recipes

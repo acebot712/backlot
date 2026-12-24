@@ -19,13 +19,14 @@ VIDEO_MODELS = {"ltx": "LTX-2.5", "wan": "Wan 2.2", "wan5b": "Wan 2.2 5B"}
 # What each model can take and make. The API refuses what a model cannot do with these, and the page shows only the
 # controls they allow (GET /api/options sends them as each model's "can"), so the two cannot drift apart.
 #   refs: reference images it reads (0: text only); elements: an @Name brings its picture, not just its name
+#   tags: it reads comma-separated tags better than sentences (Improve then writes tags)
 #   looks: the Looks (STYLES keys) it can draw; None: every Look. An anime checkpoint stays anime whatever it is asked,
 #   and a photo checkpoint stays a photo, so each is offered only the Looks it follows.
 ANIME_LOOKS = ["modern-anime", "retro-cel", "shoujo", "shounen", "dark-sakuga", "dark-fantasy"]
 PHOTO_LOOKS = ["photo", "cinematic"]
 IMAGE_CAN = {"flux": {"refs": 10, "elements": True, "looks": None},
-             "noobai": {"refs": 0, "elements": False, "looks": ANIME_LOOKS, "draws": "anime"},
-             "realvis": {"refs": 0, "elements": False, "looks": PHOTO_LOOKS, "draws": "photos"}}
+             "noobai": {"refs": 0, "elements": False, "looks": ANIME_LOOKS, "draws": "anime", "tags": True},
+             "realvis": {"refs": 0, "elements": False, "looks": PHOTO_LOOKS, "draws": "photos", "tags": True}}
 #   start: a start frame is "required", "optional" or not taken (False); end, look: an end frame, a look reference
 #   sound: the clip has sound (dialogue, effects); sizes: the res values it makes; max_seconds: its longest clip
 #   fps: the frame rates to choose from (one value: fixed)

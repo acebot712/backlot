@@ -432,7 +432,7 @@ async function enhance() {
   const prompt = $('prompt').value.trim();
   if (!prompt) { $('prompt').focus(); toast('Write a short idea first, then enhance it.'); return; }
   try {
-    const j = await post('/api/enhance', { prompt, kind: kind() });
+    const j = await post('/api/enhance', { prompt, kind: kind(), model: director() ? '' : S[kind()].model });
     enhanceJob = j.id; enhanceUndo = prompt; drawBar();
     const ahead = running();
     toast(ahead ? `Enhancing after the current job (${approx(remaining(ahead))}).` : 'Enhancing your prompt.');

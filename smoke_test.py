@@ -90,6 +90,12 @@ def config_checks():
         c = config.load(new / "config.json")
         results.append(check("new install defaults under Backlot's folder", all(v.is_relative_to(new.resolve()) for v in c.values()
                                                                                 if isinstance(v, Path)), str(c)))
+        named = Path(tmp) / "named"
+        named.mkdir()
+        (named / "config.json").write_text(json.dumps(dict(config.DEFAULTS, enhance_model="my-writer")))
+        results.append(check("Improve uses the planner's model unless config.json names its own",
+                             c["enhance_model"] == c["planner_model"]
+                             and config.load(named / "config.json")["enhance_model"] == named.resolve() / "models" / "my-writer", str(c)))
         results.append(check("new install runs its own ComfyUI from tools on port 8190",
                              c["comfyui"] == new.resolve() / "tools" / "ComfyUI" and c["comfyui_port"] == 8190, str(c)))
         pre = Path(tmp) / "pre"  # a config written before the ComfyUI keys existed
@@ -1068,6 +1074,17 @@ def main():
                              and "slow motion" in run_prompt, run_prompt))
         en = wait(call("/api/enhance", {"prompt": "a fox in snow", "kind": "image"})["id"])
         results.append(check("enhance job", en["status"] == "done" and "a fox in snow" in en["result"]["text"], en.get("error", "")))
+        from studio.llm import ENHANCE_SYSTEM, ENHANCE_TAGS, enhance_system
+        et = wait(call("/api/enhance", {"prompt": "a fox in snow", "kind": "image", "model": "noobai"})["id"])
+        results.append(check("Improve writes tags for an image model that reads tags, sentences for the others",
+                             et["status"] == "done" and et["params"]["model"] == "noobai"
+                             and enhance_system({"kind": "image", "model": "noobai"}) == ENHANCE_TAGS["anime"]
+                             and enhance_system({"kind": "image", "model": "realvis"}) == ENHANCE_TAGS["photos"]
+                             and enhance_system({"kind": "image", "model": "flux"}) == ENHANCE_SYSTEM["image"]
+                             and enhance_system({"kind": "image"}) == ENHANCE_SYSTEM["image"]
+                             and enhance_system({"kind": "video", "model": "wan"}) == ENHANCE_SYSTEM["video"]
+                             and http_error(lambda: call("/api/enhance", {"prompt": "x", "kind": "image", "model": "other"}))[0] == 400,
+                             et.get("error", "")))
         import base64
         png = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=white:s=336x192", "-frames:v", "1", "-f", "image2pipe",
                               "-vcodec", "png", "-"], capture_output=True, check=True).stdout
