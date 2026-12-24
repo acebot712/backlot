@@ -68,12 +68,12 @@ def run():
         except Refused as e:
             asked.append(e.detail)
     r.append(check("models: asking by kind gives that kind's Models, the default when none is named, and refuses any other id",
-                   list(models.names("image")) == ["flux", "noobai", "realvis", "wai", "obsession", "fineporn"] and list(models.names("video")) == ["ltx", "wan", "wan5b"]
+                   list(models.names("image")) == ["flux", "noobai", "realvis", "wai", "obsession", "fineporn"] and list(models.names("video")) == ["ltx", "wan", "wan5b", "dasiwa", "h3"]
                    and models.can("image") is models.MODELS["flux"]["can"] and models.can("video", "wan")["fps"] == [16]
                    and models.known("video", "wan") and not models.known("image", "wan") and not models.known("image", None)
                    and asked == ["Unknown image model.", "Unknown video model."], str(asked)))
     r.append(check("models: every video Model names the runner that makes its clips",
-                   {m["runner"] for m in models.MODELS.values() if m["kind"] == "video"} == {"ltx", "wan"}))
+                   {m["runner"] for m in models.MODELS.values() if m["kind"] == "video"} == {"ltx", "wan", "h3"}))
 
     # ---- what a Job loads, and what it holds in memory
     r.append(check("models: each kind of Job loads its Models in order (assembling loads none)",
@@ -115,7 +115,7 @@ def run():
                    and st["messages"]["image"] is None and st["messages"]["director"] == models.message("ltx")))
     r.append(check("models: the offer lists every Model with whether it is here, and the default of each kind",
                    [m["id"] for m in offer["image_models"]] == ["flux", "noobai", "realvis", "wai", "obsession", "fineporn"]
-                   and [m["id"] for m in offer["video_models"]] == ["ltx", "wan", "wan5b"]
+                   and [m["id"] for m in offer["video_models"]] == ["ltx", "wan", "wan5b", "dasiwa", "h3"]
                    and [k for k, m in by_id.items() if m["installed"]] == ["flux"] and offer["default"] == {"image": "flux", "video": "ltx"}))
     r.append(check("models: FLUX Klein offers Best detail only while its base model is here; the record is not changed",
                    by_id["flux"]["can"]["qualities"] == ["draft", "fast"] and models.MODELS["flux"]["can"]["qualities"] == ["draft", "fast", "max"]
@@ -189,12 +189,17 @@ def run():
                    and refusal("image", dict(IMAGE, style="watercolor")) is None))
     word = lambda prompt: models.refused_word(prompt)
     adults = [k for k, m in models.MODELS.items() if m.get("adults_only")]
+    # a request for an adults-only Model of either kind, with the start frame a video Model of that kind needs
+    ask = lambda k, prompt: (models.MODELS[k]["kind"], dict(IMAGE, model=k, prompt=prompt) if models.MODELS[k]["kind"] == "image"
+                             else dict(VIDEO, model=k, prompt=prompt, seconds="2", res="480p",
+                                       **({"image": "start.png"} if models.MODELS[k]["can"]["start"] else {})))
     r.append(check("models: an adults-only Model is never given a prompt that names a child, and says which word; other Models are not asked",
-                   adults == ["obsession", "fineporn"]
-                   and all("adult characters only" in (refusal("image", dict(IMAGE, model=k, prompt="1girl, child, park")) or "")
-                           and '"child"' in refusal("image", dict(IMAGE, model=k, prompt="1girl, child, park")) for k in adults)
-                   and all(refusal("image", dict(IMAGE, model=k, prompt="1woman, park")) is None for k in adults)
+                   adults == ["obsession", "fineporn", "dasiwa", "h3"]
+                   and all("adult characters only" in (refusal(*ask(k, "1girl, child, park")) or "")
+                           and '"child"' in refusal(*ask(k, "1girl, child, park")) for k in adults)
+                   and all(refusal(*ask(k, "1woman, park")) is None for k in adults)
                    and refusal("image", dict(IMAGE, model="noobai", prompt="1girl, child, park")) is None
+                   and refusal("video", dict(VIDEO, model="wan", prompt="a child waves", image="start.png", seconds="2", res="480p")) is None
                    and word("1woman, childhood friend, baby blue dress") is None and word("Little Girl, park") == "little girl"
                    and word("a KID.") == "kid" and word("") is None))
     r.append(check("models: FLUX Klein takes 10 reference images and no more",

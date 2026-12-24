@@ -1,6 +1,7 @@
 """A second video runner: Wan 2.2 through Backlot's own headless ComfyUI, in two sizes.
 
-Wan 2.2 (the 14B) animates a start frame, optionally toward an end frame. It works at 16 frames a second on a 4k+1 frame
+Wan 2.2 (the 14B) animates a start frame, optionally toward an end frame; Wan 2.2 DaSiWa is a fine-tune of it that runs
+in the same graph. It works at 16 frames a second on a 4k+1 frame
 grid, up to 81 frames (5 s). Wan 2.2 5B is the quick-test model: one small model from text or a start frame, 24 frames a
 second, up to 121 frames (5 s); its Preview runs the FastWan speed LoRA in 4 steps. (Without that LoRA it was tried and
 removed once: slower than the 14B at the Draft size, and looser.) Neither has sound, so a silent track is added to keep
@@ -8,7 +9,7 @@ their clips joinable with LTX's.
 """
 import subprocess
 
-from model_files import WAN5B_FILES, WAN_FILES
+from model_files import DASIWA_FILES, WAN5B_FILES, WAN_FILES
 
 from . import media
 from .flux import COMFYUI, comfy_upload, comfy_wait, ensure_comfy
@@ -72,11 +73,14 @@ def wan5b_graph(p, seed, prompt, start_name=None, prefix="wan/studio"):
 
 def wan_graph(p, seed, prompt, start_name, end_name=None, prefix="wan/studio"):
     """Two experts in turn: the high-noise model lays out the motion, the low-noise model finishes the detail.
-    Preview uses the 4-step LoRAs (2 + 2 steps, no guidance); Final runs both models in full (10 + 10 steps)."""
+    Preview uses the 4-step LoRAs (2 + 2 steps, no guidance); Final runs both models in full (10 + 10 steps).
+    Wan 2.2 DaSiWa has the 4-step speed-up built in: it never takes the LoRAs or guidance, Preview is 2 + 2 steps and
+    Final is 4 + 4."""
     W, H = video_dims(p)
-    fast = p["quality"] != "final"
-    steps, cfg = (4, 1.0) if fast else (20, 3.5)
-    f = {k: name for k, (_, name) in WAN_FILES.items()}
+    built_in = p.get("model") == "dasiwa"  # the speed-up is in the model itself
+    fast = built_in or p["quality"] != "final"
+    steps, cfg = (8 if built_in and p["quality"] == "final" else 4, 1.0) if fast else (20, 3.5)
+    f = {k: name for k, (_, name) in (DASIWA_FILES if built_in else WAN_FILES).items()}
     g = {
         "uh": {"class_type": "UNETLoader", "inputs": {"unet_name": f["high"], "weight_dtype": "default"}},
         "ul": {"class_type": "UNETLoader", "inputs": {"unet_name": f["low"], "weight_dtype": "default"}},
@@ -105,7 +109,7 @@ def wan_graph(p, seed, prompt, start_name, end_name=None, prefix="wan/studio"):
     if end_name:
         g["end"] = {"class_type": "LoadImage", "inputs": {"image": end_name}}
         g["i2v"]["inputs"]["end_image"] = ["end", 0]
-    if fast:
+    if fast and not built_in:
         g["lh"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["uh", 0], "lora_name": f["high_lora"], "strength_model": 1.0}}
         g["ll"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["ul", 0], "lora_name": f["low_lora"], "strength_model": 1.0}}
         g["sh"]["inputs"]["model"], g["sl"]["inputs"]["model"] = ["lh", 0], ["ll", 0]

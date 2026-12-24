@@ -329,6 +329,12 @@ def create_film(r: FilmReq):
     settings = {"seconds": r.seconds, "size": r.size, "res": r.res, "fps": r.fps, "quality": r.quality,
                 "video_model": r.video_model, "auto": r.auto}
     models.can("video", r.video_model)  # an unknown Model is refused before its settings are read
+    if models.MODELS[r.video_model].get("adults_only"):
+        # A Film's Shot prompts are written by the planner and queued without the check POST /api/video makes, so the
+        # adults-only word rule would not reach them. Until Film video Jobs are checked the same way, such a Model makes
+        # single clips only.
+        raise HTTPException(400, f"{models.MODELS[r.video_model]['name']} makes single clips only, not Films yet. "
+                                 "Choose LTX-2.5 or Wan 2.2 for a Film.")
     check_video_settings(dict(settings, seconds="4", size=r.size or "16:9", model=r.video_model))
     # every Shot starts from its Storyboard frame, so the Model is asked about a clip with a start frame at this size
     models.admit("video", {"model": r.video_model, "res": r.res, "seconds": "4", "image": "storyboard"})

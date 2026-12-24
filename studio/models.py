@@ -74,6 +74,15 @@ MODELS = {
     "wan5b": {"name": "Wan 2.2 5B", "kind": "video", "runner": "wan",
               "can": {"start": "optional", "end": False, "look": False, "sound": False, "sizes": ["320p", "480p", "720p"],
                       "max_seconds": 5, "fps": [24]}},
+    # a fine-tune of Wan 2.2 for people and their bodies, unfiltered; it always runs without guidance (cfg 1)
+    "dasiwa": {"name": "Wan 2.2 DaSiWa", "kind": "video", "runner": "wan", "adults_only": True,
+               "can": {"start": "required", "end": True, "look": False, "sound": False, "sizes": ["320p", "480p", "720p"],
+                       "max_seconds": 5, "fps": [16]}},
+    # MiniMax H3 makes the clip and its sound together, from text and a reference picture (the look reference), not from
+    # a start frame; a fine-tune for people, unfiltered, that runs without guidance
+    "h3": {"name": "MiniMax H3 DaSiWa", "kind": "video", "runner": "h3", "adults_only": True,
+           "can": {"start": False, "end": False, "look": True, "sound": True, "sizes": ["320p", "480p", "720p"],
+                   "max_seconds": 10, "fps": [24]}},
 }
 # adults_only (on a record): an unfiltered Model that can run where its negative prompt is not read, so nothing in the
 # graph keeps its characters adult. Such a Model is never given a prompt with one of these words (refused_word).
@@ -148,6 +157,24 @@ GUIDE = {
                          "The leaves sway and light flickers across the scene as the camera drifts slowly to the right.",
                          "He raises the lantern and steps forward, shadows sliding across the wall. The camera stays still.",
                          "Snow begins to fall and the subject looks up. The camera slowly pulls back."]},
+    "dasiwa": {"how": ["Start from a picture: it animates the start frame you give it, and keeps who is in it.",
+                       "Describe only what moves and how the camera moves. The picture already says who and where.",
+                       "Clips are silent and up to 5 seconds, so ask for one clear action.",
+                       "It is tuned for people and how bodies move. For scenery or objects, Wan 2.2 is the plainer choice.",
+                       "Characters are always adults."],
+               "examples": ["She turns toward the camera and smiles, brushing her hair behind her ear. The camera slowly pushes in.",
+                            "He stretches his arms above his head and laughs, sunlight moving across his face. The camera stays still.",
+                            "The two of them lean together and start to dance slowly, the camera circling to the right.",
+                            "She walks toward the window and looks out, the curtain lifting in the breeze. The camera follows her."]},
+    "h3": {"how": ["Describe the whole clip: who is there, what they do, the place and light, and the sounds or words you want to hear.",
+                   "Add a look reference to keep a person or character: the clip is made to match that picture. Call it <Picture 1> if you want to say how to use it.",
+                   "It does not take a start frame: the reference guides who is in the clip, not its first frame.",
+                   "Clips come with sound and run up to 10 seconds. It is a large model: expect a long wait.",
+                   "Characters are always adults."],
+           "examples": ["A woman in a yellow raincoat walks along a wooden pier at sunrise and turns to smile at the camera. Waves and gulls, her footsteps on the boards.",
+                        "A man laughs and raises a glass at a candlelit table, friends cheering around him. Warm chatter and clinking glasses.",
+                        "Two dancers spin across an empty ballroom, the camera circling them. A slow waltz on piano, shoes on the wooden floor.",
+                        "She sits by a rainy window with a cup of tea and says \"It finally stopped.\" Soft rain, a clock ticking."]},
     "wan5b": {"how": ["The quick one for trying an idea: from text alone, or from a start frame.",
                       "Ask for one simple action and one camera move. Clips are silent and up to 5 seconds.",
                       "Results are rougher than Wan 2.2 or LTX-2.5: use it to test, then make the keeper with one of those."],
@@ -354,6 +381,9 @@ def _admit_image(p):
 
 def _admit_video(p):
     name, can = _known("video", p)
+    word = refused_word(p.get("prompt") or "") if MODELS[p.get("model") or DEFAULT["video"]].get("adults_only") else None
+    if word:
+        raise Refused(400, f"{name} shows adult characters only, so it is not given the word \"{word}\". Take it out of the prompt.")
     if can["start"] == "required" and not p.get("image"):
         raise Refused(400, f"{name} animates a picture: add a start frame, or use Wan 2.2 5B or LTX-2.5.")
     if p.get("image") and not can["start"]:

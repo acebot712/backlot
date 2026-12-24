@@ -42,6 +42,10 @@ def expected_seconds(job, history=()):
                 and (j["params"].get("model") or "ltx") == (p.get("model") or "ltx")]
         if same:
             return median(same) * video_work(p)
+        if (p.get("model") or "ltx") == "h3":
+            # MiniMax H3, measured once on a 48 GB Mac: a 5 s clip at 576x320 took 784 s at Preview, about 280 s of it
+            # loading the model. Final doubles the steps.
+            return 280 + (1000 if p.get("quality") == "final" else 500) * video_work(p) / (576 * 320 * 121)
         return 30 + (1260 if p.get("quality") == "final" else 192) * video_work(p) / BASE_WORK
     if kind in ("enhance", "plan"):
         return 25

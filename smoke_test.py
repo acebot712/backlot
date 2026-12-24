@@ -1307,6 +1307,44 @@ def main():
                              and http_error(lambda: call("/api/video", {"prompt": "x", "model": "wan", "image": wstart, "seconds": "8"}))[0] == 400
                              and http_error(lambda: call("/api/video", {"prompt": "x", "model": "other"}))[0] == 400
                              and any(m["id"] == "wan" for m in call("/api/options")["video_models"]), wj.get("error", "")))
+        dp, df = wan_graph(dict(wp, model="dasiwa"), 1, "x", "a.png", "b.png"), wan_graph(dict(wp, model="dasiwa", quality="final"), 1, "x", "a.png")
+        dj = wait(call("/api/video", {"prompt": "she turns and smiles", "seconds": "2", "model": "dasiwa", "image": wstart})[0]["id"])
+        dcode, dwhy = http_error(lambda: call("/api/video", {"prompt": "a child waves", "model": "dasiwa", "image": wstart}))
+        results.append(check("Wan 2.2 DaSiWa video model: its own two files in Wan 2.2's graph, no speed LoRAs or guidance, adults only",
+                             dp["uh"]["inputs"]["unet_name"].startswith("DaSiWa") and "HIGH" in dp["uh"]["inputs"]["unet_name"] and "LOW" in dp["ul"]["inputs"]["unet_name"]
+                             and dp["clip"]["inputs"]["clip_name"] == wd["clip"]["inputs"]["clip_name"] and dp["vae"]["inputs"]["vae_name"] == wd["vae"]["inputs"]["vae_name"]
+                             and "lh" not in dp and "lh" not in df and dp["sh"]["inputs"]["model"] == ["uh", 0]
+                             and (dp["h"]["inputs"]["steps"], dp["h"]["inputs"]["cfg"], dp["h"]["inputs"]["end_at_step"]) == (4, 1.0, 2)
+                             and (df["h"]["inputs"]["steps"], df["h"]["inputs"]["cfg"], df["h"]["inputs"]["end_at_step"]) == (8, 1.0, 4)
+                             and dp["i2v"]["class_type"] == "WanFirstLastFrameToVideo" and "lh" in wd
+                             and dj["status"] == "done" and dj["params"]["model"] == "dasiwa"
+                             and http_error(lambda: call("/api/video", {"prompt": "x", "model": "dasiwa"}))[0] == 400
+                             and dcode == 400 and "adult characters only" in dwhy and "child" in dwhy
+                             and call("/api/video", {"prompt": "a child waves", "seconds": "2", "model": "wan", "image": wstart})[0]["type"] == "video"
+                             and "single clips only" in http_error(lambda: call("/api/films", {"prompt": "a fox lifts a lantern", "video_model": "dasiwa"}))[1]
+                             and any(m["id"] == "dasiwa" and m["can"]["start"] == "required" for m in call("/api/options")["video_models"]),
+                             f"{dj.get('error', '')} | {dcode} {dwhy}"))
+        from studio.h3 import h3_frames, h3_graph
+        hp = dict(wp, model="h3")
+        hg, hr = h3_graph(hp, 7, "a woman waves"), h3_graph(dict(hp, quality="final"), 7, "a woman waves", "ref.png")
+        hj = wait(call("/api/video", {"prompt": "a woman waves from a pier", "seconds": "5", "model": "h3", "res": "480p", "look_image": wstart})[0]["id"])
+        results.append(check("MiniMax H3 video model: sound and picture in one pass, a look reference as <Picture 1>, no start frame, adults only",
+                             (h3_frames("5"), h3_frames("2"), h3_frames("auto"), h3_frames("10")) == (124, 56, 124, 243)
+                             and hg["clip"]["inputs"]["type"] == "minimax" and hg["u"]["inputs"]["unet_name"].startswith("dasiwa_minimax_h3")
+                             and (hg["r2v"]["inputs"]["width"], hg["r2v"]["inputs"]["height"], hg["r2v"]["inputs"]["length"]) == (864, 480, 56)
+                             and hg["r2v"]["inputs"]["prompt"] == "a woman waves" and "ref" not in hg and "ref_images.ref_image_0" not in hg["r2v"]["inputs"]
+                             and hr["r2v"]["inputs"]["ref_images.ref_image_0"] == ["ref", 0] and hr["ref"]["inputs"]["image"] == "ref.png"
+                             and hr["r2v"]["inputs"]["prompt"].startswith("Use <Picture 1>") and hr["r2v"]["inputs"]["prompt"].endswith("a woman waves")
+                             and h3_graph(hp, 7, "<Picture 1> waves", "ref.png")["r2v"]["inputs"]["prompt"] == "<Picture 1> waves"
+                             and (hg["sigmas"]["inputs"]["steps"], hr["sigmas"]["inputs"]["steps"], hg["noise"]["inputs"]["noise_seed"]) == (4, 8, 7)
+                             and hg["vid"]["inputs"]["audio"] == ["adec", 0] and hg["adec"]["inputs"]["vae"] == ["avae", 0] and hg["guide"]["class_type"] == "BasicGuider"
+                             and hj["status"] == "done" and hj["params"]["model"] == "h3"
+                             and http_error(lambda: call("/api/video", {"prompt": "x", "model": "h3", "image": wstart}))[0] == 400
+                             and http_error(lambda: call("/api/video", {"prompt": "x", "model": "h3", "seconds": "12"}))[0] == 400
+                             and "adult characters only" in http_error(lambda: call("/api/video", {"prompt": "a child waves", "model": "h3"}))[1]
+                             and "single clips only" in http_error(lambda: call("/api/films", {"prompt": "a fox lifts a lantern", "video_model": "h3"}))[1]
+                             and any(m["id"] == "h3" and m["can"]["sound"] and not m["can"]["start"] for m in call("/api/options")["video_models"]),
+                             hj.get("error", "")))
         wdj = wait(call("/api/video", {"prompt": "a test clip", "seconds": "2", "model": "wan", "res": "320p", "image": wstart})[0]["id"])
         results.append(check("Draft video size: Wan 2.2 only",
                              wan_graph(dict(wp, res="320p"), 1, "x", "a.png")["i2v"]["inputs"]["width"] == 576

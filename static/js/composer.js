@@ -261,7 +261,9 @@ const MODEL_SUB = { flux: 'follows sentences, Elements and reference images', no
   realvis: 'photorealistic, from text only', wai: 'anime, comma-separated tags, text only',
   obsession: 'anime, detailed, tags or sentences, text only', fineporn: 'photorealistic, full sentences, text only',
   ltx: 'from text or frames, with sound', wan: 'cleaner motion, needs a start frame, up to 5 s, slow, no sound',
-  wan5b: 'quick tests from text or a start frame, up to 5 s, rougher, no sound' };
+  wan5b: 'quick tests from text or a start frame, up to 5 s, rougher, no sound',
+  dasiwa: 'tuned for people, needs a start frame, up to 5 s, no sound',
+  h3: 'with sound, from text and a look reference, up to 10 s, slow' };
 // How to get the best from the chosen model, with an example to try (each model's "guide" in /api/options).
 function tipsPop(el) {
   const m = picked(kind()), g = m.guide || { how: [], examples: [] }, eg = g.examples[0];

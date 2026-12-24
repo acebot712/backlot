@@ -2,7 +2,7 @@
 which Models are on this Mac: the files on disk, or in test mode everything (the stand-ins need no models)."""
 import os
 
-from . import assembly, flux, llm, ltx, media, models, outline, standins, wan
+from . import assembly, flux, h3, llm, ltx, media, models, outline, standins, wan
 from .settings import CFG, LTX_MODEL, PLANNER_MODEL, TEST_MODE
 
 # STUDIO_PLANNER_MODEL points the planner at another model (see llm.py), so the planner then counts as here
@@ -18,7 +18,7 @@ else:
         """The runner of the Job's video Model (its "runner" in models.py)."""
         model = (p or job["params"]).get("model") or models.DEFAULT["video"]
         return VIDEO_RUNNERS[models.MODELS[model]["runner"]](job, p, run, label, span)
-    VIDEO_RUNNERS = {"ltx": ltx.run_video, "wan": wan.run_video}
+    VIDEO_RUNNERS = {"ltx": ltx.run_video, "wan": wan.run_video, "h3": h3.run_video}
     run_assemble, move_to_trash = assembly.run_assemble, media.move_to_trash
 # STUDIO_PLANNER_MODEL (a tiny LLM) lets a test server check the planner's real JSON; otherwise no LLM runs in test mode
 if TEST_MODE and not os.environ.get("STUDIO_PLANNER_MODEL"):

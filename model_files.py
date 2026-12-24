@@ -32,6 +32,23 @@ WAN_FILES = {
     "text": ("text_encoders", "umt5_xxl_fp8_e4m3fn_scaled.safetensors"),
     "vae": ("vae", "wan_2.1_vae.safetensors"),
 }
+# DaSiWa Lightspeed (Civitai model 1981116, SnatchKiss v11): a fine-tune of the two Wan 2.2 image-to-video experts with
+# the 4-step speed-up built in, so it takes no speed LoRAs. It shares Wan 2.2's text encoder and VAE.
+DASIWA_FILES = {
+    "high": ("diffusion_models", "DaSiWa_Wan22_I2V_14B_SnatchKiss_v11_HIGH_fp8.safetensors"),
+    "low": ("diffusion_models", "DaSiWa_Wan22_I2V_14B_SnatchKiss_v11_LOW_fp8.safetensors"),
+    "text": WAN_FILES["text"],
+    "vae": WAN_FILES["vae"],
+}
+# MiniMax H3, by the part each file plays in its graph. The diffusion model is DaSiWa's reference-to-video fine-tune
+# with the speed-up built in (Civitai model 2877206, GXS3 v6 Turbo); the text encoder and the two VAEs are the base
+# model's own (Comfy-Org/MiniMax-H3 on Hugging Face).
+H3_FILES = {
+    "model": ("diffusion_models", "dasiwa_minimax_h3_ref2va_v6_GXS3_pruned_graviton_ref2v_blend_turbo_int8_convrot.safetensors"),
+    "text": ("text_encoders", "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors"),
+    "vae": ("vae", "minimax_h3_video_vae_int8_convrot.safetensors"),
+    "audio_vae": ("vae", "minimax_h3_audio_vae_fp32.safetensors"),
+}
 WAN5B_FILES = {
     "model": ("diffusion_models", "wan2.2_ti2v_5B_fp16.safetensors"),
     "lora": ("loras", "Wan2_2_5B_FastWanFullAttn_lora_rank_128_bf16.safetensors"),
@@ -51,4 +68,6 @@ FILES = {
     "fineporn": [("diffusion_models", FINEPORN_UNET), ("text_encoders", KREA2_TEXT_ENCODER), ("vae", QWEN_IMAGE_VAE)],
     "wan": list(WAN_FILES.values()),
     "wan5b": list(WAN5B_FILES.values()),
+    "dasiwa": list(DASIWA_FILES.values()),
+    "h3": list(H3_FILES.values()),
 }

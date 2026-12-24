@@ -60,6 +60,7 @@ export function estimateFor(type, p) {
   }
   if (type === 'video') {
     const unit = median(runs.filter(j => j.params.quality === p.quality && (j.params.model || 'ltx') === (p.model || 'ltx')).map(j => took(j) / vidWork(j.params)));
+    if (!unit && p.model === 'h3') return 280 + (p.quality === 'final' ? 1000 : 500) * vidWork(p) / (576 * 320 * 121);  // as estimates.py
     return unit ? unit * vidWork(p) : 30 + (p.quality === 'final' ? 1260 : 192) * vidWork(p) / (1280 * 704 * 97);
   }
   if (type === 'enhance' || type === 'plan') return 25;
