@@ -10,9 +10,14 @@ from .errors import Refused
 from .settings import ELEMENTS_FILE, IMAGE_DIR, UPLOAD_DIR
 from .storage import write_json
 
-elements: list[dict] = json.loads(ELEMENTS_FILE.read_text()) if ELEMENTS_FILE.exists() else []
+elements: list[dict] = []  # filled by load_elements() when the server starts, as Jobs, Scenes and Films are
 MENTION_RE = re.compile(r"@([A-Za-z0-9_]+)")
 KINDS = ("character", "location", "prop")
+
+
+def load_elements():
+    """Read the saved Elements. The same list is kept, since other modules hold on to it."""
+    elements[:] = json.loads(ELEMENTS_FILE.read_text()) if ELEMENTS_FILE.exists() else []
 
 
 def save_elements():
