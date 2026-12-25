@@ -10,7 +10,7 @@ import subprocess
 from model_files import H3_FILES
 
 from . import media
-from .flux import comfy_upload, comfy_wait, ensure_comfy
+from .flux import comfy_make_room, comfy_upload, comfy_wait, ensure_comfy
 from .jobs import update
 from .presets import job_run, video_dims
 from .settings import VIDEO_DIR
@@ -71,6 +71,7 @@ def run_video(job, p=None, run=None, label="", span=(0.0, 1.0)):
     """Render one MiniMax H3 clip, with its sound, from the prompt and the look reference when there is one."""
     p = p or job["params"]
     ensure_comfy(job)
+    comfy_make_room("h3")
     lo, hi = span
     run = run or job_run(job, p, "video")
     if p.get("look_image"):

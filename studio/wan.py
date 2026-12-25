@@ -12,7 +12,7 @@ import subprocess
 from model_files import DASIWA_FILES, WAN5B_FILES, WAN_FILES
 
 from . import media
-from .flux import COMFYUI, comfy_upload, comfy_wait, ensure_comfy
+from .flux import COMFYUI, comfy_make_room, comfy_upload, comfy_wait, ensure_comfy
 from .jobs import update
 from .presets import job_run, video_dims
 from .settings import VIDEO_DIR
@@ -130,6 +130,7 @@ def run_video(job, p=None, run=None, label="", span=(0.0, 1.0)):
     """Render one Wan 2.2 clip: the 14B from the start frame (and end frame, when given), the 5B from text or a start frame."""
     p = p or job["params"]
     ensure_comfy(job)
+    comfy_make_room(p.get("model") or "wan")
     lo, hi = span
     run = run or job_run(job, p, "video")
     if p.get("image"):

@@ -7,6 +7,7 @@ import urllib.request
 import uuid
 from pathlib import Path
 
+from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect as ws_connect
 
 import comfyui
@@ -37,6 +38,21 @@ def comfy_free():
         comfy("/free", {"unload_models": True, "free_memory": True})
     except Exception:
         pass
+
+
+# The Model ComfyUI last loaded for a Job, by its id. FLUX Klein's Best detail loads a different file (the base model)
+# under the same id, so a Quick picture after a Best detail one would not free it; that base model is not installed here.
+_held = {"model": None}
+
+
+def comfy_make_room(model):
+    """Before a Job for a different Model than the last one, ask ComfyUI to unload what it holds. ComfyUI keeps a model
+    in memory after a Job, and on Apple silicon it does not drop one to make room for the next: FLUX Klein kept beside
+    both Wan 2.2 experts grew past 55 GB on a 48 GB Mac, and macOS stopped ComfyUI in the middle of a Film's first clip.
+    Jobs for the same Model in a row keep it loaded."""
+    if _held["model"] not in (None, model):
+        comfy_free()
+    _held["model"] = model
 
 
 def interrupt():
@@ -249,9 +265,24 @@ def ensure_comfy(job):
     COMFYUI.ensure(on_stage=lambda stage: update(job["id"], stage=stage))
 
 
+COMFY_GONE = ("ComfyUI stopped while making this, most likely because the Mac ran out of memory. "
+              "Close other apps, or use a smaller size, and try again.")
+
+
 def comfy_wait(job, graph, on_progress, label=""):
     """Queue a graph on Backlot's ComfyUI and wait for it to finish; returns its history entry.
-    on_progress(node, value, top) is called for every sampler step."""
+    on_progress(node, value, top) is called for every sampler step. When the connection drops and ComfyUI is no longer
+    there (macOS stops it when memory runs out), the error says so in plain words instead of the socket's own."""
+    try:
+        return _comfy_wait(job, graph, on_progress, label)
+    except (ConnectionClosed, OSError) as e:
+        if COMFYUI.up():
+            raise
+        _held["model"] = None  # the next ComfyUI starts with nothing loaded
+        raise RuntimeError(COMFY_GONE) from e
+
+
+def _comfy_wait(job, graph, on_progress, label=""):
     client = uuid.uuid4().hex
     with ws_connect(f"{COMFYUI.ws_url}?clientId={client}", open_timeout=10) as ws:
         check_cancel(job)  # cancelled while ComfyUI was starting or a frame was uploading: queue nothing
@@ -288,6 +319,7 @@ def run_image(job, p=None, run=None, label="", span=(0.0, 1.0)):
     """Render one image. Director jobs pass their own params, prompt, stage label and progress span."""
     p = p or job["params"]
     ensure_comfy(job)
+    comfy_make_room(p.get("model") or "flux")
     lo, hi = span
     run = run or job_run(job, p, "image")
     refs = run["refs"]

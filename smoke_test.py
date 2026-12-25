@@ -1735,6 +1735,23 @@ def main():
                              and "adult characters only" in http_error(lambda: call("/api/films", {"prompt": "a child lifts a lantern", "video_model": "dasiwa"}))[1]
                              and any(m["id"] == "dasiwa" and m["can"]["start"] == "required" for m in call("/api/options")["video_models"]),
                              f"{dj.get('error', '')} | {dcode} {dwhy}"))
+        from studio import flux as flux_mod
+        freed, real_free = [], flux_mod.comfy_free
+        flux_mod.comfy_free = lambda: freed.append(1)
+        flux_mod._held["model"] = None
+        for m in ("flux", "flux", "dasiwa", "dasiwa", "h3", "flux"):
+            flux_mod.comfy_make_room(m)
+        flux_mod.comfy_free, flux_mod._held["model"] = real_free, None
+        results.append(check("ComfyUI is asked to unload before a Job for a different Model, and not between Jobs for the same one", len(freed) == 3, str(len(freed))))
+        real_wait, said = flux_mod._comfy_wait, ""
+        flux_mod._comfy_wait = lambda *a, **k: (_ for _ in ()).throw(ConnectionResetError("no close frame received or sent"))
+        try:
+            flux_mod.comfy_wait({"id": "x"}, {}, None)
+        except RuntimeError as e:
+            said = str(e)
+        flux_mod._comfy_wait = real_wait
+        results.append(check("when ComfyUI is gone in the middle of a Job, the error says it stopped and that memory is the likely cause",
+                             said == flux_mod.COMFY_GONE and "ran out of memory" in said, said))
         from studio.h3 import h3_frames, h3_graph
         hp = dict(wp, model="h3")
         hg, hr = h3_graph(hp, 7, "a woman waves"), h3_graph(dict(hp, quality="final"), 7, "a woman waves", "ref.png")
