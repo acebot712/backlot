@@ -166,7 +166,7 @@ last_engine = {"name": None}  # the model the last Job left in memory
 engine = models.engine  # the model a Job needs in memory, as a name to compare
 
 
-SWITCH_SECONDS = 45  # roughly what unloading one model and loading another costs; a Job that needs it counts as that much longer
+SWITCH_SECONDS = 120  # what swapping one large model for another costs, as measured on a 48 GB Mac; a Job that needs it counts as that much longer
 
 
 def _pick(ids, loaded, passed, seconds):
