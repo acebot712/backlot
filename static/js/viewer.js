@@ -36,7 +36,7 @@ export function editWholePicture() { if (vid && store.byId[vid].type === 'image'
 
 // ---------- drawing
 let viewerKey = '';
-const KIND_LABEL = { image: 'Image', video: 'Video', director: 'Director shot', extend: 'Longer video', assemble: 'Scene film' };
+const KIND_LABEL = { image: 'Image', video: 'Video', director: 'Director shot', extend: 'Longer video', sound: 'Video with sound', assemble: 'Scene film' };
 const nx = (icon, t, d, on, cls = '') => `<button class="nextstep ${cls}" onclick="${on}">${ic(icon)}<span><b>${t}</b><small>${d}</small></span></button>`;
 const editingOverlay = ej => `<div class="editing">${ej.status === 'queued' ? 'Edit waiting in queue' : esc(ej.stage || 'Editing')}<div class="bar"><div style="width:${Math.round((ej.progress || 0) * 100)}%"></div></div></div>`;
 
@@ -64,6 +64,7 @@ const STEP = {
   variation: (s, job) => ['shuffle', 'More like this', 'Same idea, a new take', `app.variationPop(this,'${job.id}')`],
   element: (s, job) => ['user', 'Make it a character', 'Reuse it anywhere with @', `app.makeElement('${job.id}')`],
   extend: (s, job) => ['clock', 'Make it longer', s.by ? `${s.by} adds the seconds` : 'Keep it, add more seconds', `app.extendPop(this,'${job.id}')`],
+  sound: (s, job) => ['sound', 'Add sound', 'Made from the picture, in a copy', `app.soundPop(this,'${job.id}')`],
   scene: (s, job) => ['film', 'Make it a scene', 'Grow this shot into a story', `app.startScene('${job.id}')`],
   open_scene: (s, job) => job.type === 'assemble' ? ['film', 'Open the scene', 'Change shots, make it again', `app.closeViewer();app.openScenes('${s.scene}')`]
     : ['film', 'Open its scene', 'Add the next shot', `app.closeViewer();app.openScenes('${s.scene}')`],

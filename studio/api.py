@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from . import director, edits, elements, estimates, films, generations, library, llm, media, models, nextsteps, pipeline, recipes, scenes
 from .errors import Refused
 from .extend import extend_estimate, extend_params
+from .sound import sound_params
 from .flux import comfy_up
 from .jobs import cancel as cancel_job
 from .jobs import enqueue, expected, jobs, lock, planned_order, update, workflows
@@ -18,7 +19,7 @@ from .presets import (ASPECTS, CAMERAS, CLIP_SECONDS, COLORS, GENRES, IMAGE_SIZE
                       check_video_settings)
 from .schemas import (CollectionRename, CollectionsReq, DirectorReq, EditReq, ElementChange, ElementReq, EnhanceReq, ExtendReq,
                       FilmExtendReq, FilmRedrawReq, FilmReq, FilmShotReq, FilmTakeReq, ImageReq, RecipeReq, RenderReq,
-                      SceneNameReq, SceneOrderReq, SceneReplaceReq, SceneReq, SceneShotReq, VideoReq, EstimateReq)
+                      SceneNameReq, SceneOrderReq, SceneReplaceReq, SceneReq, SceneShotReq, SoundReq, VideoReq, EstimateReq)
 from .settings import IMAGE_DIR, NAME, PORT, STATIC, TEST_MODE, UPLOAD_DIR, VIDEO_DIR
 
 app = FastAPI(title=NAME)
@@ -314,6 +315,14 @@ def extend(job_id: str, r: ExtendReq):
     """Queue an Extend of a finished video. The result is a new Generation in the source's Collections; the source is
     not changed."""
     return library.filed(enqueue("extend", extend_params(job_id, r.seconds, r.prompt), r.seed), (jobs.get(job_id) or {}).get("collections"))
+
+
+@app.post("/api/jobs/{job_id}/sound")
+def add_sound(job_id: str, r: SoundReq):
+    """Queue Add sound for a finished video clip: MMAudio makes a soundtrack from the picture, steered by the prompt when
+    one is given. The result is a new Generation in the source's Collections with the same picture; the source is not
+    changed. Sound effects and ambience only: it does not make speech that can be understood."""
+    return library.filed(enqueue("sound", sound_params(job_id, r.prompt), r.seed), (jobs.get(job_id) or {}).get("collections"))
 
 
 # ---------------------------------------------------------------- the Library: Uploads, Elements, likes, Collections

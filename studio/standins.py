@@ -90,6 +90,20 @@ def run_extend(job):
     return media.video_result(name)
 
 
+def run_sound(job):
+    """The source's picture unchanged with a tone as its sound, the length of the clip."""
+    p = job["params"]
+    if FAIL_VIDEO in p["prompt"]:  # lets a test fail an Add sound
+        raise RuntimeError("Test video failure.")
+    record_inputs(job, "", {"prompt": p["prompt"], "start_image": None, "end_image": None, "refs": [],
+                            "seconds": p["seconds"], "sound_source": p["sound_source"]})
+    name = f"test_{job['id'][:6]}_snd.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", p["sound_source"], "-f", "lavfi", "-i", "sine=f=880", "-map", "0:v:0",
+                    "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-shortest", str(VIDEO_DIR / name)], check=True)
+    update(job["id"], progress=1.0, stage="Test sound")
+    return media.video_result(name)
+
+
 def run_plan(job):
     """A canned Plan, no LLM at all (wiring tests)."""
     p = job["params"]

@@ -23,12 +23,15 @@ UPLOAD_DIR = LIBRARY_DIR / "uploads"
 LTX_DIR = CFG["ltx_runner"]
 LTX_MODEL = CFG["ltx_model"]
 PLANNER_MODEL = CFG["planner_model"]
+SOUND_DIR = CFG["sound_runner"]  # the MMAudio checkout (Add sound); its Python is SOUND_DIR/.venv/bin/python
+SOUND_MODEL = CFG["sound_model"]
 ENHANCE_MODEL = CFG["enhance_model"]  # the planner's model unless config.json names another for Improve
 STATE_FILE = LIBRARY_DIR / "jobs.json"
 ELEMENTS_FILE = LIBRARY_DIR / "elements.json"
 SCENES_FILE = STATE_FILE.with_name("scenes.json")  # Scenes live alongside jobs
 STATIC = APP_DIR / "static"
 PLANNER = APP_DIR / "planner.py"
+SOUNDTRACK = APP_DIR / "soundtrack.py"
 DIRECTOR_SYSTEM = APP_DIR / "director_system.txt"
 
 for d in (LIBRARY_DIR, VIDEO_DIR, UPLOAD_DIR, IMAGE_DIR):

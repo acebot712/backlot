@@ -9,7 +9,7 @@ import { aspectName, lab, SIZE_NAME } from './catalog.js';
 import { took, remaining, queuePos, friendlyStage, isActive } from './jobs.js';
 import { onRefresh } from './poll.js';
 
-const KIND = { image: 'Image', video: 'Video', director: 'Director shot', plan: 'Shot plan', extend: 'Longer video', assemble: 'Scene film', enhance: 'Improve' };
+const KIND = { image: 'Image', video: 'Video', director: 'Director shot', plan: 'Shot plan', extend: 'Longer video', sound: 'Video with sound', assemble: 'Scene film', enhance: 'Improve' };
 const IMG_QUALITY = { draft: 'Draft', fast: 'Quick', max: 'Best detail' };
 const when = t => t ? new Date(t * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' }) : '';
 const pics = paths => `<span class="spics">${paths.map(p => `<img src="${esc(fileUrl(p))}" alt="" loading="lazy" onclick="app.zoom('${esc(fileUrl(p))}')">`).join('')}</span>`;
@@ -30,7 +30,7 @@ export function settingsRows(job) {
   const p = job.params, run = job.run || {}, video = job.type !== 'image' && job.type !== 'assemble' && job.type !== 'enhance';
   const size = p.size && aspectName(p.size), dims = job.type === 'image' ? (store.opt.image_sizes || {})[size] : video && p.res ? ((store.opt.video_sizes || {})[p.res] || {})[size] : null;
   const auto = v => v && v !== 'auto';
-  const asked = p.edit_of ? p.instruction : job.type === 'extend' ? p.description : p.prompt;
+  const asked = p.edit_of ? p.instruction : job.type === 'extend' || job.type === 'sound' ? p.description : p.prompt;
   const refs = (run.refs && run.refs.length ? run.refs : p.refs) || [], guides = run.guides || [];
   const plan = p.plan || (job.result && job.result.plan);
   return [

@@ -19,6 +19,7 @@ RUNNERS = {
     "enhance": runners.run_enhance,
     "extend": partial(scenes.run_extend, extend_video=runners.run_extend),
     "assemble": runners.run_assemble,
+    "sound": runners.run_sound,
     "outline": runners.run_outline,
 }
 

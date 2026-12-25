@@ -5,12 +5,13 @@ a Model is on this Mac from models.py.
 
 This module holds no rule of its own: only which steps a kind of Generation has, in what order, and who to ask.
 """
-from . import edits, extend, models, recipes, scenes
+from . import edits, extend, models, recipes, scenes, sound
 
 MADE_BY = {  # for a Job that no single picture or video Model made
     "director": "FLUX Klein for the two frames, LTX-2.5 for the video",
     "plan": "The planner (a local language model)", "enhance": "The planner (a local language model)",
     "outline": "The planner (a local language model)",
+    "sound": "MMAudio made the sound; the picture is the source video's",
 }
 
 
@@ -49,7 +50,7 @@ def next_steps(job):
     one that made the Generation), "scene" (the Scene to open). A Job that is not finished, or makes nothing to look
     at, has none."""
     kind, p = job["type"], job.get("params") or {}
-    if job.get("status") != "done" or kind not in ("image", "video", "director", "extend", "assemble"):
+    if job.get("status") != "done" or kind not in ("image", "video", "director", "extend", "sound", "assemble"):
         return []
     made = models.facts(job)
     rec = models.MODELS.get(made["model"]) if made["model"] else None
@@ -71,6 +72,8 @@ def next_steps(job):
     if kind in extend.EXTEND_FROM:  # an assembled Scene film is not made longer: its Scene's last Shot is
         steps.append(_step("extend", extend.unavailable(job),
                            by=None if made["model"] == "ltx" else models.MODELS["ltx"]["name"]))
+    if kind in sound.SOUND_FROM:
+        steps.append(_step("sound", sound.unavailable(job), by="MMAudio"))
     if kind == "director":
         sc = scenes.scene_of(job["id"])
         steps.append(_step("open_scene", scene=sc["id"]) if sc else _step("scene", scenes.cannot_start(job)))

@@ -76,6 +76,10 @@ _Avoid_: Inpaint, mask edit, point edit
 Making an existing video longer from its last moment, keeping what is already there.
 _Avoid_: Continue, outpaint (that is for images)
 
+**Add sound**:
+Giving a finished video clip a soundtrack made from its own picture, as a new Generation with the same picture; the source keeps what it had.
+_Avoid_: Foley, dub, soundtrack generation, video-to-audio
+
 **Retake**:
 Regenerating one stretch of an existing video while keeping the rest.
 _Avoid_: Redo, re-render, inpaint

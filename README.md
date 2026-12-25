@@ -100,6 +100,7 @@ Backlot's own code is MIT licensed. The models are separate works under their ow
 |---|---|---|---|
 | [FLUX 3 Klein](https://huggingface.co/black-forest-labs/flux-3-image-klein-comfy) (Black Forest Labs) | images, edits, the frames of a Film | 20.3 GB with its text encoder and VAE | see the model page (gated) |
 | [LTX-2.5, int8 MLX](https://huggingface.co/dgrauet/ltx-2.5-mlx-q8) (Lightricks, packed for MLX) | video with sound, Extend | 74.7 GB | LTX-2.x Community License (gated) |
+| [MMAudio](https://huggingface.co/hkchengrex/MMAudio) (optional, added with `setup/add_sound.sh`) | Add sound: effects and ambience for a clip whose model makes none | 10.4 GB with its helper models | CC BY-NC 4.0 (non-commercial) |
 | [Qwen 3.5 9B, 8-bit MLX](https://huggingface.co/mlx-community/Qwen3.5-9B-8bit) | the planner that reads the prompt and plans a Film | 10.5 GB | see the model page |
 
 Backlot runs FLUX through [ComfyUI](https://github.com/Comfy-Org/ComfyUI), headless, and LTX through [ltx-2-mlx](https://github.com/dgrauet/ltx-2-mlx). Setup installs both inside Backlot's folder.

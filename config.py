@@ -9,12 +9,14 @@ Keys and what they point at:
   ltx_model      the LTX video model folder
   planner_model  the planner LLM folder
   enhance_model  the LLM folder for Improve (the prompt rewrite); empty means the planner's model
+  sound_runner   the MMAudio checkout that makes sound for a silent video (Add sound), with its own Python
+  sound_model    the folder of MMAudio's files
   comfyui        the ComfyUI code (the folder with main.py) that Backlot runs headless for images
   comfyui_python the Python that runs it
   comfyui_port   the local port Backlot's ComfyUI listens on (8190, so it never collides with Comfy Desktop's 8188)
 Setup also keeps "profile" here (images or full: what the last install chose), which the server does not read.
-Relative paths count from the folder that holds config.json; "~" is the Creator's home. ltx_model, planner_model
-and enhance_model are names inside "models" unless given as full paths, so moving model storage is one edit.
+Relative paths count from the folder that holds config.json; "~" is the Creator's home. ltx_model, planner_model,
+sound_model and enhance_model are names inside "models" unless given as full paths, so moving model storage is one edit.
 
 On first start without a config, the defaults under Backlot's folder are written in. A config from before a key existed
 gets that key's default written in the same way; every key already there is read as it is.
@@ -23,7 +25,7 @@ import json
 import os
 from pathlib import Path
 
-from model_files import LTX_FOLDER, PLANNER_FOLDER
+from model_files import LTX_FOLDER, MMAUDIO_FOLDER, PLANNER_FOLDER
 
 DEFAULTS = {
     "library": "library",
@@ -34,6 +36,8 @@ DEFAULTS = {
     "ltx_model": LTX_FOLDER,
     "planner_model": PLANNER_FOLDER,
     "enhance_model": "",
+    "sound_runner": "tools/MMAudio",
+    "sound_model": MMAUDIO_FOLDER,
     "comfyui": "tools/ComfyUI",
     "comfyui_python": "tools/ComfyUI/.venv/bin/python",
     "comfyui_port": 8190,
@@ -94,7 +98,7 @@ def load(path, write=True, migrate=None):
             continue
         p = Path(str(raw.get(key) or default)).expanduser()
         cfg[key] = p if p.is_absolute() else (base / p)
-    for key in ("ltx_model", "planner_model"):
+    for key in ("ltx_model", "planner_model", "sound_model"):
         p = Path(str(raw.get(key) or DEFAULTS[key])).expanduser()
         cfg[key] = p if p.is_absolute() else (cfg["models"] / p)
     own = Path(str(raw.get("enhance_model") or "")).expanduser()  # Improve's own model, when one is named

@@ -69,6 +69,12 @@ curl -s -X POST http://127.0.0.1:8765/api/video -H 'content-type: application/js
 | `image`, `end_image` | absolute path of a start frame, and of a frame to arrive at | none |
 | `look_image` | absolute path of a look reference that guides without appearing | none |
 
+## Sound for a finished clip
+
+`POST /api/jobs/{id}/sound` `{"prompt"}` queues Add sound for a finished video clip of up to 30 seconds: MMAudio makes a soundtrack from the picture, and the answer is a Job of type `sound`. Its result is a new video with the same picture, frame for frame, and the new sound as its only track; the source is not changed. `prompt` is optional and says what should be heard ("rain on a tin roof, distant thunder"). It makes effects and ambience, not speech that can be understood.
+
+It is for clips from a Model that makes no sound (Wan 2.2 and its fine-tunes). `GET /api/jobs/{id}` lists it among a clip's `next` steps as `sound`, with `ok` false and the reason when it cannot be done. MMAudio is not part of setup: `setup/add_sound.sh` adds it (about 10.4 GB).
+
 ## An edit of a finished image
 
 ```bash

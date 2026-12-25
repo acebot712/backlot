@@ -16,7 +16,7 @@ import shlex
 from pathlib import Path
 
 import comfyui
-from model_files import FILES
+from model_files import FILES, MMAUDIO_FILES, MMAUDIO_HELPERS
 
 from .errors import Refused
 from .looks import STYLES
@@ -232,7 +232,7 @@ for _id in MODELS:  # files: what must be in model storage for it to be installe
 SETUP_NAMES = {"flux": "The image model (FLUX Klein)", "flux_base": "The Best detail image model (FLUX Klein base)",
                "ltx": "The video model (LTX-2.5)", "planner": "The planner model"}
 # what a Job that is neither an image nor a video loads; "director" renders two FLUX frames and the LTX video between
-LOADS = {"extend": ("ltx",), "director": ("flux", "ltx"), "plan": ("planner",), "enhance": ("planner",), "outline": ("planner",)}
+LOADS = {"extend": ("ltx",), "sound": ("mmaudio",), "director": ("flux", "ltx"), "plan": ("planner",), "enhance": ("planner",), "outline": ("planner",)}
 
 
 
@@ -276,10 +276,11 @@ def only(*keys):
     return lambda key: key in keys
 
 
-def on_disk(storage, ltx, planner, planner_elsewhere=False):
+def on_disk(storage, ltx, planner, planner_elsewhere=False, sound=None, sound_runner=None):
     """The probe for a real server: a Model is here when every one of its files is in model storage (storage, where
     each kind of file may sit in any of ComfyUI's folders for it). LTX-2.5 and the planner are here when their folder
-    (ltx, planner) holds something; planner_elsewhere says the planner was pointed at another model."""
+    (ltx, planner) holds something; planner_elsewhere says the planner was pointed at another model. MMAudio (Add
+    sound) is here when its runner has its own Python and its folder (sound) holds its files and helper models."""
     def folder(path):
         return Path(path).is_dir() and any(Path(path).iterdir())
 
@@ -288,6 +289,10 @@ def on_disk(storage, ltx, planner, planner_elsewhere=False):
             return folder(ltx)
         if key == "planner":
             return planner_elsewhere or folder(planner)
+        if key == "mmaudio":
+            return bool(sound and sound_runner) and (Path(sound_runner) / ".venv" / "bin" / "python").exists() \
+                and all((Path(sound) / f).is_file() for f in MMAUDIO_FILES) \
+                and all(folder(Path(sound) / "hf" / "hub" / ("models--" + r.replace("/", "--")) / "snapshots") for r in MMAUDIO_HELPERS)
         files = FILES.get(key)  # an id the studio does not have is not here
         return bool(files) and all(any((Path(storage) / f / name).is_file() for f in comfyui.MODEL_FOLDERS[kind]) for kind, name in files)
     return probe
@@ -301,7 +306,7 @@ def here(key):
 
 def needs_said(key):
     """A missing Model in a few words, for a step that cannot be taken: Needs FLUX Klein, not installed yet."""
-    name = MODELS[key]["name"] if key in MODELS else {"flux_base": "FLUX Klein's Best detail model", "planner": "the planner"}.get(key, key)
+    name = MODELS[key]["name"] if key in MODELS else {"flux_base": "FLUX Klein's Best detail model", "planner": "the planner", "mmaudio": "MMAudio"}.get(key, key)
     return f"Needs {name}, not installed yet"
 
 
@@ -318,6 +323,9 @@ def message(key):
     if key in SETUP_NAMES:
         return (f"{SETUP_NAMES[key]} is not installed on this Mac yet. To get it, open Terminal and run: "
                 f"{setup_command('full' if key in ('ltx', 'planner') else None)}")
+    if key == "mmaudio":
+        return ("MMAudio, which makes sound for a silent video, is not installed on this Mac, and setup does not install it. "
+                "HANDOFF.md says how to add it.")
     return f"{MODELS[key]['name'] if key in MODELS else key} is not installed on this Mac."
 
 
@@ -367,6 +375,8 @@ def engine(job):
         return f"video:{p.get('model') or 'ltx'}"
     if kind == "extend":
         return "video:ltx"
+    if kind == "sound":
+        return "sound"
     if kind in ("plan", "enhance", "outline"):
         return "llm"
     return None
@@ -493,6 +503,8 @@ def facts(job):
         model = p.get("model") or DEFAULT["video"]
     elif kind in ("extend", "director"):
         model = "ltx"
+    elif kind == "sound":  # the picture is its source's, at the source's frame rate; MMAudio made only the sound
+        return {"model": None, "name": None, "fps": int(p.get("fps") or 24)}
     else:
         return {"model": None, "name": None, "fps": None}
     rec = MODELS.get(model)

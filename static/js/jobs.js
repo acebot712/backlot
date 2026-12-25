@@ -2,7 +2,7 @@
 import { store } from './store.js';
 import { cap, lab, camLabel, aspectName } from './catalog.js';
 
-const VIDEO_KINDS = ['video', 'director', 'extend', 'assemble'];
+const VIDEO_KINDS = ['video', 'director', 'extend', 'sound', 'assemble'];
 const ACTIVE = ['queued', 'running'];
 export const isActive = j => ACTIVE.includes(j.status);
 export const isMedia = j => j.status === 'done' && ['image', ...VIDEO_KINDS].includes(j.type);
@@ -10,7 +10,8 @@ export const took = j => j.finished && j.started ? j.finished - j.started : 0;
 export const running = () => store.jobs.find(j => j.status === 'running');
 export const waitingCount = () => store.jobs.filter(j => j.status === 'queued').length;
 
-export const promptOf = j => j.type === 'extend' ? 'Longer by ' + j.params.extend_seconds + ' s' + (j.params.description ? ': ' + j.params.description : '')
+export const promptOf = j => j.type === 'sound' ? 'Sound added' + (j.params.description ? ': ' + j.params.description : '')
+  : j.type === 'extend' ? 'Longer by ' + j.params.extend_seconds + ' s' + (j.params.description ? ': ' + j.params.description : '')
   : j.params.instruction ? 'Edit: ' + j.params.instruction : j.params.prompt || '';
 export const searchText = j => [j.params.prompt, j.params.instruction, j.params.who, j.params.where, j.params.what,
   j.params.plan && j.params.plan.title, (j.collections || []).join(' ')].filter(Boolean).join(' ').toLowerCase();

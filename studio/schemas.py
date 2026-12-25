@@ -145,6 +145,11 @@ class ExtendReq(BaseModel):
     seed: int = -1
 
 
+class SoundReq(BaseModel):
+    prompt: str = ""  # what should be heard ("rain on a tin roof, distant thunder"); empty leaves it to the picture
+    seed: int = -1
+
+
 class CollectionsReq(BaseModel):
     names: list[str]
 
@@ -186,7 +191,7 @@ class FilmExtendReq(FilmTakeReq):
 
 
 class EstimateOne(BaseModel):
-    kind: str  # image, video, director, extend or any other kind of Job
+    kind: str  # image, video, director, extend, sound or any other kind of Job
     settings: dict = {}  # the settings it would be asked with (quality, model, res, seconds, fps and the like)
 
 

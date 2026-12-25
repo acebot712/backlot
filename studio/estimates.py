@@ -20,6 +20,9 @@ EXTEND_CARRY = 25  # frames of the source an Extend renders again before the new
 # planner calls), a join 3 s.
 FIXED = {"enhance": 25, "plan": 25, "outline": 45, "assemble": 5}
 OTHER = 60  # a kind this module does not know
+# Add sound (MMAudio): loading its models, then each second of clip. Timed 2026-12-24 on a 48 GB M5 Pro: a 4 s clip
+# took 50 s and a 12 s clip 80 s.
+SOUND_LOAD, SOUND_PER_SECOND = 35, 4
 
 
 def continues(p):
@@ -69,6 +72,8 @@ def guess(kind, p):
         w, h = VIDEO_SIZES.get(p.get("res") or "720p", VIDEO_SIZES["720p"])
         added = max(1, round(float(p.get("extend_seconds") or 4) * int(p.get("fps") or 24) / 8))
         return _clip("ltx", "draft", w * h * (EXTEND_CARRY + 8 * added)) * (TILED if p.get("res") == "1080p" else 1)
+    if kind == "sound":
+        return SOUND_LOAD + SOUND_PER_SECOND * float(p.get("seconds") or 5)
     return FIXED.get(kind, OTHER)
 
 

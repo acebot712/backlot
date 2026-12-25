@@ -110,6 +110,19 @@ function extendPop(el, id, sceneId = null) {
   };
 }
 
+// ---------- Add sound: a soundtrack made from the picture, for a clip whose Model makes none
+function soundPop(el, id) {
+  const p = openPop(el, `<h4>Add sound</h4><div class="note">The video you have stays as it is. Backlot listens to the picture, makes sound that fits it and saves a new video with that sound. It makes effects and ambience, not speech you can understand.</div>
+    <div class="row"><textarea class="field" id="sWhat" rows="2" placeholder="What should be heard? Optional. For example: rain on a tin roof, distant thunder."></textarea></div>
+    <div class="row"><span class="muted num" id="sEst" style="font-size:12px"></span><button class="btn primary" id="sGo" style="margin-left:auto">Add sound</button></div>`);
+  if (!p) return;
+  const src = store.byId[id], seconds = src && Number(src.params.seconds) || 5;
+  post('/api/estimate', { requests: [{ kind: 'sound', settings: { seconds } }] }).then(e => { p.querySelector('#sEst').textContent = 'Takes ' + approx(e.seconds[0]); }).catch(() => {});
+  p.querySelector('#sGo').onclick = async () => {
+    try { await post(`/api/jobs/${id}/sound`, { prompt: p.querySelector('#sWhat').value.trim(), seed: -1 }); closePop(); toast('Making the sound. The video with sound appears as a new frame.', 'ok'); refresh(); } catch (e) { fail(e); }
+  };
+}
+
 // ---------- collections: one picker for Generations and Scenes
 let coll = null;   // { names, current, save(names) } for the open picker
 function collectionsPop(anchor, current, save) {
@@ -130,5 +143,5 @@ function collectPop(el, id) {
 
 provide('actions', {
   likeJob, stepVersion, animateJob, reuse, variationPop, restylePop, restyle, retryJob, useResult, makeElement,
-  cancelJob, downloadJob, deleteJob, removeJob, reveal, extendPop, collectionsPop, collectPop, toggleCollection, newCollection,
+  cancelJob, downloadJob, deleteJob, removeJob, reveal, extendPop, soundPop, collectionsPop, collectPop, toggleCollection, newCollection,
 });

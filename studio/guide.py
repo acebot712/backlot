@@ -81,7 +81,7 @@ JOB = {"type": "object", "description": "A Job: one thing Backlot makes. Poll GE
        "required": ["id", "type", "status", "params"],
        "properties": {
            "id": {"type": "string"},
-           "type": {"type": "string", "enum": ["image", "video", "plan", "director", "extend", "assemble", "enhance"]},
+           "type": {"type": "string", "enum": ["image", "video", "plan", "director", "extend", "sound", "assemble", "enhance"]},
            "status": {"type": "string", "enum": STATUSES},
            "stage": {"type": "string", "description": "What it is doing now, in words."},
            "progress": {"type": "number", "description": "0 to 1."},
@@ -98,7 +98,7 @@ ANSWERS = {  # (path, method) -> the schema of its 200 answer
     ("/api/image", "post"): {"type": "array", "items": JOB_REF}, ("/api/video", "post"): {"type": "array", "items": JOB_REF},
     ("/api/director/plan", "post"): JOB_REF, ("/api/director/render", "post"): JOB_REF, ("/api/jobs/{job_id}", "get"): JOB_REF,
     ("/api/scenes/{scene_id}/shots", "post"): JOB_REF, ("/api/scenes/{scene_id}/assemble", "post"): JOB_REF,
-    ("/api/jobs/{job_id}/extend", "post"): JOB_REF, ("/api/jobs/{job_id}/edit", "post"): JOB_REF,
+    ("/api/jobs/{job_id}/extend", "post"): JOB_REF, ("/api/jobs/{job_id}/sound", "post"): JOB_REF, ("/api/jobs/{job_id}/edit", "post"): JOB_REF,
     ("/api/jobs", "get"): {"type": "object", "properties": {"jobs": {"type": "array", "items": JOB_REF}}},
 }
 SUMMARIES = {  # the two routes everything starts from had no description

@@ -10,6 +10,11 @@ FLUX_TEXT_ENCODER = "qwen3vl_4b_bf16.safetensors"
 FLUX_VAE = "flux2-vae.safetensors"
 LTX_FOLDER = "ltx-2.5-mlx-q8"
 PLANNER_FOLDER = "qwen3.5-9b-mlx-8bit"
+# MMAudio (Add sound): a folder inside model storage. Its own three files, by their path inside the folder, and the two
+# helper models it reads from a Hugging Face cache kept in the same folder (hf/), by their repository.
+MMAUDIO_FOLDER = "mmaudio"
+MMAUDIO_FILES = ("weights/mmaudio_large_44k_v2.pth", "ext_weights/v1-44.pth", "ext_weights/synchformer_state_dict.pth")
+MMAUDIO_HELPERS = ("apple/DFN5B-CLIP-ViT-H-14-384", "nvidia/bigvgan_v2_44khz_128band_512x")
 
 # The optional image Models. Three are one SDXL checkpoint each.
 NOOBAI_FILE = "NoobAI-XL-v1.1.safetensors"

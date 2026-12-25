@@ -732,7 +732,7 @@ def guard_checks():
 def next_step_checks():
     """What can be done with a finished Generation, asked of studio/nextsteps.py with no server: which steps, and for
     one that cannot be taken the same sentence its refusal gives."""
-    from studio import edits, extend, models, nextsteps, recipes, scenes
+    from studio import edits, extend, models, nextsteps, recipes, scenes, sound
     from studio.errors import Refused
 
     def job(kind, status="done", **p):
@@ -762,9 +762,9 @@ def next_step_checks():
     out = [
         check("next steps: each kind of Generation has its own steps, in the viewer's order, and a Job that is not finished has none",
               list(si) == ["animate", "edit_region", "edit_all", "restyle", "variation", "element", "recipe"]
-              and list(sv) == ["variation", "restyle", "extend", "reuse", "recipe"]
-              and list(sd) == ["variation", "restyle", "extend", "scene", "reuse", "recipe"]
-              and list(steps(job("extend", size="16:9", res="720p"))) == ["extend"] and list(steps(job("assemble", scene_id="s1"))) == ["open_scene"]
+              and list(sv) == ["variation", "restyle", "extend", "sound", "reuse", "recipe"]
+              and list(sd) == ["variation", "restyle", "extend", "sound", "scene", "reuse", "recipe"]
+              and list(steps(job("extend", size="16:9", res="720p"))) == ["extend", "sound"] and list(steps(job("sound"))) == [] and list(steps(job("assemble", scene_id="s1"))) == ["open_scene"]
               and nextsteps.next_steps(job("image", "running")) == [] and nextsteps.next_steps(job("plan")) == []),
         check("next steps: a step carries what it offers: the other Looks its Model draws, the sizes it makes, and who does the step",
               si["restyle"]["looks"] == [v for v in models.MODELS["wai"]["can"]["looks"] if v != "shoujo"] and sv["restyle"]["looks"] is None
@@ -777,6 +777,9 @@ def next_step_checks():
               and odd["ok"] is False and odd["why"] == "This video can't be made longer at its size."
               and odd["detail"].startswith(odd["why"] + " Videos made at 720p") and fits is True
               and refused(extend.extend_params, "no-such-job", 2, "") == extend.cannot_extend(None) == "Only finished videos can be extended."
+              and sv["sound"]["ok"] is False and sv["sound"]["why"] == sound.cannot_add_sound(vid) == "The video file for this Generation is missing."
+              and refused(sound.sound_params, "no-such-job", "") == sound.cannot_add_sound(None) == "Only finished video clips can be given sound."
+              and sound.cannot_add_sound(job("assemble")) == "Only finished video clips can be given sound." and sv["sound"]["by"] == "MMAudio"
               and refused(edits.queue_edit, "no-such-job", "x", "fast", None) == edits.cannot_edit(None) == "Only finished images can be edited."
               and refused(scenes.create, "no-such-job", "") == scenes.cannot_start(None) == "A Scene starts from a finished Director Shot."
               and recipes.cannot_copy(job("extend")) == "Only finished images, videos and Director Shots have a Recipe."
@@ -787,6 +790,8 @@ def next_step_checks():
               and nextsteps.made_by(shot)["said"].startswith("FLUX Klein for the two frames")
               and nextsteps.made_by(job("extend"))["id"] == "ltx" and nextsteps.made_by(job("plan"))["said"].startswith("The planner")
               and nextsteps.made_by(job("assemble")) is None
+              and nextsteps.made_by(job("sound")) == {"id": None, "name": None, "said": "MMAudio made the sound; the picture is the source video's"}
+              and models.facts(job("sound", fps=16))["fps"] == 16
               and nextsteps.made_by(job("video", model="retired")) == {"id": "retired", "name": None, "said": "retired"}),
     ]
     models.use(models.only("ltx"))
@@ -799,6 +804,11 @@ def next_step_checks():
     models.use(models.only("flux"))
     out.append(check("next steps: making a clip longer needs LTX-2.5, whichever Model made the clip",
                      steps(vid)["extend"]["why"] == "Needs LTX-2.5, not installed yet"))
+    models.use(models.only("ltx"))
+    out.append(check("next steps: adding sound needs MMAudio, and the queue refuses it with where to read how to add it",
+                     steps(vid)["sound"]["why"] == "Needs MMAudio, not installed yet" and models.missing("sound") == "mmaudio"
+                     and "HANDOFF.md" in models.message("mmaudio") and models.engine(job("sound")) == "sound"
+                     and models.engine(job("sound")) != models.engine(job("extend"))))
     models.use(models.everything)
     return out
 
@@ -1142,6 +1152,24 @@ def manage_checks(results):
     born = call("/api/image", {"prompt": "filed as it is queued", "count": 2, "collections": ["Shorts", " shorts ", ""]})
     vid = wait(call("/api/video", {"prompt": "a filed clip", "seconds": "2", "collections": ["Shorts"]})[0]["id"])
     longer = call(f"/api/jobs/{vid['id']}/extend", {"seconds": 2})
+    heard = wait(call(f"/api/jobs/{vid['id']}/sound", {"prompt": "@Mira humming, rain on the window"})["id"])
+    vids = APP / ".test" / "library" / "videos"
+    src_file, heard_file = vids / vid["result"]["file"], vids / heard["result"]["file"]
+    frames = lambda f: subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries",
+                                      "stream=nb_read_packets,codec_name,width,height", "-of", "csv=p=0", str(f)], capture_output=True, text=True).stdout
+    results.append(check("Add sound makes a new Generation with the source's picture, frame for frame, and a new sound track; the source is unchanged",
+                         heard["status"] == "done" and heard["type"] == "sound" and heard["params"]["sound_of"] == vid["id"]
+                         and heard_file != src_file and src_file.is_file() and frames(heard_file) == frames(src_file) != ""
+                         and "audio" in probe(heard_file)["types"] and heard.get("collections") == ["Shorts"]
+                         and heard["params"]["description"] == "@Mira humming, rain on the window" and "@" not in heard["params"]["prompt"]
+                         and heard["runner_inputs"]["sound"]["sound_source"] == str(src_file)
+                         and [s["step"] for s in call(f"/api/jobs/{heard['id']}")["next"]] == []
+                         and "sound" in [s["step"] for s in call(f"/api/jobs/{vid['id']}")["next"]]
+                         and call("/api/estimate", {"requests": [{"kind": "sound", "settings": {"seconds": 5}}]})["seconds"][0] > 0
+                         and http_error(lambda: call(f"/api/jobs/{img['id']}/sound", {}))[0] == 400
+                         and http_error(lambda: call(f"/api/jobs/{heard['id']}/sound", {}))[0] == 400
+                         and http_error(lambda: call(f"/api/jobs/{vid['id']}/sound", {"prompt": "[[fail the test video]]"}))[0] is None,
+                         f"{heard['status']} {heard.get('error')} {frames(heard_file)!r} {frames(src_file)!r}"))
     plain = call("/api/image", {"prompt": "not filed"})[0]
     results.append(check("a new Generation can be queued straight into Collections, an Extend joins its source's, and params stay clean",
                          [j.get("collections") for j in born] == [["Shorts"], ["Shorts"]] and vid.get("collections") == ["Shorts"]
