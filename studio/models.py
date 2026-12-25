@@ -214,7 +214,9 @@ TAKES = {
     "noobai": _flat(60), "realvis": _flat(60),
     "wai": _flat(75),  # 73 to 74 s
     "obsession": _flat(235), "fineporn": _flat(230),  # 232 to 237 s, 217 to 246 s
-    "ltx": {"load": 30, "draft": 192, "final": 1260, "per": MEDIUM_CLIP},
+    # LTX-2.5, one 4 s Shot from a start frame: 480p Preview 165 s, 720p Preview 387 s, 480p Final 927 s. These figures put
+    # them at 191, 380 and 927 s. (The first figures here, 192 and 1260, came from an earlier run and read low.)
+    "ltx": {"load": 30, "draft": 350, "final": 1950, "per": MEDIUM_CLIP},
     "wan": _WAN, "dasiwa": _WAN,
     "wan5b": {"load": 30, "draft": 192, "final": 1260, "per": MEDIUM_CLIP},  # never timed here: LTX-2.5's figures stand in
     # MiniMax H3: a 5 s clip at 576x320 took 784 s at Preview, about 280 s of it loading. Final doubles the steps.

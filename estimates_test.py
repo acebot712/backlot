@@ -37,7 +37,8 @@ def run():
                    and expect("image", model="retired") == expect("image")))
     clip = dict(seconds="4", res="720p", fps=24)
     r.append(check("estimates: a video's starting guess is its Model's load time plus its rate for the work, and grows with size and length",
-                   round(expect("video", **clip)) == 222 and round(expect("video", quality="final", **clip)) == 1290
+                   round(expect("video", **clip)) == 380 and round(expect("video", quality="final", **clip)) == 1980
+                   and [round(expect("video", **dict(clip, res="480p"))), round(expect("video", quality="final", **dict(clip, res="480p")))] == [191, 927]
                    and round(expect("video", model="h3", seconds="5", res="320p")) == 780
                    and round(expect("video", model="h3", quality="final", seconds="5", res="320p")) == 1280
                    and expect("video", seconds="8", res="720p") > expect("video", **clip) > expect("video", seconds="4", res="480p")
@@ -49,18 +50,18 @@ def run():
     shot = estimates.director_estimate(dict(clip, quality="draft"))
     joined = estimates.director_estimate(dict(clip, quality="draft", scene={"join": "continue"}))
     r.append(check("estimates: a Director Shot is its frames plus its clip; a Continue draws one frame; a long or 1080p Shot is tiled",
-                   shot == {"frames": 150, "video": 222, "total": 372} and joined["frames"] == 75 and joined["video"] == 222
-                   and round(expect("director", quality="draft", **clip)) == 372
+                   shot == {"frames": 150, "video": 380, "total": 530} and joined["frames"] == 75 and joined["video"] == 380
+                   and round(expect("director", quality="draft", **clip)) == 530
                    and estimates.director_estimate(dict(clip, quality="draft", seconds="10"))["video"]
-                   == round((30 + 192 * estimates.video_work(dict(clip, seconds="10")) / models.MEDIUM_CLIP) * 1.15)
+                   == round((30 + 350 * estimates.video_work(dict(clip, seconds="10")) / models.MEDIUM_CLIP) * 1.15)
                    and estimates.director_estimate(dict(clip, quality="draft", res="1080p"))["video"]
-                   == round((30 + 192 * 1920 * 1088 * 97 / models.MEDIUM_CLIP) * 1.15)))
+                   == round((30 + 350 * 1920 * 1088 * 97 / models.MEDIUM_CLIP) * 1.15)))
     ext = estimates.extend_estimate({"extend_seconds": 2, "res": "720p", "fps": 24})
     r.append(check("estimates: an Extend costs the window it renders: the carried frames plus the added ones, at Preview",
-                   ext == {"frames": 0, "video": 174, "total": 174}
+                   ext == {"frames": 0, "video": 293, "total": 293}
                    and estimates.extend_estimate({"extend_seconds": 4, "res": "720p", "fps": 24})["total"] > ext["total"]
                    and estimates.extend_estimate({"extend_seconds": 2, "res": "1080p", "fps": 24})["total"]
-                   == round((30 + 192 * 1920 * 1088 * 73 / models.MEDIUM_CLIP) * 1.15)))
+                   == round((30 + 350 * 1920 * 1088 * 73 / models.MEDIUM_CLIP) * 1.15)))
     r.append(check("estimates: the kinds whose time does not depend on settings have one figure each",
                    [expect(k) for k in ("enhance", "plan", "outline", "assemble", "something-new")] == [25, 25, 45, 5, 60]))
 
@@ -76,17 +77,17 @@ def run():
     r.append(check("estimates: a video goes by what finished clips of the same Model and quality took for their work, scaled to this one",
                    round(expect("video", videos, quality="draft", **clip)) == 600
                    and round(expect("video", videos, quality="draft", **dict(clip, seconds="8"))) == round(600 * 193 / 97)
-                   and round(expect("video", videos, quality="final", **clip)) == 1290
+                   and round(expect("video", videos, quality="final", **clip)) == 1980
                    and round(expect("video", videos, quality="draft", model="h3", **clip)) == 50))
-    shots = [done("director", 2 * 372, quality="draft", **clip), done("director", 2 * 372, quality="draft", **clip)]
+    shots = [done("director", 2 * 530, quality="draft", **clip), done("director", 2 * 530, quality="draft", **clip)]
     twice = estimates.director_estimate(dict(clip, quality="draft"), shots)
     r.append(check("estimates: a Director Shot and an Extend go by how finished ones compared with their own starting guess",
-                   twice == {"frames": 300, "video": 444, "total": 744}
+                   twice == {"frames": 300, "video": 760, "total": 1060}
                    and round(expect("director", shots, quality="draft", **dict(clip, seconds="8")))
                    == round(2 * expect("director", quality="draft", **dict(clip, seconds="8")))
                    and estimates.extend_estimate({"extend_seconds": 2, "res": "720p", "fps": 24},
                                                  [done("extend", 87, extend_seconds=2, res="720p", fps=24)])["total"] == 87
-                   and estimates.extend_estimate({"extend_seconds": 2, "res": "720p", "fps": 24}, shots)["total"] == 174))
+                   and estimates.extend_estimate({"extend_seconds": 2, "res": "720p", "fps": 24}, shots)["total"] == 293))
     instant = [done("director", 0.01, quality="draft", **clip), done("extend", 0.01, extend_seconds=2, res="720p", fps=24)]
     r.append(check("estimates: an estimate is never no time at all, however fast the finished ones were (stand-ins finish at once)",
                    estimates.director_estimate(dict(clip, quality="draft"), instant)["total"] == 1
