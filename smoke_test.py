@@ -304,6 +304,48 @@ def recipe_checks(img, d, brief, pl):
         out.append(check("a text-only image model reads an @mention as the name alone",
                          nj["status"] == "done" and nj["run"]["prompt"].startswith("Foxy on a hill") and nj["run"]["refs"] == [],
                          json.dumps(nj.get("run"))))
+        from studio import flux as fx_reads, models as md_reads
+        rj = wait(call("/api/image", {"prompt": "@Foxy on a hill", "model": "fineporn", "quality": "draft", "refs": [str(first)]})[0]["id"])
+        rcan = next(m for m in call("/api/options")["image_models"] if m["id"] == "fineporn")
+        three = fx_reads.read_passes("They shake hands.", [{"name": "Dock", "kind": "location"}, {"name": "Ana", "kind": "character"},
+                                                         {"name": "Ben", "kind": "character"}], ["dock.png", "ana.png", "ben.png"])
+        pair = fx_reads.read_passes("They shake hands.", [{"name": "Ana", "kind": "character"}, {"name": "", "kind": "picture"}], ["ana.png", "x.png"])
+        one = fx_reads.read_passes("She waves.", [{"name": "Dock", "kind": "location"}, {"name": "Ana", "kind": "character"}], ["dock.png", "ana.png"])
+        was_probe = md_reads._probe
+        md_reads.use(md_reads.only("fineporn"))  # the Model without its add-on: text only, as before
+        try:
+            bare = (md_reads.can_here("fineporn")["refs"], md_reads.reads_here("fineporn"))
+            md_reads.use(md_reads.only("fineporn", "wai", "krea2_edit", "borrow"))  # as on a Mac with the add-on
+            lent = (md_reads.reader_for("wai"), md_reads.reader_for("fineporn"), md_reads.reader_for("flux"), md_reads.can_here("wai").get("reads_by"),
+                    md_reads.can_here("wai")["refs"], "references through FinePorn" in md_reads.about_here("wai"))
+            lent_run = __import__("studio.presets", fromlist=["resolve"]).resolve("image", {"prompt": "a fox on a hill", "model": "wai", "refs": ["fox.png"]})
+            lent_plain = __import__("studio.presets", fromlist=["resolve"]).resolve("image", {"prompt": "a hill", "model": "wai", "refs": []})
+            lent_word = None
+            try:
+                md_reads.admit("image", {"prompt": "a child in a park", "model": "wai", "refs": ["a.png"], "size": "1:1", "quality": "fast"})
+            except Exception as e:
+                lent_word = getattr(e, "detail", str(e))
+        finally:
+            md_reads.use(was_probe)
+        out.append(check("a Model that reads text only is given references through one that reads them, and is then held to that Model's rules",
+                         lent == ("fineporn", "fineporn", None, "FinePorn", 3, True) and lent_run.get("read") == [{"name": "", "kind": "picture"}]
+                         and len(lent_run["refs"]) == 1 and "read" not in lent_plain and md_reads.reader_for("wai") is None
+                         and "adult characters only" in (lent_word or "") and fx_reads.FINISH == 0.25, json.dumps([lent, lent_run, lent_plain, lent_word])))
+        out.append(check("a Model that reads pictures takes Elements and reference images for one image: a place first, then one a pass",
+                         rj["status"] == "done" and rj["run"]["prompt"].startswith("Foxy on a hill") and len(rj["run"]["refs"]) == 2
+                         and rj["run"]["read"] == [{"name": "", "kind": "picture"}, {"name": "Foxy", "kind": "character"}]
+                         and (rcan["can"]["refs"], rcan["can"]["elements"], rcan["can"].get("reads")) == (3, True, True) and "Elements" in rcan["about"]
+                         and bare == (0, False)
+                         and http_error(lambda: call("/api/image", {"prompt": "@Foxy", "model": "fineporn", "refs": [str(first)] * 3}))[0] == 400
+                         and http_error(lambda: call("/api/image", {"prompt": "x", "model": "fineporn", "size": "ref", "refs": [str(first)]}))[0] == 400
+                         and [x[1] for x in three] == [["dock.png", "ana.png"], [None, "ben.png"]] and "alone" in three[0][0]
+                         and "shake hands" not in three[0][0] and three[1][0].endswith("They shake hands.") and "Ben is the person" in three[1][0]
+                         and pair[0][1] == [] and "nobody in it" in pair[0][0] and "shake hands" not in pair[1][0] and pair[1][1] == [None, "ana.png"] and pair[2][1] == [None, "x.png"]
+                         and len(one) == 1 and one[0][1] == ["dock.png", "ana.png"] and one[0][0].endswith("She waves."),
+                         json.dumps([rj.get("run"), rcan["can"], bare, three, pair])))
+        feed_js, jobs_js = (APP / "static" / "js" / "feed.js").read_text(), (APP / "static" / "js" / "jobs.js").read_text()
+        out.append(check("a Film's layout pictures stay out of the feed: they are a step towards a picture, not one the Creator made",
+                         "!isLayout(j)" in feed_js and "/^(cast|end)?layout:/" in jobs_js, ""))
         out.append(check("recipe carries the Model and Draft quality, and refuses a Model it does not know",
                          "Model: NoobAI-XL" in ntext and nreq.get("model") == "noobai" and nreq.get("quality") == "draft"
                          and "Model: FLUX Klein" in texts["image"] and "Model: LTX-2.5" in texts["video"]
@@ -898,7 +940,7 @@ def film_checks(videos):
         stored = film_rules.film_view(old_film)
         out.append(check("film: a last frame is drawn only for a video model that can end on one, and the Film says whether a Shot can have an ending",
                          "end:0.0" in keys("ltx") and "end:0.0" in keys("wan") and "end:0.0" not in keys("wan5b")
-                         and keys("wan5b") == ["place:0", "start:0.0", "video:0.0", "join"]
+                         and keys("wan5b") == ["place:0", "start:0.0", "video:0.0", "join", "sound"]
                          and film_rules.takes_end(ending("ltx")) and not film_rules.takes_end(ending("wan5b")) and f.get("can_end") is True
                          and stored["counts"]["frames"] == [0, 1] and stored["scenes"][0]["shots"][0]["end"] == ""
                          and stored["scenes"][0]["shots"][0]["end_state"] is None and stored["can_end"] is False,
@@ -984,6 +1026,20 @@ def film_checks(videos):
                          f"{kept['status']} {kept.get('error')} {json.dumps([b2, b3, stale])}"))
         until(big["id"], ("done", "failed"))
         made_big = big["id"]
+        sf = until(call("/api/films", {"prompt": "a hero finds a lantern", "seconds": 8, "res": "320p", "video_model": "dasiwa", "auto": True,
+                                       "collections": ["Smoke films"]})["id"], ("done", "failed"))
+        sjobs = [j for j in call("/api/jobs")["jobs"] if (j["params"].get("film") or {}).get("id") == sf["id"]]
+        sjoin, ssound = (next((j for j in sjobs if j["type"] == t), {}) for t in ("assemble", "sound"))
+        quiet = until(call("/api/films", {"prompt": "a hero finds a lantern", "seconds": 8, "res": "320p", "video_model": "dasiwa", "auto": True,
+                                          "sound": False})["id"], ("done", "failed"))
+        loud = call("/api/films", {"prompt": "a hero finds a lantern", "seconds": 8, "auto": True})  # LTX-2.5 has its own sound
+        out.append(check("film: a Film whose video Model is silent is given one soundtrack after the join, unless that is turned off, and its Generations go into its Collections",
+                         sf["status"] == "done" and sf["sound"] and ssound.get("status") == "done" and ssound["params"]["sound_of"] == sjoin["id"]
+                         and sf["video"].endswith(ssound["result"]["file"]) and sjoin["params"]["film"].get("silent") is True
+                         and all(j.get("collections") == ["Smoke films"] for j in sjobs if j["type"] != "outline") and sf["collections"] == ["Smoke films"]
+                         and quiet["status"] == "done" and not quiet["sound"] and not loud["sound"],
+                         json.dumps([sf.get("status"), sf.get("error"), sf.get("sound"), ssound.get("status"), quiet.get("status"), quiet.get("sound"), loud.get("sound")])))
+        call(f"/api/films/{loud['id']}/stop", {})
         g = call("/api/films", {"prompt": "a second test film", "seconds": 70, "auto": True})
         call(f"/api/films/{g['id']}/stop", {})
         stopped = call(f"/api/films/{g['id']}")
@@ -1360,6 +1416,18 @@ def main():
                              and any(m["id"] == "wan" for m in call("/api/options")["video_models"]), wj.get("error", "")))
         dp, df = wan_graph(dict(wp, model="dasiwa"), 1, "x", "a.png", "b.png"), wan_graph(dict(wp, model="dasiwa", quality="final"), 1, "x", "a.png")
         dj = wait(call("/api/video", {"prompt": "she turns and smiles", "seconds": "2", "model": "dasiwa", "image": wstart, "res": "320p"})[0]["id"])
+        sv = wait(call("/api/video", {"prompt": "she turns and smiles", "seconds": "2", "model": "dasiwa", "image": wstart, "res": "320p", "sound": True,
+                                      "collections": ["Smoke sound"]})[0]["id"])
+        deadline, scopy = time.time() + 60, None
+        while time.time() < deadline and not (scopy and scopy["status"] in ("done", "failed")):
+            scopy = next((j for j in call("/api/jobs")["jobs"] if j["type"] == "sound" and j["params"].get("sound_of") == sv["id"]), None)
+            time.sleep(0.3)
+        lv = wait(call("/api/video", {"prompt": "a fox runs", "seconds": "2", "sound": True})[0]["id"])  # LTX-2.5 has its own sound
+        time.sleep(1)
+        results.append(check("a silent clip asked for with sound is given its soundtrack once it is done, in the same Collections; a clip that has sound is left alone",
+                             bool(scopy) and scopy["status"] == "done" and scopy.get("collections") == ["Smoke sound"]
+                             and not any(j["type"] == "sound" and j["params"].get("sound_of") in (lv["id"], dj["id"]) for j in call("/api/jobs")["jobs"])
+                             and "soundedIds" in (APP / "static" / "js" / "feed.js").read_text(), json.dumps(scopy)[:300]))
         dcode, dwhy = http_error(lambda: call("/api/video", {"prompt": "a child waves", "model": "dasiwa", "image": wstart}))
         results.append(check("Wan 2.2 DaSiWa video model: its own two files in Wan 2.2's graph, no speed LoRAs or guidance, adults only",
                              dp["uh"]["inputs"]["unet_name"].startswith("DaSiWa") and "HIGH" in dp["uh"]["inputs"]["unet_name"] and "LOW" in dp["ul"]["inputs"]["unet_name"]
@@ -1585,6 +1653,17 @@ def main():
         r2 = fx.image_graph({"model": "fineporn", "size": "16:9", "quality": "draft", "prompt": "x"}, 1, prompt="a baker", read_names=["place.png", "baker.png"])
         r1 = fx.image_graph({"model": "fineporn", "size": "16:9", "quality": "fast", "prompt": "x", "read_as": "same"}, 1, read_names=["frame.png"])
         from studio import films as fr
+        was_ready = fx.reads_ready
+        fx.reads_ready = lambda m: m == "fineporn"  # as on a Mac with the add-on: FinePorn reads, and draws the Shots of any other style
+        try:
+            borrowed = (fr.reader("wai"), fr.reader("fineporn"), fr.reader("flux"))
+            anime_words = fr.reads_step({"settings": {"image_model": "wai"}, "given": {"A": "a.png"}, "given_places": {"P": "p.png"},
+                                         "outline": {"look": "soft light", "cast": [{"name": "A", "spec": "a"}], "places": [{"name": "P", "spec": "p"}]}},
+                                        {"place": 0, "light": "noon"}, {"cast": ["A"], "size": "medium", "start": "A waves.", "end": ""}, "start", "0.0")[0]
+        finally:
+            fx.reads_ready = was_ready
+        results.append(check("a style whose Model reads no pictures has its Shots drawn by one that does, told to keep the anime look",
+                             borrowed == ("fineporn", "fineporn", None) and fr.reader("wai") is None and "anime illustration" in anime_words, str(borrowed) + anime_words))
         was_reads = fr.reads
         fr.reads = lambda film: film["settings"].get("image_model") == "fineporn"
         try:
@@ -1593,6 +1672,10 @@ def main():
                                 "scenes": [{"title": "T", "place": 0, "shots": [{"cast": ["A", "B"], "end": ""}, {"cast": ["A"], "end": ""}, {"cast": [], "end": ""}]}]}}
             keys = [s["key"] for s in fr.step_list(fake)]
             no_redraw = fr.redraw_strength(fake)
+            again = {"settings": fake["settings"], "given": {}, "given_places": {}, "outline": {"cast": fake["outline"]["cast"], "places": fake["outline"]["places"],
+                     "scenes": [{"title": "T", "place": 0, "shots": [{"cast": ["A", "B"], "end": ""}, {"cast": ["B", "A"], "end": ""}, {"cast": ["A"], "end": ""}]}]}}
+            later = {s["key"]: s["deps"] for s in fr.step_list(again)}
+            anchors = [fr.anchor(again["outline"]["scenes"][0], n) for n in range(3)]
         finally:
             fr.reads = was_reads
         results.append(check("a Model that reads pictures draws a Shot straight from its place and cast: the place pinned, the person placed in it, one person a pass",
@@ -1602,6 +1685,7 @@ def main():
                              and r1["p"]["inputs"]["ref_position"].startswith("aligned") and "source_image_b" not in r1["p"]["inputs"]
                              and r1["107"]["inputs"]["steps"] == 10
                              and "layout:0.0" in keys and "layout:0.1" not in keys and "layout:0.2" not in keys and no_redraw == 0
+                             and anchors == [None, 0, None] and later["start:0.1"] == ["start:0.0"] and "layout:0.1" not in later  # a later Shot with the same people starts from the scene's first frame
                              and "castlayout:0" in keys and not fx.reads_ready("wai") and not fx.reads_ready("flux")
                              and "comfyui-krea2edit" in __import__("comfyui").ADDONS, str(keys)))
         import comfyui as comfy_mod

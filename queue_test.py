@@ -170,7 +170,7 @@ def job_ended_checks():
     line = next((x for x in r.stdout.splitlines() if x.startswith("RESULT ")), "RESULT {}")
     o, detail = json.loads(line[7:]), r.stdout[-500:] + r.stderr[-700:]
     return [check("Scenes, Edits, Films and the still-picture check each listen for a Job that ended",
-                  sorted(o.get("listeners", [])) == ["edits.job_ended", "films.job_ended", "pipeline.note_frozen", "scenes.job_ended"], detail),
+                  sorted(o.get("listeners", [])) == ["edits.job_ended", "films.job_ended", "pipeline.note_frozen", "scenes.job_ended", "sound.clip_ended"], detail),
             check("the worker tells every listener about a Job that finished, failed or was cancelled, and one listener's fault stops nothing",
                   o.get("worker") == [["a", "done"], ["b", "failed"], ["c", "cancelled"]] and o.get("kept") == ["done", "no luck", "cancelled"]
                   and "an owner at fault" in r.stderr, detail),

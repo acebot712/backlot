@@ -26,7 +26,7 @@ import urllib.parse
 import uuid
 from pathlib import Path
 
-from . import media, models
+from . import library, media, models, sound
 from .elements import mentioned
 from .errors import Refused
 from .extend import extend_params, unavailable
@@ -124,15 +124,24 @@ CAST_POSE = {
 }
 
 
+def bare_look(film):
+    """The Film's look for a picture of one character or one empty place: without what the planner put in brackets,
+    which is where it names things from the story ("deep blue (jacket), forest green (hoodie)"). Left in, every
+    character wears the jacket and the hoodie, and the empty place gets someone to wear them."""
+    return re.sub(r"\s*\([^)]*\)", "", film["outline"]["look"])
+
+
 def cast_prompt(film, c):
     what, pose = CAST_POSE.get(c.get("kind"), CAST_POSE["person"])  # a Film from before kinds: every character is a person
     return (f"Character reference picture of {what}: {c['spec']} {pose}, plain light grey background, even soft light, "
-            f"nothing else in the picture. {film['outline']['look']}")
+            f"nothing else in the picture. {bare_look(film)}")
 
 
 def place_prompt(film, place, light):
-    return (f"An empty location with no people in it: {place['spec']} {light}. Wide establishing view at eye level. "
-            f"{film['outline']['look']}")
+    # a Model that reads tags is told in its own words: to it, the sentence's "people" is a request for some
+    tags = "no humans, scenery, background, " if (models.MODELS.get(picture_model(film), {}).get("can") or {}).get("tags") else ""
+    return (f"{tags}An empty location with nobody in it: {place['spec']} {light}. Wide establishing view at eye level. "
+            f"{bare_look(film)}")
 
 
 def start_prompt(film, sc, shot):
@@ -164,6 +173,20 @@ def takes_end(film):
     return bool(models.can("video", film["settings"]["video_model"])["end"])
 
 
+def sounds(film):
+    """Whether the joined Film is given a soundtrack made from its picture (MMAudio): its video Model makes silent clips,
+    the Creator did not turn sound off, MMAudio is on this Mac, the Film is short enough for it, and it has not already
+    failed to make one (then the Film is finished silent, with a note)."""
+    return (film["settings"].get("sound", True) and not models.can("video", film["settings"]["video_model"])["sound"]
+            and models.here("mmaudio") and not film.get("sound_failed")
+            and sum(shot.get("seconds", 0) for sc in film["outline"]["scenes"] for shot in sc["shots"]) <= sound.SOUND_MAX)
+
+
+def last_step(film):
+    """The step whose result is the Film itself: the join, or the join given sound."""
+    return "sound" if film.get("outline") and sounds(film) else "join"
+
+
 def step_list(film):
     """Every step of the Film in order: {"key", "kind", "phase": draw | video | join, "deps", "group", "label", ...}."""
     o, ends, over, direct = film["outline"], takes_end(film), redraw_strength(film) > 0, reads(film)
@@ -173,7 +196,7 @@ def step_list(film):
             cdeps = []
             if picture_model(film) != "flux":  # FLUX Klein poses the reference picture, the Film's own Model redraws it
                 steps.append({"key": f"castlayout:{i}", "kind": "castlayout", "phase": "draw", "deps": [], "group": "Cast and places",
-                              "label": f"{c['name']}, layout", "i": i})
+                              "label": f"{c['name']}, layout by FLUX Klein", "i": i})
                 cdeps = [f"castlayout:{i}"]
             steps.append({"key": f"cast:{i}", "kind": "cast", "phase": "draw", "deps": cdeps, "group": "Cast and places", "label": c["name"], "i": i})
     for i, pl in enumerate(o["places"]):
@@ -188,8 +211,10 @@ def step_list(film):
                 f"cast:{names.index(x)}" for x in shot["cast"] if x not in film["given"]]
             if over:  # FLUX Klein lays the frame out from the cast and place pictures, then the Film's own Model redraws it
                 steps.append({"key": f"layout:{at}", "kind": "layout", "phase": "draw", "deps": deps, "group": group,
-                              "label": f"Shot {n + 1} first frame, layout", "s": s, "n": n})
+                              "label": f"Shot {n + 1} first frame, layout by FLUX Klein", "s": s, "n": n})
                 deps = [f"layout:{at}"]
+            elif direct and anchor(sc, n) is not None:  # drawn from the first frame of the scene's first Shot with these people
+                deps = [f"start:{s}.{anchor(sc, n)}"]
             elif direct and len(shot["cast"]) > 1:  # a Model that reads pictures takes one person at a time (reads_step)
                 steps.append({"key": f"layout:{at}", "kind": "layout", "phase": "draw", "deps": deps, "group": group,
                               "label": f"Shot {n + 1} first frame, {shot['cast'][0]}", "s": s, "n": n})
@@ -201,7 +226,7 @@ def step_list(film):
                 edeps = [f"start:{at}"]
                 if over:
                     steps.append({"key": f"endlayout:{at}", "kind": "endlayout", "phase": "draw", "deps": edeps, "group": group,
-                                  "label": f"Shot {n + 1} last frame, layout", "s": s, "n": n})
+                                  "label": f"Shot {n + 1} last frame, layout by FLUX Klein", "s": s, "n": n})
                     edeps = [f"endlayout:{at}"]
                 steps.append({"key": f"end:{at}", "kind": "end", "phase": "draw", "deps": edeps, "group": group,
                               "label": f"Shot {n + 1} last frame", "s": s, "n": n})
@@ -210,6 +235,8 @@ def step_list(film):
                           "label": f"Shot {n + 1} video", "s": s, "n": n})
             videos.append(f"video:{at}")
     steps.append({"key": "join", "kind": "join", "phase": "join", "deps": videos, "group": "Film", "label": "Join the Shots"})
+    if sounds(film):  # a silent Film: one soundtrack for the whole of it, so the sound does not change at each cut
+        steps.append({"key": "sound", "kind": "sound", "phase": "join", "deps": ["join"], "group": "Film", "label": "Add sound"})
     return steps
 
 
@@ -252,11 +279,21 @@ def picture_model(film):
     return film["settings"].get("image_model") or "flux"
 
 
-def reads(film):
-    """Whether the Film's own image Model draws each Shot straight from the place's and the cast's pictures (a Model
-    that reads pictures: flux.reads_ready). Then FLUX Klein lays nothing out and nothing is redrawn over a layout."""
+def reader(model):
+    """The image Model that draws a Film's Shots straight from the place's and the cast's pictures when this Model draws
+    its cast and places: the Model itself if it reads pictures (flux.reads_ready), else one on this Mac that does, else
+    None. FLUX Klein reads pictures in its own way, so it needs none. A reader keeps what a picture looks like, so anime
+    cast and place pictures stay anime in the Shots it draws (checked on harmless pictures, 2026-12-25)."""
     from .flux import reads_ready  # flux talks to ComfyUI; a Film only asks it this
-    return picture_model(film) != "flux" and reads_ready(picture_model(film))
+    if model == "flux":
+        return None
+    return next((k for k in [model] + list(models.names("image")) if reads_ready(k) and models.here(k)), None)
+
+
+def reads(film):
+    """Whether each Shot is drawn straight from the place's and the cast's pictures by a Model that reads them
+    (reader). Then FLUX Klein lays nothing out and nothing is redrawn over a layout."""
+    return reader(picture_model(film)) is not None
 
 
 def redraw_strength(film):
@@ -267,6 +304,16 @@ def redraw_strength(film):
     return float(film["settings"].get("redraw") or 0) if picture_model(film) != "flux" and not reads(film) else 0.0
 
 
+def anchor(sc, n):
+    """The earlier Shot of this scene whose first frame a later Shot is drawn from, or None: the first Shot of the scene
+    with the same people. Drawn from that frame, a Shot keeps what the place picture does not hold: who is on which
+    side, and the things on the table. Always the scene's first such frame, never the Shot before, so a likeness is one
+    copy from the cast pictures and does not wear away down the scene."""
+    shots = sc.get("shots") or []
+    cast = set(shots[n]["cast"]) if n < len(shots) else set()
+    return next((m for m in range(n) if cast and set(shots[m]["cast"]) == cast), None)
+
+
 def reads_step(film, sc, shot, kind, at):
     """The words and the pictures for one Shot frame drawn by a Model that reads pictures: (prompt, pictures, read_as).
     The Model takes a place and one person at a time, so a Shot with two characters is drawn in two passes: its
@@ -275,18 +322,27 @@ def reads_step(film, sc, shot, kind, at):
     o, cast = film["outline"], cast_of(film, shot["cast"])
     pictures = cast_images(film, shot["cast"])
     place = place_image(film, sc["place"])
-    told = f"{specs(cast)} {sc['light']}. {o['look']}"
+    # a reader that is not the Film's own Model is told the look to keep: the pictures show it, the words confirm it
+    draws = (models.MODELS.get(picture_model(film), {}).get("can") or {}).get("draws")
+    kept = f" Drawn as {draws} illustration, in the same style as the pictures." if draws == "anime" else ""
+    told = f"{specs(cast)} {sc['light']}. {o['look']}{kept}"
     if kind == "end":
-        return (f"The same picture a few seconds later, with the same people, place, framing and light. Only this has changed: "
-                f"{shot['end']} {specs(cast)}", [image_of(film, f"start:{at}")], "same")
+        return (f"The same picture a few seconds later, with the same people, place, framing and light. Nothing new appears and nothing is "
+                f"copied: a thing that is picked up or moved is no longer where it was. Only this has changed: "
+                f"{shot['end']} {specs(cast)}{kept}", [image_of(film, f"start:{at}")], "same")
     if not cast:
         return f"{shot['size'].capitalize()} shot of this place. {shot['start']} {told}", [place], "same"
+    first_of = anchor(sc, int(at.split(".")[1]))
+    if kind == "start" and first_of is not None:  # a later Shot of the scene: the same room, sides and things, seen anew
+        return (f"{shot['size'].capitalize()} shot of the same scene as the picture: the same place, the same people in the same "
+                f"clothes, each on the same side as in the picture, and the same things where they are. {shot['start']} {told}",
+                [image_of(film, f"start:{at.split('.')[0]}.{first_of}")], "person")
     if kind == "start" and len(cast) > 1:  # the proven use: a picture kept as it is, and one person placed into it
         first, second = cast[0], cast[1]
         return (f"Keep the first picture as it is: the place, the framing, the light, and {first['name']}, who is already in it "
                 f"and stays the same person in the same clothes. Add one more person beside them: {second['name']}, the person "
                 f"in the second picture, with that person's face, hair, body and clothes. There are exactly two people. "
-                f"{shot['start']} {second['name']}: {second['spec']}", [image_of(film, f"layout:{at}"), pictures[1]], "person")
+                f"{shot['start']} {second['name']}: {second['spec']}{kept}", [image_of(film, f"layout:{at}"), pictures[1]], "person")
     first = cast[0]
     if kind == "layout":  # one person only: told of the other, the Model draws both from this one picture
         return (f"{shot['size'].capitalize()} shot. The place is the one in the first picture. {first['name']} is the person in the "
@@ -330,17 +386,19 @@ def queue_step(film, st, workflow):
     if kind == "place":
         scene = next(sc for sc in o["scenes"] if sc["place"] == st["i"])
         return image(place_prompt(film, o["places"][st["i"]], scene["light"]), [], set_["size"], "fast", picture_model(film))
+    if kind == "sound":
+        return enqueue("sound", dict(sound.sound_params(film["steps"]["join"]["job"], ""), film=ref), -1, workflow=workflow)
     if kind == "join":
         files = [str(VIDEO_DIR / film["steps"][k]["file"]) for k in st["deps"]]
         return enqueue("assemble", {"prompt": f"Film: {film['name']}", "scene_id": None, "film_id": film["id"], "files": files,
                                     "shots": [film["steps"][k]["job"] for k in st["deps"]], "size": set_["size"], "res": set_["res"],
-                                    "fps": set_["fps"], "seconds": "auto", "film": ref}, -1, workflow=workflow)
+                                    "fps": set_["fps"], "seconds": "auto", "film": dict(ref, silent=sounds(film))}, -1, workflow=workflow)
     sc = o["scenes"][st["s"]]
     shot = sc["shots"][st["n"]]
     at = f"{st['s']}.{st['n']}"
     if reads(film) and kind in ("layout", "start", "end"):  # the Film's own Model draws the frame from the pictures themselves
         prompt, pictures, read_as = reads_step(film, sc, shot, kind, at)
-        return image(prompt, [], set_["size"], "draft", picture_model(film), reads=pictures, read_as=read_as)
+        return image(prompt, [], set_["size"], "draft", reader(picture_model(film)), reads=pictures, read_as=read_as)
     over = redraw_strength(film) > 0  # then FLUX Klein's frame is the layout, and the Film's own Model redraws it
     if kind == ("layout" if over else "start"):
         return image(start_prompt(film, sc, shot), cast_images(film, shot["cast"]) + [place_image(film, sc["place"])],
@@ -451,16 +509,19 @@ def advance_steps(film):
             if not all(done(film, d) for d in s["deps"]):
                 continue
             st = film["steps"].setdefault(s["key"], {"tries": 0})
+            if st["tries"] >= MAX_TRIES and s["kind"] == "sound":  # the Film is made; only its sound is not
+                film.update(sound_failed=True, note=f"The Film is finished, without sound: {st.get('error', '')}"[:600])
+                break
             if st["tries"] >= MAX_TRIES:
                 stop_with(film, "failed", f"{s['group']}, {s['label']} failed {MAX_TRIES} times: {st.get('error', '')}"[:600])
                 break
             st["tries"] += 1
-            st["job"] = queue_step(film, s, dict(base, step=s["label"], group=s["group"]))["id"]
+            st["job"] = library.filed(queue_step(film, s, dict(base, step=s["label"], group=s["group"])), film.get("collections"))["id"]
             busy[lane] += 1
         if film["status"] != "failed":
             drawn = all(done(film, s["key"]) for s in steps if s["phase"] == "draw")
-            if done(film, "join"):
-                film.update(status="done", video=film["steps"]["join"]["file"])
+            if done(film, last_step(film)):
+                film.update(status="done", video=film["steps"][last_step(film)]["file"])
             elif drawn and not go:
                 film["status"] = "review"
             else:
@@ -565,7 +626,7 @@ def check_start(prompt, settings):
         raise Refused(400, "Redraw is from 0 (not at all) to 0.9.")
 
 
-def create(prompt, settings, name=""):
+def create(prompt, settings, name="", collections=None):
     """Start a Film: its Outline is written first, at the front of the queue. Refuses a Film that cannot be made
     (check_start)."""
     check_start(prompt, settings)
@@ -573,7 +634,8 @@ def create(prompt, settings, name=""):
     film = {"id": uuid.uuid4().hex, "name": name.strip()[:120], "prompt": prompt.strip(), "created": now, "updated": now,
             "status": "planning", "error": "", "settings": settings, "approved": False, "outline": None, "brief": None,
             "given": {e["name"]: e["image"] for e in mentioned(prompt) if e["kind"] in ("character", "prop")},
-            "given_places": {e["name"]: e["image"] for e in mentioned(prompt) if e["kind"] == "location"}, "steps": {}, "video": None}
+            "given_places": {e["name"]: e["image"] for e in mentioned(prompt) if e["kind"] == "location"}, "steps": {}, "video": None,
+            "collections": library.collection_names(collections or [])}  # every Generation the Film makes is filed in them
     with flock:
         films[film["id"]] = film
     advance(film)
@@ -641,6 +703,8 @@ def shot_at(film, s, n):
 def make_again(film, keys):
     """Forget these steps so advance() makes them again, and set the Film going (call with flock held). Refused while
     one of them is being made."""
+    keys = list(keys) + (["sound"] if "join" in keys else [])  # a Film joined again is given its sound again
+    film.pop("sound_failed", None)
     if any(live(film, k) for k in keys):
         raise Refused(409, "That part of the Film is being made right now. Try again when it finishes.")
     for k in keys:
@@ -680,6 +744,11 @@ def redraw(film, s, n, which, caption=None, strength=None, keep_layout=False):
             raise Refused(400, "This Shot has no last frame. Give it a caption to add one.")
         at = f"{s}.{n}"
         keys = ([f"layout:{at}", f"start:{at}"] if which == "start" else []) + [f"endlayout:{at}", f"end:{at}", f"video:{at}", "join"]
+        if which == "start" and reads(film):  # the scene's later Shots drawn from this frame (anchor) follow it
+            scene = film["outline"]["scenes"][s]
+            for m in range(n + 1, len(scene["shots"])):
+                if anchor(scene, m) == n:
+                    keys += [f"start:{s}.{m}", f"end:{s}.{m}", f"video:{s}.{m}"]
         if keep_layout:  # the first frame's redraw changes the last frame's layout too, which is drawn from it
             keys.remove(layout)
         make_again(film, keys)
@@ -810,7 +879,7 @@ def extend_shot(film, s, n, seconds, prompt=""):
         why = cannot_extend(film, s, n)
         if why:
             raise Refused(400, why)
-        if live(film, "join"):
+        if live(film, "join") or live(film, "sound"):
             raise Refused(409, "The Film is being joined right now. Try again when it finishes.")
         shot, longest = shot_at(film, s, n), models.can("video", film["settings"]["video_model"])["max_seconds"]
         if shot["seconds"] + seconds > longest:
@@ -823,6 +892,8 @@ def extend_shot(film, s, n, seconds, prompt=""):
         st.update(was={"job": st["job"], "file": st["file"]}, job=job["id"])
         del st["file"]
         film["steps"].pop("join", None)
+        film["steps"].pop("sound", None)
+        film.pop("sound_failed", None)
         film.update(video=None, error="", note="", status="rendering")
     save_films()
     advance(film)
@@ -848,6 +919,8 @@ def film_view(film):
         v["style"] = {"model": pm, "name": models.MODELS[pm]["name"] if pm in models.MODELS else pm,
                       "draws": (models.MODELS.get(pm, {}).get("can") or {}).get("draws") or "standard", "redraw": redraw_strength(film),
                       "reads": reads(film)}
+        v["sound"] = bool(film.get("outline")) and sounds(film)  # the finished Film is given a soundtrack
+        v["collections"] = film.get("collections", [])
         v["can_end"] = takes_end(film)  # whether a Shot can be given a last frame (the video Model takes one)
         o = film["outline"]
         v["video"] = f"/files/videos/{film['video']}" if film["video"] else None

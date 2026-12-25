@@ -5,6 +5,11 @@ import { cap, lab, camLabel, aspectName } from './catalog.js';
 const VIDEO_KINDS = ['video', 'director', 'extend', 'sound', 'assemble'];
 const ACTIVE = ['queued', 'running'];
 export const isActive = j => ACTIVE.includes(j.status);
+// A Film's layout picture: a step towards a cast picture or a Shot frame, which another pass then draws over or adds to.
+// It is kept for that step (and for Keep the layout), but it is not a picture the Creator made, so the feed leaves it out.
+export const isLayout = j => /^(cast|end)?layout:/.test(((j.params || {}).film || {}).key || '') || !!((j.params || {}).film || {}).silent;
+// A silent clip asked for with sound: once its copy with sound exists (or is being made), the copy is the one to show.
+export const soundedIds = jobs => new Set(jobs.filter(j => j.type === 'sound' && !['failed', 'cancelled'].includes(j.status)).map(j => j.params.sound_of));
 export const isMedia = j => j.status === 'done' && ['image', ...VIDEO_KINDS].includes(j.type);
 export const took = j => j.finished && j.started ? j.finished - j.started : 0;
 export const running = () => store.jobs.find(j => j.status === 'running');

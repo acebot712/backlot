@@ -16,7 +16,7 @@ import shlex
 from pathlib import Path
 
 import comfyui
-from model_files import FILES, MMAUDIO_FILES, MMAUDIO_HELPERS
+from model_files import FILES, KREA2_EDIT_LORA, MMAUDIO_FILES, MMAUDIO_HELPERS
 
 from .errors import Refused
 from .looks import STYLES
@@ -65,9 +65,11 @@ MODELS = {
                   "about": "anime, detailed, tags or sentences, text only",
                   "can": {"refs": 0, "elements": False, "looks": ANIME_LOOKS, "draws": "anime", "tags": True,
                           "qualities": ["draft", "fast", "max"]}},
-    # a Krea 2 model reads sentences, so Improve writes sentences for it (no "tags")
-    "fineporn": {"name": "FinePorn", "kind": "image", "adults_only": True,
+    # a Krea 2 model reads sentences, so Improve writes sentences for it (no "tags"). reads: with the identity-edit
+    # add-on on this Mac (setup/add_likeness.sh) it also reads Elements and reference images (can_here)
+    "fineporn": {"name": "FinePorn", "kind": "image", "adults_only": True, "reads": "krea2_edit",
                  "about": "photorealistic, full sentences, text only",
+                 "about_reads": "photorealistic, full sentences, keeps up to 3 Elements or reference images",
                  "can": {"refs": 0, "elements": False, "looks": PHOTO_LOOKS, "draws": "photos",
                          "qualities": ["draft", "fast", "max"]}},
     # LTX-2.5 makes clips from text or frames, with sound; Wan 2.2 animates a start frame, silent
@@ -267,8 +269,9 @@ def use(probe):
 
 
 def everything(key):
-    """The probe for test mode: the stand-ins need no models, so everything counts as here."""
-    return True
+    """The probe for test mode: the stand-ins need no models, so everything counts as here. The one thing that is not
+    is "borrow" (reader_for): in test mode each Model keeps its own abilities, so the checks say what it does alone."""
+    return key != "borrow"
 
 
 def only(*keys):
@@ -276,7 +279,7 @@ def only(*keys):
     return lambda key: key in keys
 
 
-def on_disk(storage, ltx, planner, planner_elsewhere=False, sound=None, sound_runner=None):
+def on_disk(storage, ltx, planner, planner_elsewhere=False, sound=None, sound_runner=None, addons=None):
     """The probe for a real server: a Model is here when every one of its files is in model storage (storage, where
     each kind of file may sit in any of ComfyUI's folders for it). LTX-2.5 and the planner are here when their folder
     (ltx, planner) holds something; planner_elsewhere says the planner was pointed at another model. MMAudio (Add
@@ -293,6 +296,14 @@ def on_disk(storage, ltx, planner, planner_elsewhere=False, sound=None, sound_ru
             return bool(sound and sound_runner) and (Path(sound_runner) / ".venv" / "bin" / "python").exists() \
                 and all((Path(sound) / f).is_file() for f in MMAUDIO_FILES) \
                 and all(folder(Path(sound) / "hf" / "hub" / ("models--" + r.replace("/", "--")) / "snapshots") for r in MMAUDIO_HELPERS)
+        if key == "borrow":  # a Model that reads text only given references through one that reads them (reader_for): off.
+            # On real runs (2026-12-25) WAI's picture showed neither of the two people it was given. The tag prompt
+            # ("2people, ...") is the suspect: it also goes to the reader's pass for the empty setting. Until that is
+            # found and fixed, these Models read text only; an anime picture with references is FinePorn's, given
+            # anime pictures, which it keeps the look of.
+            return False
+        if key == "krea2_edit":  # what lets a Krea 2 Model read pictures: the identity-edit LoRA and its ComfyUI add-on (addons: custom_nodes)
+            return bool(addons) and (Path(addons) / "comfyui-krea2edit").is_dir() and (Path(storage) / "loras" / KREA2_EDIT_LORA).is_file()
         files = FILES.get(key)  # an id the studio does not have is not here
         return bool(files) and all(any((Path(storage) / f / name).is_file() for f in comfyui.MODEL_FOLDERS[kind]) for kind, name in files)
     return probe
@@ -385,17 +396,54 @@ def engine(job):
 # ---------------------------------------------------------------- may this request run
 
 def can_here(model):
-    """What a Model can do on this Mac right now: FLUX Klein's Best detail only while its base model is here."""
+    """What a Model can do on this Mac right now: FLUX Klein's Best detail only while its base model is here, and a
+    Model that can read pictures with an add-on (its "reads") takes Elements and reference images while that is here."""
     can = dict(MODELS[model]["can"])
     if model == "flux" and not here("flux_base"):
         can["qualities"] = [q for q in can["qualities"] if q != "max"]
+    if reader_for(model):  # its own reading, or another Model's: then that one places the pictures and this one finishes
+        can.update(refs=READS_REFS, elements=True, reads=True)
+        if reader_for(model) != model:
+            can["reads_by"] = MODELS[reader_for(model)]["name"]
     return can
+
+
+# A Model that reads pictures through an add-on takes one a pass (flux.read_passes), so a few is all it is given
+READS_REFS = 3
+
+
+def reads_here(model):
+    """Whether this Model reads Elements and reference images on this Mac through its add-on."""
+    key = MODELS[model or DEFAULT["image"]].get("reads")
+    return bool(key) and here(key)
+
+
+def reader_for(model):
+    """The Model that reads Elements and reference images for an image by this Model, or None: the Model itself when it
+    reads them through its add-on, else, for a Model that reads text only, another on this Mac that does. That one puts
+    the people and things into the picture, and this Model then repaints it lightly in its own look (flux.run_image),
+    so every image Model can be given references. FLUX Klein reads pictures in its own way and needs none."""
+    model = model or DEFAULT["image"]
+    if MODELS[model]["kind"] != "image" or MODELS[model]["can"]["refs"]:
+        return None
+    if reads_here(model):
+        return model
+    return next((k for k, m in MODELS.items() if m["kind"] == "image" and k != model and reads_here(k) and here(k)), None) if here("borrow") else None
+
+
+def about_here(model):
+    """A Model's line for the picker as it is on this Mac: one that can be given references here says so."""
+    m, by = MODELS[model], reader_for(model) if MODELS[model]["kind"] == "image" else None
+    if by == model:
+        return m["about_reads"]
+    return m["about"].replace("text only", f"references through {MODELS[by]['name']}") if by else m["about"]
 
 
 def offer():
     """Every Model, whether it is here, what it can do here and how to write for it, with the default of each kind."""
     def listed(kind):
-        return [{"id": k, "name": m["name"], "about": m["about"], "installed": here(k), "can": can_here(k), "guide": m["guide"]}
+        return [{"id": k, "name": m["name"], "about": about_here(k), "installed": here(k),
+                 "can": can_here(k), "guide": m["guide"]}
                 for k, m in MODELS.items() if m["kind"] == kind]
     return {"image_models": listed("image"), "video_models": listed("video"), "default": dict(DEFAULT)}
 
@@ -433,10 +481,16 @@ def _admit_image(p):
     name, can = _known("image", p)
     model = p.get("model") or DEFAULT["image"]
     refs = p.get("refs") or []
+    reads = bool(reader_for(model))  # then it takes reference images, though not an Edit or a reference's shape
     # a redraw ("over") is the one Edit a text-only Model can make: it starts from the picture, it does not read it
-    if not can["refs"] and (refs or p.get("size") == "ref" or (p.get("edit_of") and not p.get("over"))):
+    if not can["refs"] and ((not reads and (refs or p.get("size") == "ref")) or (p.get("edit_of") and not p.get("over"))):
         raise Refused(400, f"{name} makes images from text only. Remove the reference images{_or_use('image', model, lambda c: c['refs'])}.")
-    word = refused_word(p.get("prompt") or "") if MODELS[model].get("adults_only") else None
+    if not can["refs"] and p.get("size") == "ref":
+        raise Refused(400, f"{name} cannot match a reference image's shape. Choose a shape{_or_use('image', model, lambda c: c['refs'])}.")
+    if reads:
+        can = can_here(model)
+    by = reader_for(model) if refs else None  # the Model that reads the references is given these words too
+    word = refused_word(p.get("prompt") or "") if MODELS[model].get("adults_only") or (by and MODELS[by].get("adults_only")) else None
     if word:
         raise Refused(400, f"{name} draws adult characters only, so it is not given the word \"{word}\". Take it out of the prompt.")
     style = p.get("style")

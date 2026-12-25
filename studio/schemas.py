@@ -54,6 +54,7 @@ class VideoReq(Presets):
     image: str | None = None  # absolute path of a start image (first frame)
     end_image: str | None = None  # last frame the video should arrive at
     look_image: str | None = None  # look/identity reference, guides without being shown
+    sound: bool = False  # a clip from a Model with no sound is given a soundtrack made from its picture once it is done (MMAudio)
     workflow: Workflow | None = None
     collections: list[str] = []  # Collections the new Generation goes into as it is queued
 
@@ -107,6 +108,8 @@ class FilmReq(BaseModel):
     image_model: str = "flux"  # draws the cast and place pictures; every Shot's frames are FLUX Klein's, drawn from those
     redraw: float = 0  # with another image_model: that Model redraws each Shot frame over FLUX Klein's by this much (0: not at all)
     auto: bool = False  # render straight through, with no pause at the Storyboard
+    sound: bool = True  # a Film whose video Model is silent gets a soundtrack made from its picture (MMAudio), up to 30 s
+    collections: list[str] = []  # Collections every Generation of the Film goes into
 
 
 class FilmRedrawReq(BaseModel):

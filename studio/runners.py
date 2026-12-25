@@ -8,7 +8,8 @@ from .settings import CFG, LTX_MODEL, PLANNER_MODEL, SOUND_DIR, SOUND_MODEL, TES
 # STUDIO_PLANNER_MODEL points the planner at another model (see llm.py), so the planner then counts as here
 models.use(models.everything if TEST_MODE else
            models.on_disk(CFG["models"], LTX_MODEL, PLANNER_MODEL, planner_elsewhere=bool(os.environ.get("STUDIO_PLANNER_MODEL")),
-                          sound=SOUND_MODEL, sound_runner=SOUND_DIR))
+                          sound=SOUND_MODEL, sound_runner=SOUND_DIR,
+                          addons=flux.COMFYUI.code / "custom_nodes"))
 if TEST_MODE:
     run_image, run_video, run_extend = standins.run_image, standins.run_video, standins.run_extend
     run_assemble, move_to_trash, run_sound = standins.run_assemble, standins.move_to_trash, standins.run_sound

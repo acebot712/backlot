@@ -56,8 +56,8 @@ STORY_SYSTEM = f"""You are the writer and director of a short film made by AI im
 {{
  "title": "2 to 5 words",
  "logline": "one sentence: who wants what, what stands in the way, how it ends",
- "look": "ONE sentence that fixes the look of every picture: the medium (the one the idea asks for, else the one that suits it best) and its visual style, 3 to 5 named palette colours, and one lighting rule",
- "cast": [{{"name": "one word, letters only", "kind": "one of: {', '.join(CAST_KINDS)}", "spec": "under 40 words, only what can be seen. For a person: age group, build, hair, face, exact garments with their colours, one prop. For anything else: what it is, its size, body shape, colours and markings."}}],
+ "look": "ONE sentence that fixes the look of every picture: the medium (the one the idea asks for, else the one that suits it best) and its visual style, 3 to 5 named palette colours, and one lighting rule. It names no person, garment or object: it is added to every picture, the empty places too",
+ "cast": [{{"name": "one word, letters only", "kind": "one of: {', '.join(CAST_KINDS)}", "spec": "under 40 words, only what can be seen. For a person: age group, build, hair, face, exact garments with their colours, and nothing in the hands. For anything else: what it is, its size, body shape, colours and markings."}}],
  "parts": [{{"title": "2 to 5 words", "place_name": "1 to 3 words", "place": "under 40 words: the empty location, its layout and two or three anchor objects. No people.", "light": "time of day and light, under 12 words", "summary": "2 or 3 sentences: what happens here, in order, and how it ends"}}]
 }}
 RULES
@@ -85,8 +85,8 @@ ONE_SYSTEM = f"""You are the director of ONE short shot made by AI image and vid
 {{
  "title": "2 to 5 words",
  "logline": "one sentence: what the viewer understands at the end that they did not at the start",
- "look": "ONE sentence that fixes the look: the medium (the one the idea asks for, else the one that suits it best) and its visual style, 3 to 5 named palette colours, and one lighting rule",
- "cast": [{{"name": "one word, letters only", "kind": "one of: {', '.join(CAST_KINDS)}", "spec": "under 40 words, only what can be seen. For a person: age group, build, hair, face, exact garments with their colours, one prop. For anything else: what it is, its size, body shape, colours and markings."}}],
+ "look": "ONE sentence that fixes the look: the medium (the one the idea asks for, else the one that suits it best) and its visual style, 3 to 5 named palette colours, and one lighting rule. It names no person, garment or object: it is added to every picture, the empty places too",
+ "cast": [{{"name": "one word, letters only", "kind": "one of: {', '.join(CAST_KINDS)}", "spec": "under 40 words, only what can be seen. For a person: age group, build, hair, face, exact garments with their colours, and nothing in the hands. For anything else: what it is, its size, body shape, colours and markings."}}],
  "place_name": "1 to 3 words",
  "place": "under 40 words: the empty location, its layout and two or three anchor objects. No people.",
  "light": "time of day and light, under 12 words",
@@ -371,6 +371,9 @@ STILL_WORDS = re.compile(r"\b(?:holds? (?:perfectly |very )?still|stands? (?:per
 CAMERA_CLAUSE = re.compile(r"\b(?:the )?(?:camera|frame|shot) [^,.;]*", re.I)  # "the camera remains still" is a static frame, not a still subject
 ARRIVES = re.compile(r"\b(?:enters?|arrives?|appears?|emerges?|returns?|(?:walks?|steps?|comes?|runs?|rides?|flies|drives?) in(?:to)?)\b", re.I)
 HELD_WORDS = re.compile(r"\b(?:holding|carrying|clutching|gripping|wielding|grasping)\b", re.I)
+# a person's spec is added to every Shot they are in, so a pose or a held thing in it is drawn in every frame: the
+# teapot never leaves the hand, the hands never leave the pockets
+POSED_WORDS = re.compile(r"\b(?:holds?|carries|clutches|grips|hands? (?:in|on|behind)|arms? (?:crossed|folded)|sitting|seated|kneeling|leaning|standing)\b", re.I)
 UPRIGHT_WORDS = re.compile(r"\bon (?:(?:its|his|her|their|two) )?hind legs\b|\bstanding upright\b|\bupright on\b", re.I)
 
 
@@ -418,7 +421,10 @@ def spec_faults(c, cast, asked=None):
     faults, spec = [], c.get("spec") or ""
     if invented(spec, asked):
         faults.append(invented_fault(f"The spec of {c['name']}", invented(spec, asked)))
-    # a person may have "one prop" in their spec, and an object may hold its own parts ("a lantern holding a candle")
+    if c.get("kind", "person") == "person" and (HELD_WORDS.search(spec) or POSED_WORDS.search(spec)):
+        faults.append(f"The spec of {c['name']} gives a pose or something held. Describe only how {c['name']} looks: body, hair, face and "
+                      "clothes. What they hold or do belongs in the Shots.")
+    # an object may hold its own parts ("a lantern holding a candle")
     if c.get("kind", "person") not in ("person", "object") and HELD_WORDS.search(spec):
         faults.append(f"The spec of {c['name']} says what it holds. Describe it alone: what it holds gets its own entry in the cast, of kind object.")
     if c.get("kind") == "animal" and UPRIGHT_WORDS.search(spec):

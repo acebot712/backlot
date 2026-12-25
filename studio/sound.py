@@ -15,7 +15,7 @@ from . import media, models
 from .elements import plain_names
 from .errors import Refused
 from .flux import comfy_free
-from .jobs import check_cancel, current, jobs, update
+from .jobs import check_cancel, current, enqueue, jobs, on_ended, update
 from .ltx import watch_for_stall
 from .presets import PROMPT_MAX
 from .settings import SOUND_DIR, SOUND_MODEL, SOUNDTRACK, VIDEO_DIR
@@ -113,3 +113,17 @@ def run_sound(job):
     with_sound(p["sound_source"], wav, out)
     wav.unlink()
     return media.video_result(name)
+
+
+@on_ended
+def clip_ended(job):
+    """A video asked for with sound (its "sound" setting) from a Model that makes silent clips: once it is done, Add
+    sound is queued for it, in the same Collections. A Film gives its own sound to the joined film (films.sounds), and
+    a clip that cannot be given sound (too long, MMAudio not on this Mac) is left as it is, silent."""
+    p = job["params"]
+    if job["type"] != "video" or job["status"] != "done" or not p.get("sound") or p.get("film"):
+        return
+    if models.can("video", p.get("model"))["sound"] or unavailable(job):
+        return
+    from . import library  # library reads Films, which read this module
+    library.filed(enqueue("sound", sound_params(job["id"], ""), -1), job.get("collections"))

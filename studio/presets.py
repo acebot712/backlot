@@ -158,6 +158,17 @@ def resolve(kind, p):
         prompt += "."
     from .elements import mentioned  # here, not at the top: this module loads without settings.py, so models_test.py can read its sizes
     mention = mentioned(prompt)
+    if kind == "image" and models.reader_for(p.get("model")) and (mention or p.get("refs")):  # one picture a pass (flux.read_passes): a place first, then each person
+        pictures = [{"image": f, "name": "", "kind": "picture"} for f in p.get("refs") or []]
+        for e in mention:
+            if e["image"] not in [x["image"] for x in pictures]:
+                pictures.append({"image": e["image"], "name": e["name"], "kind": e["kind"]})
+            prompt = re.sub(rf"@{re.escape(e['name'])}\b", e["name"], prompt, flags=re.I)
+        if len(pictures) > models.READS_REFS:
+            raise Refused(400, f"Too many reference images: references plus @elements must be {models.READS_REFS} or fewer.")
+        pictures.sort(key=lambda x: x["kind"] != "location")  # stable: a place leads, the rest keep their order
+        return {"prompt": prompt + preset_text(p, kind), "refs": [x["image"] for x in pictures],
+                "read": [{"name": x["name"], "kind": x["kind"]} for x in pictures]}
     if kind == "image" and not models.can("image", p.get("model"))["elements"]:  # a text-only Model: an @mention is just the name
         prompt = p["prompt"].strip()
         for e in mention:

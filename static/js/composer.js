@@ -40,7 +40,7 @@ function fit() {
     if (!c.sound && S.preset.language !== 'auto') S.preset.language = 'auto';
   }
   if (mode === 'image' && refs.length > ci.refs) { refs = refs.slice(0, ci.refs); dropped.push(ci.refs ? `kept the first ${ci.refs} reference images` : 'reference images taken off, it reads text only'); }
-  if (mode === 'image' && !ci.refs && S.image.aspect === 'ref') S.image.aspect = '1:1';
+  if (mode === 'image' && (!ci.refs || ci.reads) && S.image.aspect === 'ref') S.image.aspect = '1:1';
   if (mode === 'image' && ci.qualities && !ci.qualities.includes(S.image.quality)) {
     dropped.push(`quality set to Quick, ${IMG_QUALITY[S.image.quality] || 'that quality'} is not available for it on this Mac`); S.image.quality = 'fast';
   }
@@ -51,8 +51,8 @@ function fit() {
 }
 const S = {
   image: { aspect: '1:1', quality: 'fast', model: '', count: 1 },   // model: the default of its kind, set once the options are here (setMode)
-  video: { aspect: '16:9', res: '720p', quality: 'draft', model: '', seconds: '4', fps: 24, count: 1 },
-  film: { seconds: null, aspect: null, auto: false, imageModel: null, redraw: 0.5 },  // imageModel: draws the cast and places (null: FLUX Klein) and redraws each Shot by redraw  // null: read it from the prompt, or let Backlot decide
+  video: { aspect: '16:9', res: '720p', quality: 'draft', model: '', seconds: '4', fps: 24, count: 1, sound: true },  // sound: a silent Model's clip is given a soundtrack
+  film: { seconds: null, aspect: null, auto: false, sound: true, imageModel: null, redraw: 0.5 },  // imageModel: draws the cast and places (null: FLUX Klein) and redraws each Shot by redraw  // null: read it from the prompt, or let Backlot decide
   preset: { style: 'auto', genre: 'auto', color: 'auto', tempo: 'auto', language: 'auto', camera: 'auto' },
   seed: -1,
 };
@@ -128,7 +128,8 @@ function surprise() {
 function drawSlots() {
   let h = '';
   if (mode === 'image') {
-    h = refs.map((r, i) => `<div class="slot filled" title="Reference ${i}: name it &lt;ref_image_${i}&gt; in the prompt"><img src="${r.url}" alt=""><span class="lbl">ref ${i}</span>
+    const reads = can().reads;  // a Model that keeps what a reference shows: there is nothing to name in the prompt
+    h = refs.map((r, i) => `<div class="slot filled" title="${reads ? `Reference ${i}: the person or thing it shows is kept in the picture` : `Reference ${i}: name it &lt;ref_image_${i}&gt; in the prompt`}"><img src="${r.url}" alt=""><span class="lbl">ref ${i}</span>
           <button class="x" onclick="app.detach('ref',${i})" aria-label="Remove reference ${i}">${ic('x', 'sm')}</button></div>`).join('');
     if (refs.length < can().refs) h += `<button class="slot" onclick="app.addPop(this,'ref')" title="Add reference images (or drop or paste them)">${ic('plus')}<span>Ref</span></button>`;
   } else if (mode === 'video') {
@@ -157,6 +158,9 @@ function filmLengthPop(el) {
 }
 function setFilmLength(n) { S.film.seconds = n; drawComposer(); closePop(); }
 function toggleFilmAuto() { S.film.auto = !S.film.auto; drawBar(); }
+function toggleFilmSound() { S.film.sound = !S.film.sound; drawBar(); }
+const videoSound = () => S.video.sound !== false;  // settings saved before this chip existed have no value: on
+function toggleVideoSound() { S.video.sound = !videoSound(); drawBar(); }
 function filmShapePop(el) {
   openPop(el, '<h4>Shape</h4>' + optList([{ label: 'Auto', sub: 'what your prompt says, else wide', on: 'app.setFilmShape(null)', active: S.film.aspect === null }]) +
     '<div class="grid2">' + store.opt.aspects.map(a =>
@@ -171,7 +175,7 @@ function filmImageModelPop(el) {
   openPop(el, '<h4>Style of the pictures</h4>' + optList(imageModels().map(m =>
     ({ label: filmStyle(m), sub: `${m.name}: ${m.about || ''}`, on: `app.setFilmImageModel('${m.id}')`, active: filmImageModel().id === m.id }))) +
     '<p class="note">The chosen model draws each character and each place once. FLUX Klein then lays out every Shot from those pictures, which keeps them the same from Shot to Shot.</p>' +
-    (filmImageModel().id === 'flux' ? '' : filmReads() ? `<p class="note">${esc(filmImageModel().name)} reads those pictures itself, so it draws every Shot straight from them. A Shot with two characters takes two passes.</p>` : '<h4>Shots redrawn by ' + esc(filmImageModel().name) + '</h4>' + optList(REDRAWS.map(([v, label, sub]) =>
+    (filmImageModel().id === 'flux' ? '' : filmReads() ? `<p class="note">Every Shot is drawn straight from those pictures, one character at a time, so people and places stay the same. A Shot with two characters takes two passes.</p>` : '<h4>Shots redrawn by ' + esc(filmImageModel().name) + '</h4>' + optList(REDRAWS.map(([v, label, sub]) =>
       ({ label, sub, on: `app.setFilmRedraw(${v})`, active: S.film.redraw === v }))) +
       '<p class="note">More redraw: more of what this model draws, less likeness to the cast pictures.</p>'));
 }
@@ -190,6 +194,7 @@ function drawFilmBar() {
   h += chip('qualityPop(this)', 'gauge', `${SIZE_NAME[s.res]} · ${s.quality === 'final' ? 'Final' : 'Preview'}`, s.quality === 'final' || s.res !== '720p', 'Size and quality of every Shot');
   if (models().length > 1) h += chip('modelPop(this)', 'layers', modelName(s.model), s.model !== dflt('video'), 'Video model');
   if (imageModels().length > 1) h += chip('filmImageModelPop(this)', 'image', filmStyle(filmImageModel()) + (filmReads() ? ' · from references' : filmRedraw() ? ` · ${REDRAWS.find(r => r[0] === S.film.redraw)[1].toLowerCase()} redraw` : filmImageModel().id === 'flux' ? '' : ' cast'), filmImageModel().id !== 'flux', 'The style of the film\'s pictures: which image model draws the cast and places, and how much it redraws each Shot');
+  if (!can('video').sound) h += chip('toggleFilmSound()', 'sound', S.film.sound ? 'Sound added' : 'Silent', S.film.sound, 'This video model makes silent clips. A film up to 30 seconds is given a soundtrack made from its picture once it is joined (needs Add sound installed)');
   h += chip('toggleFilmAuto()', 'eye', S.film.auto ? 'No pause' : 'Pause at storyboard', S.film.auto, 'Pause for your review once the storyboard is drawn, or render straight through');
   h += chip('openFilms()', 'film', 'Films', false, 'Your films');
   const enh = `<button class="chip ${enhanceJob ? 'set' : ''} enh ${enhanceJob ? 'busy' : ''}" id="enh" onclick="app.enhance()" title="Improve: tells your idea more fully for a film of this length, keeping everything you wrote. Read it and change it before you create. You can undo it.">${ic('spark')}<span class="lbl">${enhanceJob ? 'Improving' : 'Improve'}</span></button>`;
@@ -206,6 +211,7 @@ function drawBar() {
     h += chip('qualityPop(this)', 'gauge', `${SIZE_NAME[s.res]} · ${s.quality === 'final' ? 'Final' : 'Preview'}`, s.quality === 'final' || s.res !== '720p', 'Size and quality: bigger and Final look better and take much longer. Try Preview first');
     h += chip('durationPop(this)', 'clock', s.seconds === 'auto' ? (c.max_seconds < 20 ? `Auto, up to ${c.max_seconds} s` : 'Auto length') : s.seconds + ' s', false, `Length, up to ${c.max_seconds} s`);
   }
+  if (mode === 'video' && !director() && !c.sound) h += chip('toggleVideoSound()', 'sound', videoSound() ? 'Sound added' : 'Silent', videoSound(), 'This video model makes silent clips. A clip up to 30 seconds is given a soundtrack made from its picture once it is done (needs Add sound installed)');
   if (!director() && models().length > 1) h += chip('modelPop(this)', 'layers', modelName(s.model), s.model !== dflt(kind()), 'Model: which one makes it. Each is good at different things');
   if (!director() && ((picked(kind()).guide || {}).how || []).length) h += chip('tipsPop(this)', 'book', 'Tips', false, `How to get the best from ${picked(kind()).name}, with an example`);
   if (mode !== 'image') h += chip('cameraPop(this)', 'camera', p.camera === 'auto' ? 'Camera' : camLabel(p.camera), p.camera !== 'auto', 'Camera move: adds one move to your idea, such as a push in or a pan');
@@ -276,7 +282,8 @@ function drawHint() {
   const t = run ? `Developing now, ready in ${approx(remaining(run))}${waiting ? ` · ${waiting} waiting` : ''}. Keep creating, new ideas wait in line.`
     : mode === 'film' ? 'One prompt becomes a whole film. Backlot reads what you ask for, decides the rest, draws the storyboard, and waits for your OK before rendering video.'
     : mode === 'director' ? 'A new take of a Director shot: say who, where and what happens, and approve the plan before it renders. For new work, choose Film.'
-    : mode === 'video' ? videoHint() : can().refs ? 'Everything is made on this Mac. Nothing is uploaded.'
+    : mode === 'video' ? videoHint() : can().reads ? `${picked('image').name} keeps up to ${can().refs} Elements or reference images: a place and the people in it.${can().reads_by ? ` ${can().reads_by} places them, then ${picked('image').name} repaints the picture in its own look.` : ''} Each one adds a few minutes.`
+    : can().refs ? 'Everything is made on this Mac. Nothing is uploaded.'
     : `${picked('image').name} draws ${can().draws ? can().draws + ', ' : ''}from text only: no reference images, and an @Name adds only the name.`;
   $('dhint').innerHTML = (run ? ic('clock', 'sm') + ' ' : '') + esc(t);
 }
@@ -308,7 +315,7 @@ function aspectPop(el) {
   const cur = S[kind()].aspect;
   let html = '<h4>Shape</h4><div class="grid2">' + store.opt.aspects.map(a =>
     `<button class="opt ${a === cur ? 'active' : ''}" onclick="${set('kind', 'aspect', a)}">${arIcon(a)} ${shapeName(a)}<small>${a}</small></button>`).join('') + '</div>';
-  if (mode === 'image' && can().refs) html += optList([{ label: 'Same shape as my first photo', on: set('image', 'aspect', 'ref'), active: cur === 'ref' }]);
+  if (mode === 'image' && can().refs && !can().reads) html += optList([{ label: 'Same shape as my first photo', on: set('image', 'aspect', 'ref'), active: cur === 'ref' }]);
   openPop(el, html);
 }
 // How to get the best from the chosen model, with an example to try (each model's "guide" in /api/options).
@@ -497,7 +504,7 @@ async function submitFilm() {
   const s = S.video;
   $('go').disabled = true;
   try {
-    const f = await post('/api/films', { prompt, seconds: S.film.seconds, size: S.film.aspect, res: s.res, fps: s.fps, quality: s.quality, video_model: s.model, image_model: filmImageModel().id, redraw: filmRedraw(), auto: S.film.auto });
+    const f = await post('/api/films', { prompt, seconds: S.film.seconds, size: S.film.aspect, res: s.res, fps: s.fps, quality: s.quality, video_model: s.model, image_model: filmImageModel().id, redraw: filmRedraw(), auto: S.film.auto, sound: S.film.sound });
     toast('Writing the film. Its storyboard appears under Films as it is drawn.', 'ok'); $('prompt').value = ''; autoGrow(); refresh(); app.openFilms(f.id);
   } catch (e) { fail(e); }
   finally { const g = $('go'); if (g) g.disabled = false; }
@@ -512,7 +519,7 @@ async function submitJob() {
   const body = kind() === 'image'
     ? { prompt, size: s.aspect, quality: s.quality, model: s.model, count: s.count, seed: S.seed, refs: refs.map(r => r.path), style: p.style, genre: p.genre, color: p.color }
     : { prompt, size: s.aspect, res: s.res, quality: s.quality, model: s.model, seconds: s.seconds, fps: s.fps, count: s.count, seed: S.seed, ...p,
-        image: slots.start && slots.start.path, end_image: slots.end && slots.end.path, look_image: slots.look && slots.look.path };
+        image: slots.start && slots.start.path, end_image: slots.end && slots.end.path, look_image: slots.look && slots.look.path, sound: videoSound() };
   $('go').disabled = true;
   try {
     await post('/api/' + kind(), body);
@@ -623,6 +630,6 @@ function loadRecipe(kindName, q) {
 
 provide('composer', {
   setMode, surprise, moreSparks, addSpark, detach, addPop, pickFile, insertMention, setCount, setSetting, setPreset, randomSeed,
-  aspectPop, qualityPop, modelPop, tipsPop, useTipExample, durationPop, filmLengthPop, setFilmLength, filmShapePop, setFilmShape, filmImageModelPop, setFilmImageModel, setFilmRedraw, toggleFilmAuto, cameraPop, stylePop, tempoPop, languagePop, advPop, enhance, submitJob, usePrompt,
+  aspectPop, qualityPop, modelPop, tipsPop, useTipExample, durationPop, filmLengthPop, setFilmLength, filmShapePop, setFilmShape, filmImageModelPop, setFilmImageModel, setFilmRedraw, toggleFilmSound, toggleVideoSound, toggleFilmAuto, cameraPop, stylePop, tempoPop, languagePop, advPop, enhance, submitJob, usePrompt,
   attach, insertAtEnd, loadFromJob, loadAsStartFrame, loadTemplate, loadRecipe,
 });

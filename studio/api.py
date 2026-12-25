@@ -17,7 +17,6 @@ from .jobs import enqueue, expected, jobs, lock, planned_order, update, workflow
 from .outline import MAX_SECONDS, MIN_SECONDS
 from .presets import (ASPECTS, CAMERAS, CLIP_SECONDS, COLORS, GENRES, IMAGE_SIZES, LANGUAGES, PROMPT_MAX, STYLES, TEMPOS, VIDEO_SIZES,
                       check_video_settings)
-from .flux import reads_ready as flux_reads
 from .schemas import (CollectionRename, CollectionsReq, DirectorReq, EditReq, ElementChange, ElementReq, EnhanceReq, ExtendReq,
                       FilmExtendReq, FilmPartReq, FilmRedrawReq, FilmReq, FilmShotReq, FilmTakeReq, ImageReq, RecipeReq, RenderReq,
                       SceneNameReq, SceneOrderReq, SceneReplaceReq, SceneReq, SceneShotReq, SoundReq, VideoReq, EstimateReq)
@@ -117,8 +116,8 @@ def parse_recipe(r: RecipeReq):
 def create_film(r: FilmReq):
     """Start a Film from one prompt: Outline, cast and places, Storyboard, then (once approved) video and the join."""
     settings = {"seconds": r.seconds, "size": r.size, "res": r.res, "fps": r.fps, "quality": r.quality,
-                "video_model": r.video_model, "image_model": r.image_model, "redraw": r.redraw, "auto": r.auto}
-    return films.film_view(films.create(r.prompt, settings, r.name))
+                "video_model": r.video_model, "image_model": r.image_model, "redraw": r.redraw, "auto": r.auto, "sound": r.sound}
+    return films.film_view(films.create(r.prompt, settings, r.name, r.collections))
 
 
 @app.get("/api/films")
@@ -458,7 +457,7 @@ def options():
             "setup": models.status(),
             # the limits a request must keep, each from the module that owns it, so the page and a script need no copy
             # the image Models that draw a Film's Shots straight from its place and cast pictures (no layout, no redraw)
-            "film_reads": [k for k in models.names("image") if flux_reads(k)],
+            "film_reads": [k for k in models.names("image") if films.reader(k)],  # styles whose Shots are drawn from the cast and place pictures
             "recipe_kinds": list(recipes.RECIPE_KINDS),  # the kinds of Generation that have a Recipe
             "limits": {"count": list(generations.COUNT), "prompt": PROMPT_MAX, "clip_seconds": list(CLIP_SECONDS),
                        "film_seconds": [MIN_SECONDS, MAX_SECONDS]}}

@@ -5,7 +5,7 @@ import { store, loadScenes } from './store.js';
 import { post, del } from './api.js';
 import { aspectName, SURPRISE } from './catalog.js';
 import { $, esc, ic, openPop, closePop, optList, fmtTime, approx, ask, askText, toast, fail } from './ui.js';
-import { isActive, isMedia, promptOf, searchText, took, remaining, queuePos, waitBefore, friendlyStage, allCollections, sceneMatches } from './jobs.js';
+import { isActive, isLayout, soundedIds, isMedia, promptOf, searchText, took, remaining, queuePos, waitBefore, friendlyStage, allCollections, sceneMatches } from './jobs.js';
 import { frameNo, isJustPicked, isSeen } from './marks.js';
 import { refresh } from './poll.js';
 
@@ -186,7 +186,8 @@ function toggleSlips(k) { openSlips.has(k) ? openSlips.delete(k) : openSlips.add
 
 // Generations the filters let through, in the chosen order (edits in progress show on their image instead).
 function visibleJobs() {
-  return store.jobs.filter(j => j.type !== 'enhance' && j.type !== 'outline' && !(j.params.edit_of && isActive(j)) && !(j.type === 'plan' && j.rendered && !app.isPlanOpen(j.id)))
+  const sounded = soundedIds(store.jobs);
+  return store.jobs.filter(j => j.type !== 'enhance' && j.type !== 'outline' && !isLayout(j) && !(j.params.sound && j.type === 'video' && sounded.has(j.id)) && !(j.params.edit_of && isActive(j)) && !(j.type === 'plan' && j.rendered && !app.isPlanOpen(j.id)))
     .filter(j => view === 'all' || (view === 'liked' ? j.liked : view === 'video' ? j.type !== 'image' : j.type === 'image'))
     .filter(j => !collFilter || (j.collections || []).includes(collFilter))
     .filter(j => !query || searchText(j).includes(query))

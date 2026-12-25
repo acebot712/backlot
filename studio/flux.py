@@ -15,10 +15,10 @@ from model_files import KREA2_EDIT_LORA, LIKENESS_ADAPTER, LIKENESS_CONTROLNET, 
 from model_files import (ANIMA_TEXT_ENCODER, FINEPORN_UNET, KREA2_TEXT_ENCODER, NOOBAI_FILE, OBSESSION_UNET, QWEN_IMAGE_VAE, REALVIS_FILE,
                          WAI_FILE)
 
-from . import media
+from . import media, models
 from .jobs import check_cancel, update
 from .presets import IMAGE_SIZES, job_run
-from .settings import CFG, LIBRARY_DIR, TEST_MODE
+from .settings import CFG, IMAGE_DIR, LIBRARY_DIR, TEST_MODE
 
 # Backlot's own headless ComfyUI (images), on its own port with its state in the Library. Test mode never starts it.
 COMFYUI = comfyui.ComfyUI(CFG, LIBRARY_DIR / ".comfyui", enabled=not TEST_MODE)
@@ -279,6 +279,55 @@ def reads_graph(p, seed, prompt, names):
     return g
 
 
+# How much a Model that reads no pictures repaints the picture another Model placed its references into: enough to
+# give it this Model's own line and colour, little enough that the faces, clothes and places stay the ones read. At
+# 0.4, with the likeness add-on following both references at once, WAI gave two people each other's hair and clothes
+# (a real run, 2026-12-25): the add-on follows every reference everywhere in the picture. So the repaint is light and
+# is held to nothing but the picture it starts from.
+FINISH = 0.25
+
+
+def read_passes(prompt, read, refs):
+    """The passes that draw one image from a prompt and up to a few pictures, for a Model that reads one person a pass
+    (reads_graph): [(words, pictures, read_as)]. read says what each picture in refs is ({"name", "kind"}: a location,
+    a character, a prop, or a plain "picture"), a place first. The first pass puts the first person or thing into the
+    place (or draws them from their picture when there is no place); each later pass keeps the picture so far, which
+    its None stands for, and adds one more. The Creator's own words go to the last pass, which is the image they see;
+    without a place they also set the first pass's scene."""
+    def named(x, where):
+        if x["kind"] == "character":
+            return f"{x['name']} is the person in the {where}, with that person's face, hair, body and clothes"
+        if x["kind"] == "prop":
+            return f"{x['name']} is the thing in the {where}, exactly as it looks there"
+        return f"The person or thing in the {where} is in this picture, looking exactly as it does there"
+
+    items = [dict(x, image=f) for f, x in zip(refs, read)]
+    place = items[0] if items[0]["kind"] == "location" else None
+    rest = items[1:] if place else items
+    if not rest:
+        return [(f"The place is the one in the picture. {prompt}", [place["image"]], "same")]
+    first, more = rest[0], rest[1:]
+    lead = f"The place is the one in the first picture. {named(first, 'second picture')}" if place else named(first, "picture")
+    pictures = [place["image"], first["image"]] if place else [first["image"]]
+    if not more:
+        return [(f"{lead}. {prompt}", pictures, "person")]
+    alone = "They are alone, to one side of the frame, with room beside them. Exactly one person is in the picture."
+    passes = []
+    if not place:  # no place was given: the setting is drawn first, empty, from the words alone (no pictures: a plain image),
+        # so the pass that puts the first person in is told nothing of the others. Told the whole scene with one
+        # person's picture, it drew a second figure from that same picture (seen on real runs, 2026-12-25).
+        passes.append((f"The setting of this scene and nothing else, empty, with nobody in it yet: {prompt}", [], None))
+        lead, pictures = f"The place is the one in the first picture. {named(first, 'second picture')}", [None, first["image"]]
+    passes.append((f"{lead}. {alone}", pictures, "person"))
+    for i, x in enumerate(more):
+        last = i == len(more) - 1
+        passes.append((f"Keep the first picture as it is: the place, the framing, the light and everyone already in it, who stay the "
+                       f"same. Add one more beside them. {named(x, 'second picture')}. The picture then shows exactly {i + 2}, each of them "
+                       f"once. " + (prompt if last else "Nothing else changes."),
+                       [None, x["image"]], "person"))
+    return passes
+
+
 def likeness_ready(model):
     """Whether this Model's redraws can be held to a layout's outlines and to reference pictures: it is an SDXL
     checkpoint (the only family the ControlNet and the IP-Adapter are made for), their files are in model storage, and
@@ -457,10 +506,34 @@ def run_image(job, p=None, run=None, label="", span=(0.0, 1.0)):
     like_names = [comfy_upload(r) for r in p.get("likeness") or []] if over_name and likeness_ready(p.get("model")) else None
     # a Model that reads pictures (reads_ready) draws straight from the place's and the person's pictures
     read_names = [comfy_upload(r) for r in (p.get("reads") or [])[:2]] if reads_ready(p.get("model")) else None
-    h = comfy_wait(job, image_graph(p, job["seed"], ref_names, run["prompt"], mask_name, orig_size, over_name, like_names, read_names),
-                   lambda node, value, top: update(job["id"], progress=lo + (hi - lo) * value / top,
-                                                   stage=f"{label}Generating, step {value}/{top}"), label)
-    for out in h["outputs"].values():
-        for im in out.get("images", []):
-            return media.image_result(im["filename"])
-    raise RuntimeError("ComfyUI finished without an image.")
+    def draw(graph, lo, hi, said=""):
+        h = comfy_wait(job, graph, lambda node, value, top: update(job["id"], progress=lo + (hi - lo) * value / top,
+                                                                   stage=f"{label}Generating{said}, step {value}/{top}"), label)
+        for out in h["outputs"].values():
+            for im in out.get("images", []):
+                return im["filename"]
+        raise RuntimeError("ComfyUI finished without an image.")
+
+    reader = models.reader_for(p.get("model")) if run.get("read") and refs else None
+    if reader and reads_ready(reader):  # an image from Elements or reference images, a picture a pass
+        passes, made = read_passes(run["prompt"], run["read"], refs), None
+        finish = reader != p.get("model")  # another Model read the pictures: this one repaints the result in its own look
+        total = len(passes) + finish
+        if finish:
+            comfy_make_room(reader)
+        for i, (words, pictures, read_as) in enumerate(passes):
+            names = [comfy_upload(x) if x else comfy_upload(str(Path(IMAGE_DIR) / made)) for x in pictures]
+            if made:  # the picture so far was only this pass's start
+                (Path(IMAGE_DIR) / made).unlink(missing_ok=True)
+            said = f", picture {i + 1} of {total}" if total > 1 else ""
+            graph = (reads_graph(dict(p, model=reader, read_as=read_as), job["seed"], words, names) if names
+                     else image_graph(dict(p, model=reader), job["seed"], (), words))  # the empty setting, from words alone
+            made = draw(graph, lo + (hi - lo) * i / total, lo + (hi - lo) * (i + 1) / total, said)
+        if finish:
+            comfy_make_room(p["model"])
+            placed = Path(IMAGE_DIR) / made
+            made = draw(image_graph(dict(p, strength=FINISH), job["seed"], (), run["prompt"], over_name=comfy_upload(str(placed))),
+                        lo + (hi - lo) * (total - 1) / total, hi, f", picture {total} of {total}")
+            placed.unlink(missing_ok=True)
+        return media.image_result(made)
+    return media.image_result(draw(image_graph(p, job["seed"], ref_names, run["prompt"], mask_name, orig_size, over_name, like_names, read_names), lo, hi))
