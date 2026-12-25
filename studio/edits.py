@@ -70,13 +70,26 @@ def add_version(job, result):
             root["vidx"] = 0
         # a new edit after an undo replaces the redo branch (its files stay on disk)
         del root["versions"][root["vidx"] + 1:]
-        version = dict(result, instruction=job["params"]["instruction"])
+        # edit_id is the id the request was answered with, so whoever asked can still read how it ended
+        version = dict(result, instruction=job["params"]["instruction"], edit_id=job["id"])
         if "runner_inputs" in job:  # test mode: keep what the runner received once the edit job is gone
             version["runner_inputs"] = job["runner_inputs"]
         root["versions"].append(version)
         set_version(root, len(root["versions"]) - 1)
         jobs.pop(job["id"])  # the edit lives on as a version of its root card
     save_state()
+
+
+def finished(edit_id):
+    """A finished Edit, read by the id its request was answered with, as a done Job: its result is the version it made
+    and edit_of the picture that version belongs to. None when no Edit with that id has finished."""
+    for root in jobs.values():
+        for version in root.get("versions", []):
+            if version.get("edit_id") == edit_id:
+                result = {k: v for k, v in version.items() if k not in ("edit_id", "runner_inputs")}
+                return {"id": edit_id, "type": "image", "status": "done", "progress": 1.0, "stage": "Done",
+                        "edit_of": root["id"], "result": result}
+    return None
 
 
 def undo(job_id):

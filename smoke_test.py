@@ -1559,6 +1559,13 @@ def main():
             time.sleep(0.3)
         results.append(check("area edit becomes a version", Path(mask).is_file() and len(root.get("versions", [])) == 2,
                              f"mask={mask} versions={len(root.get('versions', []))} edit={edit_job and edit_job.get('error')}"))
+        # the id an edit was answered with can still be read once the edit has become a version
+        read = call(f"/api/jobs/{ed['id']}")
+        results.append(check("a finished edit is read by the id it was answered with",
+                             read["status"] == "done" and read["edit_of"] == img["id"]
+                             and read["result"]["url"] == root["result"]["url"] and "edit_id" not in read["result"]
+                             and http_error(lambda: call("/api/jobs/no-such-id"))[0] == 404,
+                             str(read)[:300]))
         ups = call("/api/uploads")
         results.append(check("masks hidden from uploads", not any("/mask_" in u["path"] for u in ups), str(ups)[:200]))
         results.append(check("test uploads stay in .test", Path(mask).resolve().is_relative_to(cfg["library"]), mask))

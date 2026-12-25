@@ -69,6 +69,26 @@ curl -s -X POST http://127.0.0.1:8765/api/video -H 'content-type: application/js
 | `image`, `end_image` | absolute path of a start frame, and of a frame to arrive at | none |
 | `look_image` | absolute path of a look reference that guides without appearing | none |
 
+## An edit of a finished image
+
+```bash
+curl -s -X POST http://127.0.0.1:8765/api/jobs/$id/edit -H 'content-type: application/json' \
+  -d '{"instruction": "make the bicycle green"}'
+```
+
+`$id` is the `id` of a finished image. The rest of the picture is kept. The answer is a Job: wait for it as for any
+other, and its `result.url` is the edited picture. When it is done its `edit_of` names the image it changed, because an
+edit does not become a new image in the Library: it becomes the next version of that one, whose own Job then shows it
+as `result` and lists every version in `versions`. `POST /api/jobs/$id/undo` and `/redo` step back and forward.
+
+| Field | Values | Default |
+|---|---|---|
+| `instruction` | the change, as a sentence (required unless `mask` is sent) | |
+| `quality` | as for an image | `fast` |
+| `mask` | a PNG as a `data:image/png;base64,...` URL at the image's own size: white is changed, black is kept. With no `instruction`, what is under the white is removed | none |
+
+One image takes one edit at a time: a second is refused with HTTP 400 until the first has ended.
+
 ## Waiting and fetching
 
 ```bash

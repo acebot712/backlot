@@ -10,7 +10,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .api import app
 from .jobs import jobs, lock
-from . import models, nextsteps
+from . import edits, models, nextsteps
 from .presets import ASPECTS, CAMERAS, IMAGE_QUALITIES, VIDEO_QUALITIES, VIDEO_SIZES
 from .settings import APP_DIR, NAME
 
@@ -40,6 +40,10 @@ def one_job(job_id: str):
     with lock:
         job = jobs.get(job_id)
         if not job:
+            # a finished Edit is no longer a Job of its own: it became a version of its picture
+            edit = edits.finished(job_id)
+            if edit:
+                return edit
             raise HTTPException(404, "No such Job.")
         job = dict(job)
     # the Model that made it, and what can be done with it next (each step says why when it cannot be taken)
