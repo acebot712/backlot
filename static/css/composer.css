@@ -39,7 +39,10 @@
 .spark.dice { border-style: solid; border-color: var(--cream-line); color: var(--cream); background: var(--cream-soft); }
 .spark.dice .i { color: var(--cream); }
 .spark.more { width: 26px; padding: 0; justify-content: center; border-style: solid; border-color: transparent; }
-.dock:not(:focus-within) .ptext textarea:not(:placeholder-shown) ~ .sparks { display: none; }   /* the dock border carries focus */
+/* Hidden, not removed: the row keeps its height, so the dock is the same size focused or not. Were it removed, a press on
+   anything above it (the Image, Video, Film switch, a slot) would focus the dock, bring the row back and move the control
+   out from under the pointer before the release, and the click would be lost. */
+.dock:not(:focus-within) .ptext textarea:not(:placeholder-shown) ~ .sparks { visibility: hidden; }   /* the dock border carries focus */
 .plan .sum { font-size: 12.5px; color: var(--text-2); margin: 2px 0 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .plan .sum b { color: var(--text); font-weight: 600; }
 .plan .contimg { width: 100%; border-radius: 4px; display: block; }
