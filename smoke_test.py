@@ -700,6 +700,35 @@ def admission_checks():
     ]
 
 
+def guard_checks():
+    """Only this Mac's own page and programs may use the server (studio/guard.py): a web page open in the browser that
+    sends requests to 127.0.0.1, or points its own domain name there, is refused before any route runs."""
+    def status(headers, path="/api/options", method="GET", body=None):
+        req = urllib.request.Request(BASE + path, data=body, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return r.status
+        except urllib.error.HTTPError as e:
+            return e.code
+    own = f"http://127.0.0.1:{PORT}"
+    post = {"Content-Type": "application/json"}
+    made = status({**post, "Origin": "https://evil.example"}, "/api/image", "POST", json.dumps({"prompt": "from another site"}).encode())
+    return [check("a script and Backlot's own page are let in",
+                  status({}) == 200 and status({"Origin": own, "Sec-Fetch-Site": "same-origin"}) == 200
+                  and status({"Host": f"localhost:{PORT}"}) == 200, ""),
+            check("a request from another website is refused, whatever it asks for",
+                  status({"Origin": "https://evil.example"}) == 403 and made == 403
+                  and status({"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "no-cors"}, "/static/icon.png") == 403
+                  and status({"Origin": "null"}) == 403
+                  and not any(j["params"].get("prompt") == "from another site" for j in call("/api/jobs")["jobs"]), str(made)),
+            check("a domain name pointed at this Mac is refused, and a page on another local port is too",
+                  status({"Host": "evil.example"}) == 403 and status({"Host": f"evil.example:{PORT}"}) == 403
+                  and status({"Origin": "http://127.0.0.1:9999"}) == 403
+                  and status({"Sec-Fetch-Site": "same-site", "Sec-Fetch-Mode": "cors"}) == 403, ""),
+            check("following a link to Backlot from another site still opens the page",
+                  status({"Sec-Fetch-Site": "cross-site", "Sec-Fetch-Mode": "navigate"}, "/") == 200, "")]
+
+
 def next_step_checks():
     """What can be done with a finished Generation, asked of studio/nextsteps.py with no server: which steps, and for
     one that cannot be taken the same sentence its refusal gives."""
@@ -1155,6 +1184,7 @@ def main():
         images, videos = cfg["images"], cfg["videos"]
         img = wait(call("/api/image", {"prompt": "a test cube", "size": "16:9"})[0]["id"])
         results.append(check("image job", img["status"] == "done", img.get("error", "")))
+        results += guard_checks()
         from studio.flux import image_graph
         dg = image_graph({"size": "16:9", "quality": "draft", "prompt": "x"}, 1, ["a.png"])
         fg = image_graph({"size": "16:9", "quality": "fast", "prompt": "x"}, 1, ["a.png"])
