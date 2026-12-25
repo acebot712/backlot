@@ -145,6 +145,12 @@ def check_video_settings(p):
             raise Refused(400, f"Length must be {CLIP_SECONDS[0]} to {CLIP_SECONDS[1]} seconds.")
 
 
+def pictured(name, kind, k):
+    """How a prompt names something FLUX Klein is shown a picture of: Mika (the character shown in <ref_image_0>). k is
+    the picture's place among the reference images. One wording, so every prompt that points at a picture reads alike."""
+    return f"{name} (the {kind} shown in <ref_image_{k}>)"
+
+
 def resolve(kind, p):
     """Work out what actually runs: the prompt with @mentions and presets applied, plus the images to use."""
     prompt = p["prompt"].strip()
@@ -164,7 +170,7 @@ def resolve(kind, p):
             if e["image"] not in refs:
                 refs.append(e["image"])
             k = refs.index(e["image"])
-            prompt = re.sub(rf"@{re.escape(e['name'])}\b", f"{e['name']} (the {e['kind']} shown in <ref_image_{k}>)", prompt, flags=re.I)
+            prompt = re.sub(rf"@{re.escape(e['name'])}\b", pictured(e["name"], e["kind"], k), prompt, flags=re.I)
         if len(refs) > models.can("image", p.get("model"))["refs"]:
             raise Refused(400, "Too many reference images: references plus @elements must be 10 or fewer.")
         return {"prompt": prompt + preset_text(p, kind), "refs": refs}

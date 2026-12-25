@@ -11,6 +11,7 @@ from . import director, edits, elements, estimates, films, generations, library,
 from .errors import Refused
 from .extend import extend_estimate, extend_params
 from .flux import comfy_up
+from .jobs import cancel as cancel_job
 from .jobs import enqueue, expected, jobs, lock, planned_order, update, workflows
 from .outline import MAX_SECONDS, MIN_SECONDS
 from .presets import (ASPECTS, CAMERAS, CLIP_SECONDS, COLORS, GENRES, IMAGE_SIZES, LANGUAGES, PROMPT_MAX, STYLES, TEMPOS, VIDEO_SIZES,
@@ -179,18 +180,14 @@ def resume_film(film_id: str):
 def stop_film(film_id: str):
     """Stop a Film where it is. What it has made so far is kept, and Resume carries on."""
     film = films.film_or_404(film_id)
-    for jid in films.stop(film):
-        if jid in jobs:
-            pipeline.cancel(jobs[jid])
+    films.stop(film)
     return films.film_view(film)
 
 
 @app.delete("/api/films/{film_id}")
 def delete_film(film_id: str):
     """Delete a Film. Anything still rendering for it is cancelled; what it already made stays in the Library."""
-    for jid in films.delete(films.film_or_404(film_id)):
-        if jid in jobs:
-            pipeline.cancel(jobs[jid])
+    films.delete(films.film_or_404(film_id))
     return {"ok": True}
 
 
@@ -472,7 +469,7 @@ def list_jobs():
 
 @app.post("/api/jobs/{job_id}/cancel")
 def cancel(job_id: str):
-    pipeline.cancel(job_or_404(job_id))
+    cancel_job(job_or_404(job_id))
     return {"ok": True}
 
 

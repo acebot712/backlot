@@ -28,9 +28,9 @@ from . import media, models
 from .elements import mentioned
 from .errors import Refused
 from .extend import extend_params, unavailable
-from .jobs import drop_waiting, enqueue, jobs
+from .jobs import cancel, drop_waiting, enqueue, jobs, on_ended
 from .outline import MAX_SECONDS, MIN_SECONDS, SHOT_MAX, SHOT_MIN, asked_for, shot_faults
-from .presets import check_video_settings
+from .presets import check_video_settings, pictured
 from .settings import IMAGE_DIR, STATE_FILE, VIDEO_DIR
 from .storage import write_json
 
@@ -95,7 +95,7 @@ def point_at(caption, cast, offset):
     """Name each character's reference image where the caption first mentions them."""
     for k, c in enumerate(cast):
         what = "character" if c.get("kind", "person") == "person" else c["kind"]
-        tag = f"{c['name']} (the {what} shown in <ref_image_{k + offset}>)"
+        tag = pictured(c["name"], what, k + offset)
         pat = re.compile(rf"\b{re.escape(c['name'])}\b")
         caption = pat.sub(tag, caption, count=1) if pat.search(caption) else caption.rstrip(" .") + f". Featuring {tag}."
     return caption
@@ -270,7 +270,7 @@ def done(film, key):
 def stop_with(film, status, error=""):
     """End the Film's run with a status and its reason (call with flock held). A Film that failed gives the queue back:
     its Jobs still waiting are dropped. One already running is left to finish, and its result is kept for Resume. (A
-    Stop by the Creator cancels the Film's Jobs through the API, the running one too.)"""
+    Stop by the Creator cancels the Film's Jobs, the running one too: stop().)"""
     film.update(status=status, error=error, updated=time.time())
     if status == "failed":
         for st in film["steps"].values():
@@ -373,6 +373,7 @@ def shot_trouble(film, key, file):
     return ""
 
 
+@on_ended
 def job_ended(job):
     """A Film's Job finished, failed or was cancelled: record it on its step and move the Film on. A Shot whose video
     comes out standing still is taken again once by itself; if the second take does too, the Film goes on and the
@@ -486,25 +487,33 @@ def resume(film):
     advance(film)
 
 
+def cancel_jobs(ids):
+    """Cancel a Film's own Jobs: a waiting one at once, the running one as soon as its runner stops. Outside flock: each
+    cancelled Job comes back through job_ended."""
+    for jid in ids:
+        if jid in jobs:
+            cancel(jobs[jid])
+
+
 def stop(film):
-    """Stop a Film where it is; returns the ids of its Jobs still queued or running, for the caller to cancel."""
+    """Stop a Film where it is, and cancel its Jobs still queued or running. What it has made so far is kept."""
     with flock:
         ids = [st["job"] for key, st in film["steps"].items() if live(film, key)]
         if film["status"] in ACTIVE + ("review",):
             stop_with(film, "stopped", "Stopped by the Creator.")
     save_films()
-    return ids
+    cancel_jobs(ids)
 
 
 def delete(film):
     """Delete a Film: its record goes, and it stops being driven. What it made (cast and place pictures, Storyboard
-    frames, videos, the joined film) stays in the Library as ordinary Generations. Returns the ids of its Jobs still
-    queued or running, for the caller to cancel."""
+    frames, videos, the joined film) stays in the Library as ordinary Generations. Its Jobs still queued or running are
+    cancelled."""
     with flock:
         ids = [st["job"] for key, st in film["steps"].items() if live(film, key)]
         films.pop(film["id"], None)
     save_films()
-    return ids
+    cancel_jobs(ids)
 
 
 def shot_at(film, s, n):

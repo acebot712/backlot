@@ -1,11 +1,12 @@
-"""What the worker runs for each Job type, what happens when a Job finishes, and stopping work (Cancel and Quit)."""
+"""What the worker runs for each Job type, and stopping the studio (Quit). What happens when a Job ends is each owner's
+own (jobs.on_ended): Scenes, Edits and Films listen, and so does the still-picture check here."""
 import os
 import signal
 import threading
 import time
 from functools import partial
 
-from . import edits, films, flux, jobs, media, runners, scenes
+from . import edits, films, flux, jobs, media, runners, scenes  # noqa: F401 (edits and films listen for ended Jobs)
 from .director import run_director
 from .jobs import current, lock, queue, save_state, update
 from .settings import VIDEO_DIR
@@ -29,32 +30,20 @@ def note_freeze(job, file):
         update(job["id"], result=dict(job["result"], freeze=freeze))
 
 
-def after_done(job, result):
-    """A finished Scene Shot or Scene Extend takes its place in its Scene; a finished Edit becomes a version of its image."""
-    if job["type"] == "director" and job["params"].get("scene"):
-        scenes.link_shot(job)
-    if job["type"] == "extend" and job["params"].get("scene_extend"):
-        scenes.link_extend(job)
-    edits.add_version(job, result)
-    if str(result.get("file", "")).endswith(".mp4"):  # every finished video: note where its picture stands still,
-        threading.Thread(target=note_freeze, args=(job, result["file"]), daemon=True).start()  # while the next Job starts
-    films.job_ended(job)  # a Film's step: the Film moves on
+@jobs.on_ended
+def note_frozen(job):
+    """Every finished video: note where its picture stands still, while the next Job starts."""
+    file = str((job.get("result") or {}).get("file", "")) if job["status"] == "done" else ""
+    if file.endswith(".mp4"):
+        threading.Thread(target=note_freeze, args=(job, file), daemon=True).start()
+
+
+jobs.interrupt_engine = flux.interrupt  # how cancel() stops a Job that is in ComfyUI (an image, or a Wan video)
+cancel = jobs.cancel  # the old name
 
 
 def start_worker():
-    threading.Thread(target=jobs.worker, args=(RUNNERS, after_done, films.job_ended), daemon=True).start()
-
-
-def cancel(job):
-    """Cancel a queued Job, or stop the running one (its subprocess, else what ComfyUI is making)."""
-    job["cancel"] = True
-    if jobs.drop_waiting(job["id"]):
-        films.job_ended(job)
-    elif job["status"] == "running" and current["id"] == job["id"]:
-        if current["proc"]:
-            os.killpg(current["proc"].pid, signal.SIGTERM)
-        else:  # no subprocess: the Job is in ComfyUI (an image, or a Wan video)
-            flux.interrupt()
+    threading.Thread(target=jobs.worker, args=(RUNNERS,), daemon=True).start()
 
 
 def shutdown():

@@ -3,9 +3,12 @@ The worker keeps Jobs for the model that is already loaded together (next_job), 
 import json
 import os
 import random
+import signal
 import subprocess
+import sys
 import threading
 import time
+import traceback
 import uuid
 
 from . import estimates, models
@@ -65,9 +68,49 @@ def enqueue(kind, params, seed, run=None, front=False, workflow=None, changes=No
     return job
 
 
+# ---------------------------------------------------------------- when a Job ends
+# Whatever owns a Job (its Scene, the picture it is an Edit of, its Film) hears when it ends, without the queue knowing
+# who owns what: each owner registers one listener and decides for itself whether a Job is its own.
+ended = []
+
+
+def on_ended(listener):
+    """Register listener(job), called with every Job that ended: done (its "result" is set), failed (its "error") or
+    cancelled, after that status is stored. Listeners are called in the order they registered, on the thread that ended
+    the Job: the worker's, or the thread that cancelled a waiting one."""
+    ended.append(listener)
+    return listener
+
+
+def announce(job):
+    """Tell every listener that this Job ended. One that raises is logged and does not stop the rest, or change the Job."""
+    for listener in list(ended):
+        try:
+            listener(job)
+        except Exception:  # noqa: BLE001 - an owner's fault must not hide the Job's own outcome
+            print(f"A listener failed for {job.get('type')} Job {job.get('id')}:\n{traceback.format_exc()}", file=sys.stderr, flush=True)
+
+
+interrupt_engine = None  # stops what the image engine is making; pipeline.py sets it (the queue does not know ComfyUI)
+
+
+def cancel(job):
+    """Cancel a waiting Job, or stop the running one (its subprocess, else what the image engine is making). A waiting
+    Job is cancelled at once and announced; a running one is announced by the worker when it stops."""
+    job["cancel"] = True
+    if drop_waiting(job["id"]):
+        announce(job)
+    elif job["status"] == "running" and current["id"] == job["id"]:
+        if current["proc"]:
+            os.killpg(current["proc"].pid, signal.SIGTERM)
+        elif interrupt_engine:
+            interrupt_engine()
+
+
 def drop_waiting(job_id):
     """Take a Job that is still waiting out of the queue and mark it cancelled; True when it was. A Job that is running,
-    finished or unknown is left alone."""
+    finished or unknown is left alone. Nothing is announced: that is cancel()'s part, so an owner dropping its own Jobs
+    is not told about them."""
     with lock:
         job = jobs.get(job_id)
         if not job or job["status"] != "queued":
@@ -220,10 +263,9 @@ def planned_order():
     return order
 
 
-def worker(runners, after_done, after_stop=None):
-    """Run queued Jobs one at a time, forever: runners maps a Job type to its runner, after_done(job, result) runs when
-    a Job finished, after_stop(job) when it failed or was cancelled. Every failure is stored on the Job for the Creator
-    to see."""
+def worker(runners):
+    """Run queued Jobs one at a time, forever: runners maps a Job type to its runner. Every failure is stored on the Job
+    for the Creator to see, and every Job that ends is announced to whatever owns it (on_ended)."""
     while True:
         wake.wait()
         with lock:
@@ -242,14 +284,12 @@ def worker(runners, after_done, after_stop=None):
         try:
             result = runners[job["type"]](job)
             update(job_id, status="done", finished=time.time(), result=result, progress=1.0, stage="Done")
-            after_done(job, result)
         except Exception as e:  # noqa: BLE001 - every failure is shown to the user
             update(job_id, status="cancelled" if job.get("cancel") else "failed",
                    finished=time.time(), error=str(e)[:2000])
-            if after_stop:
-                after_stop(job)
         finally:
             current["id"] = None
             if awake:
                 awake.terminate()
                 awake.wait()
+        announce(job)  # done, failed or cancelled: whatever owns it moves on

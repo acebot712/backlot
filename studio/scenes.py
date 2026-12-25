@@ -20,7 +20,7 @@ from . import director, library, media
 from .errors import Refused
 from .extend import extend_params
 from .extend import unavailable as extend_unavailable
-from .jobs import enqueue, jobs, lock
+from .jobs import enqueue, jobs, lock, on_ended
 from .presets import CAMERAS, check_video_settings
 from .schemas import DirectorReq
 from .settings import SCENES_FILE, VIDEO_DIR
@@ -119,6 +119,18 @@ def shot_previous(shot_id):
     if prev["type"] == "extend" and ext:
         return {"shot": shot_id, "final_frame": ext["final_frame"], "motion": ext["motion"], "final": prev["result"]["final"]}
     return None
+
+
+@on_ended
+def job_ended(job):
+    """A finished Scene Shot or Scene Extend takes its place in its Scene. (One that failed or was cancelled leaves the
+    Scene as it was: scene_view shows it as pending until the Creator retries or removes it.)"""
+    if job["status"] != "done":
+        return
+    if job["type"] == "director" and job["params"].get("scene"):
+        link_shot(job)
+    if job["type"] == "extend" and job["params"].get("scene_extend"):
+        link_extend(job)
 
 
 def scene_view(sc):

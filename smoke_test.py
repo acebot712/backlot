@@ -820,6 +820,80 @@ print("RESULT " + json.dumps({
                   o.get("rules") == {"body": True, "two_shots": True, "reach": True, "no_hold": True}, json.dumps(o.get("rules")))]
 
 
+def job_ended_checks():
+    """Whatever owns a Job hears when it ends, and a Film stops its own Jobs. Runs the queue's worker, cancel and
+    films.stop on made-up Jobs in a test-mode Python of its own; nothing is rendered or saved."""
+    code = """
+import json, threading, time
+from studio import edits, films, jobs, pipeline, scenes
+jobs.save_state = films.save_films = lambda: None
+out = {"listeners": [f.__module__.split(".")[-1] + "." + f.__name__ for f in jobs.ended]}
+owners, heard = list(jobs.ended), []
+def boom(job): raise RuntimeError("an owner at fault")
+jobs.ended[:] = [boom, lambda job: heard.append([job["id"], job["status"]])]
+
+def put(jid, status="queued", kind="plan", **p):
+    jobs.jobs[jid] = {"id": jid, "type": kind, "status": status, "params": p, "stage": ""}
+    if status == "queued":
+        jobs.queue.append(jid)
+
+# the worker: one Job that finishes, one that fails, one cancelled while it runs
+def slow(job):
+    job["cancel"] = True
+    raise RuntimeError("stopped")
+def fail(job): raise RuntimeError("no luck")
+put("a", kind="plan"); put("b", kind="enhance"); put("c", kind="outline")
+threading.Thread(target=jobs.worker, args=({"plan": lambda job: {"text": "ok"}, "enhance": fail, "outline": slow},), daemon=True).start()
+jobs.wake.set()
+for _ in range(100):
+    if len(heard) >= 3: break
+    time.sleep(0.05)
+out["worker"] = sorted(heard)
+out["kept"] = [jobs.jobs["a"]["status"], jobs.jobs["b"]["error"], jobs.jobs["c"]["status"]]
+
+# cancel: a waiting Job at once, a running one through its engine
+heard.clear(); stopped = []
+jobs.interrupt_engine = lambda: stopped.append("engine")
+put("w"); put("r", "running", kind="image"); jobs.current["id"] = "r"
+jobs.cancel(jobs.jobs["w"]); jobs.cancel(jobs.jobs["r"]); jobs.current["id"] = None
+out["cancel"] = [list(heard), jobs.jobs["w"]["status"], "w" in jobs.queue, jobs.jobs["r"]["status"], jobs.jobs["r"]["cancel"], stopped]
+heard.clear()
+out["dropped_quietly"] = [jobs.drop_waiting("a"), (put("q"), jobs.drop_waiting("q"))[1], list(heard)]
+
+# the owners themselves: only a finished Job changes a Scene or a picture; a Film stops its own Jobs
+jobs.ended[:] = owners
+quiet = {"id": "x", "type": "director", "status": "failed", "params": {"scene": {"id": "none", "join": "cut"}, "edit_of": "none"}}
+scenes.job_ended(quiet); edits.job_ended(quiet); pipeline.note_frozen(quiet)
+jobs.jobs.clear(); jobs.queue.clear(); stopped.clear()
+film = {"id": "f", "status": "rendering", "error": "", "updated": 0, "outline": None, "steps": {
+    "video:0.0": {"job": "w1", "tries": 1}, "video:0.1": {"job": "w2", "tries": 1}, "video:0.2": {"job": "run", "tries": 1},
+    "video:0.3": {"job": "old", "tries": 1, "file": "old.mp4"}}}
+films.films["f"] = film
+for jid, key, status in (("w1", "video:0.0", "queued"), ("w2", "video:0.1", "queued"), ("run", "video:0.2", "running"), ("old", "video:0.3", "done")):
+    put(jid, status, kind="video", film={"id": "f", "key": key})
+put("other", kind="video")
+jobs.current["id"] = "run"
+films.stop(film)
+out["film"] = [film["status"], {j: jobs.jobs[j]["status"] for j in ("w1", "w2", "run", "old", "other")}, list(jobs.queue),
+               [film["steps"][k]["tries"] for k in ("video:0.0", "video:0.1", "video:0.2", "video:0.3")], stopped, jobs.jobs["run"].get("cancel")]
+print("RESULT " + json.dumps(out))
+"""
+    r = subprocess.run([sys.executable, "-c", code], cwd=APP, capture_output=True, text=True, timeout=60, env=dict(os.environ, STUDIO_TEST="1"))
+    line = next((x for x in r.stdout.splitlines() if x.startswith("RESULT ")), "RESULT {}")
+    o, detail = json.loads(line[7:]), r.stdout[-500:] + r.stderr[-700:]
+    return [check("Scenes, Edits, Films and the still-picture check each listen for a Job that ended",
+                  sorted(o.get("listeners", [])) == ["edits.job_ended", "films.job_ended", "pipeline.note_frozen", "scenes.job_ended"], detail),
+            check("the worker tells every listener about a Job that finished, failed or was cancelled, and one listener's fault stops nothing",
+                  o.get("worker") == [["a", "done"], ["b", "failed"], ["c", "cancelled"]] and o.get("kept") == ["done", "no luck", "cancelled"]
+                  and "an owner at fault" in r.stderr, detail),
+            check("cancelling a waiting Job ends it at once and says so; a running one is stopped through its engine and announced when it stops",
+                  o.get("cancel") == [[["w", "cancelled"]], "cancelled", False, "running", True, ["engine"]]
+                  and o.get("dropped_quietly") == [False, True, []], detail),
+            check("a Film stops its own Jobs: the waiting ones are cancelled, the running one is told to stop, and no one else's is touched",
+                  o.get("film") == ["stopped", {"w1": "cancelled", "w2": "cancelled", "run": "running", "old": "done", "other": "queued"},
+                                    ["other"], [0, 0, 1, 1], ["engine"], True], detail)]
+
+
 def film_failure_checks():
     """A Film that fails gives the queue back: its Jobs still waiting are dropped, one already running is left to finish.
     Runs films.stop_with on a made-up Film and queue in a test-mode Python of its own; nothing is rendered or saved."""
@@ -1495,6 +1569,7 @@ def main():
     results += queue_order_checks()
     results += outline_checks()
     results += film_failure_checks()
+    results += job_ended_checks()
     results += plan_fault_checks()
     srv = start_server()
     try:

@@ -8,7 +8,7 @@ from . import estimates
 from .elements import mentioned, plain_names
 from .errors import Refused
 from .jobs import enqueue, jobs, update
-from .presets import CAMERAS, COLORS, GENRES, LANGUAGES, LEGACY_VIDEO, STYLES, TEMPOS, preset_text
+from .presets import CAMERAS, COLORS, GENRES, LANGUAGES, LEGACY_VIDEO, STYLES, TEMPOS, preset_text, pictured
 from .settings import IMAGE_DIR
 
 PLAN_KEYS = ["title", "camera_move", "start_frame", "final_frame", "motion", "why"]
@@ -60,7 +60,7 @@ def frame_prompt(caption, ents, offset):
     """Point each element's name in a frame caption at its reference image."""
     caption = plain_names(caption)
     for k, e in enumerate(ents):
-        tag = f"{e['name']} (the {e['kind']} shown in <ref_image_{k + offset}>)"
+        tag = pictured(e["name"], e["kind"], k + offset)
         pat = re.compile(rf"\b{re.escape(e['name'])}\b", re.I)
         if pat.search(caption):
             caption = pat.sub(tag, caption, count=1)

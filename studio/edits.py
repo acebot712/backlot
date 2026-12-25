@@ -1,7 +1,7 @@
 """Edits: a change to a finished image saved as the next version of the same Generation, with undo and redo."""
 from . import library, models
 from .errors import Refused
-from .jobs import enqueue, jobs, lock, save_state
+from .jobs import enqueue, jobs, lock, on_ended, save_state
 from .presets import resolve
 from .settings import IMAGE_DIR
 
@@ -49,6 +49,13 @@ def queue_edit(job_id, instruction, quality, mask):
 def set_version(root, idx):
     root["vidx"] = idx
     root["result"] = dict(root["versions"][idx])
+
+
+@on_ended
+def job_ended(job):
+    """A finished Edit becomes a version of its picture."""
+    if job["status"] == "done":
+        add_version(job, job["result"])
 
 
 def add_version(job, result):
