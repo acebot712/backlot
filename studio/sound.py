@@ -20,8 +20,9 @@ from .ltx import watch_for_stall
 from .presets import PROMPT_MAX
 from .settings import SOUND_DIR, SOUND_MODEL, SOUNDTRACK, VIDEO_DIR
 
-SOUND_FROM = ("video", "director", "extend")  # job types whose result is one clip (an assembled film is too long)
+SOUND_FROM = ("video", "director", "extend", "assemble")  # one clip, or a joined Film or Scene film short enough
 SOUND_MAX = 30  # seconds: MMAudio learned from 8 s clips and drifts far past that (soundtrack.py MAX_SECONDS)
+SOUND_SLACK = 1  # a joined 30 s Film runs a few frames over; the last moment of a video this much longer stays silent
 LEAVE_OUT = "music, speech, voice"
 STEP_RE = re.compile(r"^step (\d+)/(\d+)")
 STAGE_RE = re.compile(r"^\[([^\]]+)\] \.\.\.")
@@ -31,7 +32,7 @@ def cannot_add_sound(src):
     """Why this Generation cannot be given sound, as one sentence, or None when it can. (Whether MMAudio is on this Mac
     is the queue's question: models.require.)"""
     if not src or src["type"] not in SOUND_FROM or src["status"] != "done" or not src.get("result"):
-        return "Only finished video clips can be given sound."
+        return "Only finished videos can be given sound."
     path = VIDEO_DIR / src["result"]["file"]
     if not path.is_file():
         return "The video file for this Generation is missing."
@@ -39,7 +40,7 @@ def cannot_add_sound(src):
         seconds = media.media_info(path)[0]
     except subprocess.CalledProcessError:
         return "The video file for this Generation cannot be read."
-    if seconds > SOUND_MAX:
+    if seconds > SOUND_MAX + SOUND_SLACK:
         return f"This video is {round(seconds)} s long. Sound can be made for clips up to {SOUND_MAX} s."
     return None
 

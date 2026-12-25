@@ -104,6 +104,8 @@ class FilmReq(BaseModel):
     fps: int = 24
     quality: str = "draft"
     video_model: str = "ltx"
+    image_model: str = "flux"  # draws the cast and place pictures; every Shot's frames are FLUX Klein's, drawn from those
+    redraw: float = 0  # with another image_model: that Model redraws each Shot frame over FLUX Klein's by this much (0: not at all)
     auto: bool = False  # render straight through, with no pause at the Storyboard
 
 
@@ -135,8 +137,9 @@ class EditReq(BaseModel):
 
 class EnhanceReq(BaseModel):
     prompt: str
-    kind: str = "image"  # image or video
+    kind: str = "image"  # image, video or film (a Film idea, told more fully)
     model: str = ""  # the image model the prompt is for: one that reads tags gets tags back
+    seconds: int | None = None  # kind film: the Film's length; None: 20 s
 
 
 class ExtendReq(BaseModel):

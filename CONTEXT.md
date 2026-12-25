@@ -77,7 +77,7 @@ Making an existing video longer from its last moment, keeping what is already th
 _Avoid_: Continue, outpaint (that is for images)
 
 **Add sound**:
-Giving a finished video clip a soundtrack made from its own picture, as a new Generation with the same picture; the source keeps what it had.
+Giving a finished video (a clip, or a Film of up to 30 seconds) a soundtrack made from its own picture, as a new Generation with the same picture; the source keeps what it had.
 _Avoid_: Foley, dub, soundtrack generation, video-to-audio
 
 **Retake**:

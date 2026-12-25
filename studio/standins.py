@@ -23,7 +23,7 @@ def run_image(job, p=None, run=None, label="", span=(0.0, 1.0)):
     run = run or job_run(job, p, "image")
     W, H = IMAGE_SIZES.get(p["size"], IMAGE_SIZES["1:1"])
     record_inputs(job, label, {"prompt": run["prompt"], "start_image": None, "end_image": None, "refs": list(run["refs"]),
-                               "mask": p.get("mask"), "size": p["size"]})
+                               "mask": p.get("mask"), "size": p["size"], "over": p.get("over"), "strength": p.get("strength")})
     name = f"test_{job['id'][:6]}_{uuid.uuid4().hex[:4]}.png"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c=0x{job['seed'] % 0xFFFFFF:06x}:s={W // 4}x{H // 4}",
                     "-frames:v", "1", str(IMAGE_DIR / name)], check=True)

@@ -86,7 +86,7 @@ def director_render(r: RenderReq):
 @app.post("/api/enhance")
 def enhance(r: EnhanceReq):
     """Queue a prompt rewrite. It runs next (front of the queue); the UI reads result.text and then removes the job."""
-    return llm.queue_enhance(r.prompt, r.kind, r.model)
+    return llm.queue_enhance(r.prompt, r.kind, r.model, r.seconds)
 
 
 # ---------------------------------------------------------------- Recipes
@@ -116,7 +116,7 @@ def parse_recipe(r: RecipeReq):
 def create_film(r: FilmReq):
     """Start a Film from one prompt: Outline, cast and places, Storyboard, then (once approved) video and the join."""
     settings = {"seconds": r.seconds, "size": r.size, "res": r.res, "fps": r.fps, "quality": r.quality,
-                "video_model": r.video_model, "auto": r.auto}
+                "video_model": r.video_model, "image_model": r.image_model, "redraw": r.redraw, "auto": r.auto}
     return films.film_view(films.create(r.prompt, settings, r.name))
 
 

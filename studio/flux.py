@@ -210,9 +210,24 @@ TEXT_GRAPHS = {"noobai": noobai_graph, "realvis": realvis_graph, "wai": wai_grap
                **{model: anima_graph for model in ANIMA_UNETS}, **{model: split_graph for model in SPLIT_MODELS}}
 
 
-def image_graph(p, seed, ref_names=(), prompt=None, mask_name=None, orig_size=None):
+def over_graph(g, name, strength, size):
+    """Turn a text-only Model's graph into a redraw: it starts from this picture instead of from noise and changes it by
+    strength (0 keeps the picture, 1 ignores it). The picture is scaled to the Model's own size first. Every graph in
+    TEXT_GRAPHS has the same shape: its latent is node 106, its sampler 107 and its decoder 108."""
+    W, H = IMAGE_SIZES.get(size, IMAGE_SIZES["1:1"])
+    g["o1"] = {"class_type": "LoadImage", "inputs": {"image": name}}
+    g["o2"] = {"class_type": "ImageScale", "inputs": {"image": ["o1", 0], "upscale_method": "lanczos", "width": W, "height": H,
+                                                      "crop": "center"}}
+    g["o3"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["o2", 0], "vae": g["108"]["inputs"]["vae"]}}
+    del g["106"]
+    g["107"]["inputs"].update(latent_image=["o3", 0], denoise=max(0.05, min(1.0, float(strength))))
+    return g
+
+
+def image_graph(p, seed, ref_names=(), prompt=None, mask_name=None, orig_size=None, over_name=None):
     if p.get("model", "flux") in TEXT_GRAPHS:
-        return TEXT_GRAPHS[p["model"]](p, seed, prompt)
+        g = TEXT_GRAPHS[p["model"]](p, seed, prompt)
+        return over_graph(g, over_name, p.get("strength", 0.5), p["size"]) if over_name else g
     W, H = IMAGE_SIZES.get(p["size"], IMAGE_SIZES["1:1"])
     base = p["quality"] == "max"
     draft = p["quality"] == "draft"  # storyboard speed: two thirds the size, half the steps, half-size references
@@ -329,7 +344,9 @@ def run_image(job, p=None, run=None, label="", span=(0.0, 1.0)):
     mask_name = orig_size = None
     if p.get("mask") and refs:  # area edit: the mask matches the original (ref 0) pixel for pixel
         mask_name, orig_size = comfy_upload(p["mask"]), media.image_size(refs[0])
-    h = comfy_wait(job, image_graph(p, job["seed"], ref_names, run["prompt"], mask_name, orig_size),
+    # a redraw (a Film's Shot frame): a text-only Model starts from this picture, laid out by FLUX Klein
+    over_name = comfy_upload(p["over"]) if p.get("over") and p.get("model") in TEXT_GRAPHS else None
+    h = comfy_wait(job, image_graph(p, job["seed"], ref_names, run["prompt"], mask_name, orig_size, over_name),
                    lambda node, value, top: update(job["id"], progress=lo + (hi - lo) * value / top,
                                                    stage=f"{label}Generating, step {value}/{top}"), label)
     for out in h["outputs"].values():

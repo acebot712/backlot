@@ -4,7 +4,9 @@ Storyboard, then renders each Shot's video and joins them.
 
 A Film record: {"id", "name", "prompt", "created", "updated",
   "status": planning | drawing | review | rendering | done | stopped | failed, "error",
-  "settings": {"seconds", "size", "res", "fps", "quality", "video_model", "auto"},  auto: no pause at the Storyboard;
+  "settings": {"seconds", "size", "res", "fps", "quality", "video_model", "image_model", "redraw", "auto"},  auto: no pause at
+      the Storyboard; image_model draws the cast and place pictures (a Film from before it: FLUX Klein) and, with redraw
+      above 0, redraws each Shot frame over FLUX Klein's layout by that much (redraw_strength);
       seconds and size are None while the Creator left them to Backlot, and are filled in when the Outline is written
   "brief": what the planner read in the prompt (outline.py), None until the Outline is written
   "approved": the Creator approved the Storyboard, "outline": see outline.py (None until written),
@@ -156,7 +158,7 @@ def takes_end(film):
 
 def step_list(film):
     """Every step of the Film in order: {"key", "kind", "phase": draw | video | join, "deps", "group", "label", ...}."""
-    o, ends = film["outline"], takes_end(film)
+    o, ends, over = film["outline"], takes_end(film), redraw_strength(film) > 0
     steps = []
     for i, c in enumerate(o["cast"]):
         if c["name"] not in film["given"]:
@@ -171,11 +173,20 @@ def step_list(film):
             at, group = f"{s}.{n}", f"Scene {s + 1}: {sc['title']}"
             deps = ([] if given_place(film, sc["place"]) else [f"place:{sc['place']}"]) + [
                 f"cast:{names.index(x)}" for x in shot["cast"] if x not in film["given"]]
+            if over:  # FLUX Klein lays the frame out from the cast and place pictures, then the Film's own Model redraws it
+                steps.append({"key": f"layout:{at}", "kind": "layout", "phase": "draw", "deps": deps, "group": group,
+                              "label": f"Shot {n + 1} first frame, layout", "s": s, "n": n})
+                deps = [f"layout:{at}"]
             steps.append({"key": f"start:{at}", "kind": "start", "phase": "draw", "deps": deps, "group": group,
                           "label": f"Shot {n + 1} first frame", "s": s, "n": n})
             vdeps = [f"start:{at}"]
             if shot["end"] and ends:
-                steps.append({"key": f"end:{at}", "kind": "end", "phase": "draw", "deps": [f"start:{at}"], "group": group,
+                edeps = [f"start:{at}"]
+                if over:
+                    steps.append({"key": f"endlayout:{at}", "kind": "endlayout", "phase": "draw", "deps": edeps, "group": group,
+                                  "label": f"Shot {n + 1} last frame, layout", "s": s, "n": n})
+                    edeps = [f"endlayout:{at}"]
+                steps.append({"key": f"end:{at}", "kind": "end", "phase": "draw", "deps": edeps, "group": group,
                               "label": f"Shot {n + 1} last frame", "s": s, "n": n})
                 vdeps.append(f"end:{at}")
             steps.append({"key": f"video:{at}", "kind": "video", "phase": "video", "deps": vdeps, "group": group,
@@ -218,21 +229,46 @@ def cast_images(film, names):
     return [film["given"].get(n) or image_of(film, f"cast:{index.index(n)}") for n in names]
 
 
+def picture_model(film):
+    """The image Model that draws the Film's cast and place pictures. Each Shot's frames are always FLUX Klein's: it is
+    the one Model that draws from reference pictures, which is what keeps a face and a room the same in every Shot."""
+    return film["settings"].get("image_model") or "flux"
+
+
+def redraw_strength(film):
+    """How much the Film's own image Model redraws each Shot frame over FLUX Klein's layout: 0 (not at all) to 1. FLUX
+    Klein draws the frame from the cast and place pictures, which is what keeps them the same in every Shot; the other
+    Model then redraws that frame, so the more it changes, the more of its own drawing and the less likeness."""
+    return float(film["settings"].get("redraw") or 0) if picture_model(film) != "flux" else 0.0
+
+
+def over_prompt(film, sc, shot, caption):
+    """A Shot frame in words alone, for the Model that redraws it: it sees no reference pictures."""
+    o, cast = film["outline"], cast_of(film, shot["cast"])
+    return (f"{shot['size'].capitalize()} shot. {caption} {specs(cast)} The place is {o['places'][sc['place']]['name']}: "
+            f"{o['places'][sc['place']]['spec']} {sc['light']}. {o['look']}")
+
+
 def queue_step(film, st, workflow):
     """Queue the Job that makes one step."""
     o, set_ = film["outline"], film["settings"]
     ref = {"id": film["id"], "key": st["key"]}
     kind = st["kind"]
 
-    def image(prompt, refs, size, quality):
-        return enqueue("image", {"prompt": prompt, "size": size, "quality": quality, "model": "flux", "seed": -1, "refs": refs,
-                                 "film": ref}, -1, run={"prompt": prompt, "refs": refs}, workflow=workflow)
+    def image(prompt, refs, size, quality, model="flux", over=None):
+        params = {"prompt": prompt, "size": size, "quality": quality, "model": model, "seed": -1, "refs": refs, "film": ref}
+        if over:
+            params.update(over=over, strength=redraw_strength(film))
+        changes = []
+        if model != "flux":  # the same check as a single image (POST /api/image)
+            params, changes = models.admit("image", params)
+        return enqueue("image", params, -1, run={"prompt": prompt, "refs": refs}, workflow=workflow, changes=changes)
 
     if kind == "cast":
-        return image(cast_prompt(film, o["cast"][st["i"]]), [], "3:4", "fast")
+        return image(cast_prompt(film, o["cast"][st["i"]]), [], "3:4", "fast", picture_model(film))
     if kind == "place":
         scene = next(sc for sc in o["scenes"] if sc["place"] == st["i"])
-        return image(place_prompt(film, o["places"][st["i"]], scene["light"]), [], set_["size"], "fast")
+        return image(place_prompt(film, o["places"][st["i"]], scene["light"]), [], set_["size"], "fast", picture_model(film))
     if kind == "join":
         files = [str(VIDEO_DIR / film["steps"][k]["file"]) for k in st["deps"]]
         return enqueue("assemble", {"prompt": f"Film: {film['name']}", "scene_id": None, "film_id": film["id"], "files": files,
@@ -241,12 +277,17 @@ def queue_step(film, st, workflow):
     sc = o["scenes"][st["s"]]
     shot = sc["shots"][st["n"]]
     at = f"{st['s']}.{st['n']}"
-    if kind == "start":
+    over = redraw_strength(film) > 0  # then FLUX Klein's frame is the layout, and the Film's own Model redraws it
+    if kind == ("layout" if over else "start"):
         return image(start_prompt(film, sc, shot), cast_images(film, shot["cast"]) + [place_image(film, sc["place"])],
                      set_["size"], "draft")
-    if kind == "end":
+    if kind == ("endlayout" if over else "end"):
         return image(end_prompt(film, sc, shot), [image_of(film, f"start:{at}")] + cast_images(film, shot["cast"]),
                      set_["size"], "draft")
+    if kind == "start":
+        return image(over_prompt(film, sc, shot, shot["start"]), [], set_["size"], "fast", picture_model(film), image_of(film, f"layout:{at}"))
+    if kind == "end":
+        return image(over_prompt(film, sc, shot, shot["end"]), [], set_["size"], "fast", picture_model(film), image_of(film, f"endlayout:{at}"))
     if kind == "video":
         prompt = video_prompt(film, shot)
         params = {"prompt": prompt, "size": set_["size"], "res": set_["res"], "fps": set_["fps"], "quality": set_["quality"],
@@ -429,8 +470,8 @@ def job_ended(job):
 
 def check_start(prompt, settings):
     """Refuse a Film that cannot be made, before anything is queued: no idea, a length the studio does not make, a
-    video Model that cannot open a Shot on a picture or make this size, a word that Model is not given, or the planner
-    or FLUX Klein not being installed."""
+    video Model that cannot open a Shot on a picture or make this size, a word that Model is not given, an image Model
+    for the cast and places that the studio does not have, or the planner or FLUX Klein not being installed."""
     if not prompt.strip():
         raise Refused(400, "Describe the film.")
     seconds = settings.get("seconds")
@@ -449,6 +490,10 @@ def check_start(prompt, settings):
                            "prompt": prompt})
     models.require("outline")  # a Film is planned by the planner and drawn by FLUX Klein: said now, not hours in
     models.require("image")
+    if (settings.get("image_model") or "flux") != "flux":  # the Model for the cast and place pictures: known, here, and given these words
+        models.admit("image", {"model": settings["image_model"], "prompt": prompt, "quality": "fast"})
+    if not 0 <= float(settings.get("redraw") or 0) <= 0.9:
+        raise Refused(400, "Redraw is from 0 (not at all) to 0.9.")
 
 
 def create(prompt, settings, name=""):
@@ -551,7 +596,7 @@ def redraw(film, s, n, which, caption=None):
         if which == "end" and not new and not shot["end"]:
             raise Refused(400, "This Shot has no last frame. Give it a caption to add one.")
         at = f"{s}.{n}"
-        make_again(film, ([f"start:{at}"] if which == "start" else []) + [f"end:{at}", f"video:{at}", "join"])
+        make_again(film, ([f"layout:{at}", f"start:{at}"] if which == "start" else []) + [f"endlayout:{at}", f"end:{at}", f"video:{at}", "join"])
         shot[which] = new
     advance(film)
 

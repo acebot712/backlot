@@ -682,6 +682,13 @@ def admission_checks():
               and why(films.check_start, "a fox", dict(film, seconds=3)) == "A Film is from 4 seconds to 3 hours long."
               and why(films.check_start, "a fox", dict(film, seconds=3 * 3600 + 1)) == "A Film is from 4 seconds to 3 hours long."
               and why(films.check_start, "a fox", dict(film, video_model="nope")) == "Unknown video model."
+              and why(films.check_start, "a fox", dict(film, image_model="nope")) == "Unknown image model."
+              and why(films.check_start, "a fox", dict(film, image_model="realvis")) is None
+              and films.picture_model({"settings": {}}) == "flux" and films.picture_model({"settings": {"image_model": "wai"}}) == "wai"
+              and why(films.check_start, "a fox", dict(film, image_model="wai", redraw=2)) == "Redraw is from 0 (not at all) to 0.9."
+              and films.redraw_strength({"settings": {"image_model": "wai", "redraw": 0.5}}) == 0.5
+              and films.redraw_strength({"settings": {"image_model": "flux", "redraw": 0.5}}) == 0
+              and films.redraw_strength({"settings": {"image_model": "wai"}}) == 0
               and "cannot make a Film" in (why(films.check_start, "a fox", dict(film, video_model="h3")) or "")
               and "at 320p or 480p or 720p" in (why(films.check_start, "a fox", dict(film, video_model="wan", res="1080p")) or "")
               and "adult characters only" in (why(films.check_start, "a child and a fox", dict(film, video_model="dasiwa")) or "")
@@ -694,7 +701,8 @@ def admission_checks():
               and why(scenes.plan_next_shot, scene, "it runs", "cut", "99") == "Length must be 1 to 20 seconds."),
         check("admission: an Improve needs a prompt of a length the planner takes, a kind and a Model of that kind",
               why(llm.queue_enhance, " ", "image") == "Write a prompt to enhance."
-              and why(llm.queue_enhance, "a fox", "film") == "Kind must be image or video."
+              and why(llm.queue_enhance, "a fox", "song") == "Kind must be image, video or film."
+              and why(llm.queue_enhance, "a fox", "film", "flux") == "Unknown model."
               and why(llm.queue_enhance, "x" * (presets.PROMPT_MAX + 1), "image") == "That prompt is too long to enhance."
               and why(llm.queue_enhance, "a fox", "image", "ltx") == "Unknown model."),
     ]
@@ -764,7 +772,8 @@ def next_step_checks():
               list(si) == ["animate", "edit_region", "edit_all", "restyle", "variation", "element", "recipe"]
               and list(sv) == ["variation", "restyle", "extend", "sound", "reuse", "recipe"]
               and list(sd) == ["variation", "restyle", "extend", "sound", "scene", "reuse", "recipe"]
-              and list(steps(job("extend", size="16:9", res="720p"))) == ["extend", "sound"] and list(steps(job("sound"))) == [] and list(steps(job("assemble", scene_id="s1"))) == ["open_scene"]
+              and list(steps(job("extend", size="16:9", res="720p"))) == ["extend", "sound"] and list(steps(job("sound"))) == [] and list(steps(job("assemble", scene_id="s1"))) == ["sound", "open_scene"]
+              and list(steps(job("assemble"))) == ["sound"]
               and nextsteps.next_steps(job("image", "running")) == [] and nextsteps.next_steps(job("plan")) == []),
         check("next steps: a step carries what it offers: the other Looks its Model draws, the sizes it makes, and who does the step",
               si["restyle"]["looks"] == [v for v in models.MODELS["wai"]["can"]["looks"] if v != "shoujo"] and sv["restyle"]["looks"] is None
@@ -778,8 +787,9 @@ def next_step_checks():
               and odd["detail"].startswith(odd["why"] + " Videos made at 720p") and fits is True
               and refused(extend.extend_params, "no-such-job", 2, "") == extend.cannot_extend(None) == "Only finished videos can be extended."
               and sv["sound"]["ok"] is False and sv["sound"]["why"] == sound.cannot_add_sound(vid) == "The video file for this Generation is missing."
-              and refused(sound.sound_params, "no-such-job", "") == sound.cannot_add_sound(None) == "Only finished video clips can be given sound."
-              and sound.cannot_add_sound(job("assemble")) == "Only finished video clips can be given sound." and sv["sound"]["by"] == "MMAudio"
+              and refused(sound.sound_params, "no-such-job", "") == sound.cannot_add_sound(None) == "Only finished videos can be given sound."
+              and sound.cannot_add_sound(job("image")) == "Only finished videos can be given sound."
+              and sound.cannot_add_sound(job("assemble")) == "The video file for this Generation is missing." and sv["sound"]["by"] == "MMAudio"
               and refused(edits.queue_edit, "no-such-job", "x", "fast", None) == edits.cannot_edit(None) == "Only finished images can be edited."
               and refused(scenes.create, "no-such-job", "") == scenes.cannot_start(None) == "A Scene starts from a finished Director Shot."
               and recipes.cannot_copy(job("extend")) == "Only finished images, videos and Director Shots have a Recipe."
@@ -1560,6 +1570,39 @@ def main():
                              and "slow motion" in run_prompt, run_prompt))
         en = wait(call("/api/enhance", {"prompt": "a fox in snow", "kind": "image"})["id"])
         results.append(check("enhance job", en["status"] == "done" and "a fox in snow" in en["result"]["text"], en.get("error", "")))
+        from studio import flux as fx
+        rg = fx.image_graph({"model": "wai", "size": "16:9", "quality": "fast", "prompt": "a fox", "strength": 0.35}, 1, over_name="layout.png")
+        sg = fx.image_graph({"model": "fineporn", "size": "16:9", "quality": "fast", "prompt": "a fox"}, 1, over_name="layout.png")
+        plain = fx.image_graph({"model": "wai", "size": "16:9", "quality": "fast", "prompt": "a fox"}, 1)
+        results.append(check("a redraw starts a text-only Model from a picture, scaled to its size, and changes it by the strength asked",
+                             "106" not in rg and rg["107"]["inputs"]["latent_image"] == ["o3", 0] and rg["107"]["inputs"]["denoise"] == 0.35
+                             and rg["o3"]["inputs"]["vae"] == ["101", 2] and sg["o3"]["inputs"]["vae"] == ["103", 0]
+                             and sg["107"]["inputs"]["denoise"] == 0.5 and rg["o2"]["inputs"]["width"] == fx.IMAGE_SIZES["16:9"][0]
+                             and plain["107"]["inputs"]["denoise"] == 1.0 and "o1" not in plain, str(rg["107"])))
+        rf = call("/api/films", {"prompt": "A fox crosses a frozen river.", "seconds": 10, "image_model": "wai", "redraw": 0.5})
+        for _ in range(120):
+            rf = call(f"/api/films/{rf['id']}")
+            if rf["status"] in ("review", "failed", "stopped"):
+                break
+            time.sleep(1)
+        fj = [j for j in call("/api/jobs")["jobs"] if (j["params"].get("film") or {}).get("id") == rf["id"] and j["type"] == "image"]
+        by = {j["params"]["film"]["key"].split(":")[0]: j for j in fj}
+        results.append(check("a Film with its own image Model and a redraw: that Model draws the cast and places and redraws each Shot frame over FLUX Klein's layout",
+                             rf["status"] == "review" and by["cast"]["params"]["model"] == by["place"]["params"]["model"] == "wai"
+                             and by["layout"]["params"]["model"] == "flux" and by["layout"]["params"]["refs"]
+                             and by["start"]["params"]["model"] == "wai" and by["start"]["params"]["strength"] == 0.5
+                             and not by["start"]["params"]["refs"] and "ref_image" not in by["start"]["params"]["prompt"]
+                             and Path(by["start"]["params"]["over"]).name == by["layout"]["result"]["file"]
+                             and all(sh["start_url"] for sc in rf["scenes"] for sh in sc["shots"]), rf.get("error", "")))
+        ef = wait(call("/api/enhance", {"prompt": "a fox crosses a frozen river", "kind": "film", "seconds": 30})["id"])
+        from studio.llm import enhance_system as film_system
+        from studio.outline import shot_count
+        results.append(check("Improve tells a Film idea more fully, for the Film's length and its number of Shots, and adds nothing of its own",
+                             ef["status"] == "done" and "a fox crosses a frozen river" in ef["result"]["text"]
+                             and ef["params"]["seconds"] == 30
+                             and f"about 30 seconds made as about {shot_count(30)} shots" in film_system({"kind": "film", "seconds": 30})
+                             and "about 20 seconds" in film_system({"kind": "film"})
+                             and "invent no new character" in film_system({"kind": "film"}), ef.get("error", "")))
         from studio.llm import ENHANCE_SYSTEM, ENHANCE_TAGS, enhance_system
         et = wait(call("/api/enhance", {"prompt": "a fox in snow", "kind": "image", "model": "noobai"})["id"])
         results.append(check("Improve writes tags for an image model that reads tags, sentences for the others",

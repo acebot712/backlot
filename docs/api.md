@@ -71,7 +71,7 @@ curl -s -X POST http://127.0.0.1:8765/api/video -H 'content-type: application/js
 
 ## Sound for a finished clip
 
-`POST /api/jobs/{id}/sound` `{"prompt"}` queues Add sound for a finished video clip of up to 30 seconds: MMAudio makes a soundtrack from the picture, and the answer is a Job of type `sound`. Its result is a new video with the same picture, frame for frame, and the new sound as its only track; the source is not changed. `prompt` is optional and says what should be heard ("rain on a tin roof, distant thunder"). It makes effects and ambience, not speech that can be understood.
+`POST /api/jobs/{id}/sound` `{"prompt"}` queues Add sound for a finished video of up to 30 seconds (a clip, or a Film's joined video): MMAudio makes a soundtrack from the picture, and the answer is a Job of type `sound`. Its result is a new video with the same picture, frame for frame, and the new sound as its only track; the source is not changed. `prompt` is optional and says what should be heard ("rain on a tin roof, distant thunder"). It makes effects and ambience, not speech that can be understood.
 
 It is for clips from a Model that makes no sound (Wan 2.2 and its fine-tunes). `GET /api/jobs/{id}` lists it among a clip's `next` steps as `sound`, with `ok` false and the reason when it cannot be done. MMAudio is not part of setup: `setup/add_sound.sh` adds it (about 10.4 GB).
 
@@ -117,7 +117,7 @@ look, how long, the shape, the light, the camera. Backlot reads what you stated 
 saved character, location or prop. A prompt that is one moment becomes a Film of one Shot.
 
 Optional fields override the prompt: `seconds` (4 to 10800), `size` (an aspect such as `"9:16"`), `res` (default
-`"480p"`), `quality`, `video_model`, and `auto` (`true` renders straight through; by default the Film stops for review
+`"480p"`), `quality`, `video_model`, `image_model` (draws the cast and place pictures, default `"flux"`; each Shot's frames are always FLUX Klein's, drawn from those), and `auto` (`true` renders straight through; by default the Film stops for review
 once its Storyboard is drawn).
 
 1. Start: the answer is the Film. Poll `GET /api/films/{id}` until `status` is `review` (or `done` with `auto`), or

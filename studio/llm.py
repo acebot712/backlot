@@ -55,23 +55,46 @@ ENHANCE_SILENT = {
 }
 
 
-def queue_enhance(prompt, kind, model=""):
-    """Queue an Improve: a rewrite of the Creator's idea for the Model it is for (none: the default of its kind). It
+# Film mode: the idea is told more fully, never changed. The planner pads a short idea to fill a Film's Shots with things
+# of its own, so Improve lets the Creator see and edit the fuller telling before the Film is planned from it.
+ENHANCE_FILM = ("You rewrite a short film idea into a fuller telling of the SAME film, for a film of about {seconds} seconds "
+                "made as about {shots} shots. Write plain prose in time order, {low} to {high} words: who and what is in it "
+                "and how they look, where it happens, and what happens step by step, as things a camera can see, with about "
+                "one clear action per shot. Keep every character, object, place, action and detail the user gave, in the "
+                "user's own words and in the user's order: never soften, replace or leave out any of them. To fill the "
+                "length, break the user's actions into their natural smaller steps; invent no new character, place, object "
+                "or event. Keep anything the user said about the look, the shape or the length. Keep tokens like @Name "
+                "exactly as written. Reply with the idea only: no preamble, no quotes, no Markdown, no shot numbers.")
+FILM_SECONDS = 20  # the length an Improve writes for when the Film's length is left on Auto (what a Film defaults to)
+
+
+def queue_enhance(prompt, kind, model="", seconds=None):
+    """Queue an Improve: a rewrite of the Creator's idea for the Model it is for (none: the default of its kind), or a
+    fuller telling of a Film idea for a Film of that many seconds. It
     goes to the front of the queue, since the Creator is waiting on it."""
     if not prompt.strip():
         raise Refused(400, "Write a prompt to enhance.")
-    if kind not in ENHANCE_SYSTEM:
-        raise Refused(400, "Kind must be image or video.")
+    if kind not in (*ENHANCE_SYSTEM, "film"):
+        raise Refused(400, "Kind must be image, video or film.")
     if len(prompt) > PROMPT_MAX:
         raise Refused(400, "That prompt is too long to enhance.")
-    if model and not models.known(kind, model):
+    if model and not models.known("video" if kind == "film" else kind, model):
         raise Refused(400, "Unknown model.")
-    return enqueue("enhance", {"prompt": prompt.strip(), "kind": kind, "model": model}, -1, front=True)
+    params = {"prompt": prompt.strip(), "kind": kind, "model": model}
+    if kind == "film":
+        params["seconds"] = int(seconds or FILM_SECONDS)
+    return enqueue("enhance", params, -1, front=True)
 
 
 def enhance_system(p):
     """The instructions for one Improve: sentences, tags when the image Model it is for reads tags, or motion only when
-    the video Model it is for makes no sound (and then by whether it must start from a picture)."""
+    the video Model it is for makes no sound (and then by whether it must start from a picture). A Film idea is told
+    more fully, sized to the Film's length."""
+    if p["kind"] == "film":
+        from .outline import shot_count  # outline imports this module
+        seconds = int(p.get("seconds") or FILM_SECONDS)
+        shots = shot_count(seconds)
+        return ENHANCE_FILM.format(seconds=seconds, shots=shots, low=max(40, 15 * shots), high=max(80, 30 * shots))
     model = p.get("model") or models.DEFAULT[p["kind"]]
     can = models.MODELS[model]["can"] if models.known(p["kind"], model) else {}
     if p["kind"] == "video":
@@ -128,7 +151,7 @@ def run_enhance(job):
         raise RuntimeError(f"Improve's model is not at {ENHANCE_MODEL}. Check enhance_model in config.json, or leave it empty "
                            "to use the planner's model.")
     update(job["id"], stage="Improving the prompt", progress=0.2)
-    req = {"system": enhance_system(p), "brief": p["prompt"], "seed": job["seed"], "raw": True, "max_tokens": 400}
+    req = {"system": enhance_system(p), "brief": p["prompt"], "seed": job["seed"], "raw": True, "max_tokens": 900 if p["kind"] == "film" else 400}
     text = clean_text(ask(job, req, "Enhance", ENHANCE_MODEL)["raw"])
     if not text:
         raise RuntimeError("The model returned an empty prompt. Try again.")
