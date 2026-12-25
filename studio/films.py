@@ -38,7 +38,15 @@ from .storage import write_json
 
 FILMS_FILE = STATE_FILE.with_name("films.json")
 ACTIVE = ("planning", "drawing", "rendering")
-MAX_LIVE = 3  # Jobs of one Film queued or running at a time
+MAX_LIVE = 3  # videos of one Film queued or running at a time
+# Pictures are offered to the queue all at once (up to this many): the queue runs the shortest Job first and counts a
+# change of model as time, so with every ready picture waiting it draws all that one Model can before loading another.
+# Fed three at a time, a Film whose Shots are redrawn by its own Model swapped models every few pictures.
+MAX_DRAWING = 24
+# How much a Film's own image Model redraws a character's reference picture over FLUX Klein's. A Model that draws from
+# text alone does not keep to "one figure, plain background, nothing else" (it added scenery and a second view), and
+# every Shot is drawn from this picture, so FLUX Klein poses it and the other Model gives it its own look.
+CAST_REDRAW = 0.55
 MAX_TRIES = 2  # a step that fails this often stops the Film
 PLAN_LIMIT = 150  # a Workflow lists its steps up to this many; a longer Film shows counts only
 # camera words each video model's own guide documents
@@ -158,11 +166,16 @@ def takes_end(film):
 
 def step_list(film):
     """Every step of the Film in order: {"key", "kind", "phase": draw | video | join, "deps", "group", "label", ...}."""
-    o, ends, over = film["outline"], takes_end(film), redraw_strength(film) > 0
+    o, ends, over, direct = film["outline"], takes_end(film), redraw_strength(film) > 0, reads(film)
     steps = []
     for i, c in enumerate(o["cast"]):
         if c["name"] not in film["given"]:
-            steps.append({"key": f"cast:{i}", "kind": "cast", "phase": "draw", "deps": [], "group": "Cast and places", "label": c["name"], "i": i})
+            cdeps = []
+            if picture_model(film) != "flux":  # FLUX Klein poses the reference picture, the Film's own Model redraws it
+                steps.append({"key": f"castlayout:{i}", "kind": "castlayout", "phase": "draw", "deps": [], "group": "Cast and places",
+                              "label": f"{c['name']}, layout", "i": i})
+                cdeps = [f"castlayout:{i}"]
+            steps.append({"key": f"cast:{i}", "kind": "cast", "phase": "draw", "deps": cdeps, "group": "Cast and places", "label": c["name"], "i": i})
     for i, pl in enumerate(o["places"]):
         if not given_place(film, i):
             steps.append({"key": f"place:{i}", "kind": "place", "phase": "draw", "deps": [], "group": "Cast and places", "label": pl["name"], "i": i})
@@ -177,6 +190,10 @@ def step_list(film):
                 steps.append({"key": f"layout:{at}", "kind": "layout", "phase": "draw", "deps": deps, "group": group,
                               "label": f"Shot {n + 1} first frame, layout", "s": s, "n": n})
                 deps = [f"layout:{at}"]
+            elif direct and len(shot["cast"]) > 1:  # a Model that reads pictures takes one person at a time (reads_step)
+                steps.append({"key": f"layout:{at}", "kind": "layout", "phase": "draw", "deps": deps, "group": group,
+                              "label": f"Shot {n + 1} first frame, {shot['cast'][0]}", "s": s, "n": n})
+                deps = [f"layout:{at}"] + [d for d in deps if d.startswith("cast:")]
             steps.append({"key": f"start:{at}", "kind": "start", "phase": "draw", "deps": deps, "group": group,
                           "label": f"Shot {n + 1} first frame", "s": s, "n": n})
             vdeps = [f"start:{at}"]
@@ -235,11 +252,49 @@ def picture_model(film):
     return film["settings"].get("image_model") or "flux"
 
 
+def reads(film):
+    """Whether the Film's own image Model draws each Shot straight from the place's and the cast's pictures (a Model
+    that reads pictures: flux.reads_ready). Then FLUX Klein lays nothing out and nothing is redrawn over a layout."""
+    from .flux import reads_ready  # flux talks to ComfyUI; a Film only asks it this
+    return picture_model(film) != "flux" and reads_ready(picture_model(film))
+
+
 def redraw_strength(film):
     """How much the Film's own image Model redraws each Shot frame over FLUX Klein's layout: 0 (not at all) to 1. FLUX
     Klein draws the frame from the cast and place pictures, which is what keeps them the same in every Shot; the other
-    Model then redraws that frame, so the more it changes, the more of its own drawing and the less likeness."""
-    return float(film["settings"].get("redraw") or 0) if picture_model(film) != "flux" else 0.0
+    Model then redraws that frame, so the more it changes, the more of its own drawing and the less likeness. A Model
+    that reads the pictures itself (reads) needs no layout, so it redraws nothing."""
+    return float(film["settings"].get("redraw") or 0) if picture_model(film) != "flux" and not reads(film) else 0.0
+
+
+def reads_step(film, sc, shot, kind, at):
+    """The words and the pictures for one Shot frame drawn by a Model that reads pictures: (prompt, pictures, read_as).
+    The Model takes a place and one person at a time, so a Shot with two characters is drawn in two passes: its
+    "layout" step puts the first into the place, alone, and its first frame then adds the second beside them.
+    A third character and beyond are drawn from their descriptions alone. The last frame is the first one, changed."""
+    o, cast = film["outline"], cast_of(film, shot["cast"])
+    pictures = cast_images(film, shot["cast"])
+    place = place_image(film, sc["place"])
+    told = f"{specs(cast)} {sc['light']}. {o['look']}"
+    if kind == "end":
+        return (f"The same picture a few seconds later, with the same people, place, framing and light. Only this has changed: "
+                f"{shot['end']} {specs(cast)}", [image_of(film, f"start:{at}")], "same")
+    if not cast:
+        return f"{shot['size'].capitalize()} shot of this place. {shot['start']} {told}", [place], "same"
+    if kind == "start" and len(cast) > 1:  # the proven use: a picture kept as it is, and one person placed into it
+        first, second = cast[0], cast[1]
+        return (f"Keep the first picture as it is: the place, the framing, the light, and {first['name']}, who is already in it "
+                f"and stays the same person in the same clothes. Add one more person beside them: {second['name']}, the person "
+                f"in the second picture, with that person's face, hair, body and clothes. There are exactly two people. "
+                f"{shot['start']} {second['name']}: {second['spec']}", [image_of(film, f"layout:{at}"), pictures[1]], "person")
+    first = cast[0]
+    if kind == "layout":  # one person only: told of the other, the Model draws both from this one picture
+        return (f"{shot['size'].capitalize()} shot. The place is the one in the first picture. {first['name']} is the person in the "
+                f"second picture, with that person's face, hair, body and clothes, standing to one side of the frame and turned "
+                f"toward the empty other side. {first['name']} is alone: no one else is in the picture. {first['name']}: "
+                f"{first['spec']} {sc['light']}. {o['look']}", [place, pictures[0]], "person")
+    return (f"{shot['size'].capitalize()} shot. The place is the one in the first picture. {first['name']} is the person in the second "
+            f"picture, with that person's face, hair, body and clothes. {shot['start']} {told}", [place, pictures[0]], "person")
 
 
 def over_prompt(film, sc, shot, caption):
@@ -255,17 +310,23 @@ def queue_step(film, st, workflow):
     ref = {"id": film["id"], "key": st["key"]}
     kind = st["kind"]
 
-    def image(prompt, refs, size, quality, model="flux", over=None):
+    def image(prompt, refs, size, quality, model="flux", over=None, strength=None, likeness=(), reads=None, read_as=None):
         params = {"prompt": prompt, "size": size, "quality": quality, "model": model, "seed": -1, "refs": refs, "film": ref}
-        if over:
-            params.update(over=over, strength=redraw_strength(film))
+        if reads:
+            params.update(reads=list(reads), read_as=read_as)
+        if over:  # likeness: the cast's pictures, which a Model that can follow pictures is held to (flux.likeness_ready)
+            params.update(over=over, strength=strength or (st.get("s") is not None and o["scenes"][st["s"]]["shots"][st["n"]].get("redraw"))
+                          or redraw_strength(film), likeness=list(likeness))
         changes = []
         if model != "flux":  # the same check as a single image (POST /api/image)
             params, changes = models.admit("image", params)
         return enqueue("image", params, -1, run={"prompt": prompt, "refs": refs}, workflow=workflow, changes=changes)
 
+    if kind == "castlayout" or (kind == "cast" and picture_model(film) == "flux"):
+        return image(cast_prompt(film, o["cast"][st["i"]]), [], "3:4", "fast")
     if kind == "cast":
-        return image(cast_prompt(film, o["cast"][st["i"]]), [], "3:4", "fast", picture_model(film))
+        return image(cast_prompt(film, o["cast"][st["i"]]), [], "3:4", "fast", picture_model(film),
+                     image_of(film, f"castlayout:{st['i']}"), CAST_REDRAW)
     if kind == "place":
         scene = next(sc for sc in o["scenes"] if sc["place"] == st["i"])
         return image(place_prompt(film, o["places"][st["i"]], scene["light"]), [], set_["size"], "fast", picture_model(film))
@@ -277,6 +338,9 @@ def queue_step(film, st, workflow):
     sc = o["scenes"][st["s"]]
     shot = sc["shots"][st["n"]]
     at = f"{st['s']}.{st['n']}"
+    if reads(film) and kind in ("layout", "start", "end"):  # the Film's own Model draws the frame from the pictures themselves
+        prompt, pictures, read_as = reads_step(film, sc, shot, kind, at)
+        return image(prompt, [], set_["size"], "draft", picture_model(film), reads=pictures, read_as=read_as)
     over = redraw_strength(film) > 0  # then FLUX Klein's frame is the layout, and the Film's own Model redraws it
     if kind == ("layout" if over else "start"):
         return image(start_prompt(film, sc, shot), cast_images(film, shot["cast"]) + [place_image(film, sc["place"])],
@@ -285,9 +349,11 @@ def queue_step(film, st, workflow):
         return image(end_prompt(film, sc, shot), [image_of(film, f"start:{at}")] + cast_images(film, shot["cast"]),
                      set_["size"], "draft")
     if kind == "start":
-        return image(over_prompt(film, sc, shot, shot["start"]), [], set_["size"], "fast", picture_model(film), image_of(film, f"layout:{at}"))
+        return image(over_prompt(film, sc, shot, shot["start"]), [], set_["size"], "fast", picture_model(film), image_of(film, f"layout:{at}"),
+                     likeness=cast_images(film, shot["cast"]))
     if kind == "end":
-        return image(over_prompt(film, sc, shot, shot["end"]), [], set_["size"], "fast", picture_model(film), image_of(film, f"endlayout:{at}"))
+        return image(over_prompt(film, sc, shot, shot["end"]), [], set_["size"], "fast", picture_model(film), image_of(film, f"endlayout:{at}"),
+                     likeness=cast_images(film, shot["cast"]))
     if kind == "video":
         prompt = video_prompt(film, shot)
         params = {"prompt": prompt, "size": set_["size"], "res": set_["res"], "fps": set_["fps"], "quality": set_["quality"],
@@ -373,10 +439,13 @@ def advance_steps(film):
         base = {"id": film["id"], "name": f"Film: {film['name']}", "total": len(plan)}
         if len(plan) <= PLAN_LIMIT:
             base["plan"] = plan
-        busy = sum(live(film, s["key"]) for s in steps)
+        busy = {phase: sum(live(film, s["key"]) for s in steps if (s["phase"] == "draw") == (phase == "draw")) for phase in ("draw", "other")}
         for s in steps:
-            if busy >= MAX_LIVE or film["status"] == "failed":
+            lane = "draw" if s["phase"] == "draw" else "other"
+            if film["status"] == "failed":
                 break
+            if busy[lane] >= (MAX_DRAWING if lane == "draw" else MAX_LIVE):
+                continue
             if done(film, s["key"]) or live(film, s["key"]) or (s["phase"] != "draw" and not go):
                 continue
             if not all(done(film, d) for d in s["deps"]):
@@ -387,7 +456,7 @@ def advance_steps(film):
                 break
             st["tries"] += 1
             st["job"] = queue_step(film, s, dict(base, step=s["label"], group=s["group"]))["id"]
-            busy += 1
+            busy[lane] += 1
         if film["status"] != "failed":
             drawn = all(done(film, s["key"]) for s in steps if s["phase"] == "draw")
             if done(film, "join"):
@@ -580,11 +649,25 @@ def make_again(film, keys):
     film.update(video=None, error="", status="drawing")
 
 
-def redraw(film, s, n, which, caption=None):
+def redraw(film, s, n, which, caption=None, strength=None, keep_layout=False):
     """Draw one Storyboard frame again, optionally from a new caption. What was made from it (the Shot's last frame,
-    its video, the joined Film) is made again too. An empty caption for the last frame takes that frame away."""
+    its video, the joined Film) is made again too. An empty caption for the last frame takes that frame away.
+    strength: how much the Film's own image Model redraws this Shot from now on. keep_layout: only that Model's redraw
+    is made again, over the layout the frame has; the words must then stay as they are, since the layout shows them."""
     with flock:
         shot = shot_at(film, s, n)
+        redraws = redraw_strength(film) > 0
+        if strength is not None:
+            if not redraws:
+                raise Refused(400, "This Film's pictures are all FLUX Klein's, so there is no redraw to set. Choose a style when you make a Film.")
+            if not 0.2 <= float(strength) <= 0.9:
+                raise Refused(400, "Redraw is from 0.2 (a light touch) to 0.9 (nearly a new picture).")
+        layout = f"{'layout' if which == 'start' else 'endlayout'}:{s}.{n}"
+        if keep_layout:
+            if not redraws or not done(film, layout):
+                raise Refused(400, "This frame has no layout to keep. Redraw it without keeping the layout.")
+            if caption is not None and caption.strip() != shot[which]:
+                raise Refused(400, "New words need a new layout. Redraw it without keeping the layout.")
         if which not in ("start", "end"):
             raise Refused(400, "Redraw the start or the end frame.")
         new = shot[which] if caption is None else caption.strip()[:600]
@@ -596,8 +679,42 @@ def redraw(film, s, n, which, caption=None):
         if which == "end" and not new and not shot["end"]:
             raise Refused(400, "This Shot has no last frame. Give it a caption to add one.")
         at = f"{s}.{n}"
-        make_again(film, ([f"layout:{at}", f"start:{at}"] if which == "start" else []) + [f"endlayout:{at}", f"end:{at}", f"video:{at}", "join"])
+        keys = ([f"layout:{at}", f"start:{at}"] if which == "start" else []) + [f"endlayout:{at}", f"end:{at}", f"video:{at}", "join"]
+        if keep_layout:  # the first frame's redraw changes the last frame's layout too, which is drawn from it
+            keys.remove(layout)
+        make_again(film, keys)
         shot[which] = new
+        if strength is not None:
+            shot["redraw"] = float(strength)
+    advance(film)
+
+
+def redraw_part(film, kind, i, spec=None, shots=True):
+    """Draw a character's or a place's picture again, optionally from a new description. With shots, every Shot that
+    shows it is drawn again too (its frames, its video, the joined Film): they were drawn from the old picture."""
+    with flock:
+        o = film["outline"]
+        if kind not in ("cast", "place") or not o:
+            raise Refused(400, "Redraw a character or a place of a Film that has its Storyboard.")
+        parts = o["cast"] if kind == "cast" else o["places"]
+        if not 0 <= i < len(parts):
+            raise Refused(404, "That is not in this Film.")
+        part = parts[i]
+        if (kind == "cast" and part["name"] in film["given"]) or (kind == "place" and given_place(film, i)):
+            raise Refused(400, f"{part['name']} is one of your saved Elements, so its picture is yours. Change it under Elements.")
+        new = part["spec"] if spec is None else spec.strip()[:600]
+        if not new:
+            raise Refused(400, "Describe it.")
+        keys = [f"castlayout:{i}", f"cast:{i}"] if kind == "cast" else [f"place:{i}"]
+        if shots:
+            for s, sc in enumerate(o["scenes"]):
+                for n, shot in enumerate(sc["shots"]):
+                    if (kind == "cast" and part["name"] in shot["cast"]) or (kind == "place" and sc["place"] == i):
+                        at = f"{s}.{n}"
+                        keys += [f"layout:{at}", f"start:{at}", f"endlayout:{at}", f"end:{at}", f"video:{at}"]
+            keys.append("join")
+        make_again(film, keys)
+        part["spec"] = new
     advance(film)
 
 
@@ -727,6 +844,10 @@ def film_view(film):
         v["brief"] = film.get("brief")
         v["error"] = v["error"] or film.get("note", "")  # a note: something the Creator asked for did not happen, the Film is fine
         v["cameras"], v["shot_seconds"] = list(CAMERA_WORDS), shot_seconds(film)  # what a Shot can be changed to
+        pm = picture_model(film)  # what the page needs to offer a redraw: who draws, how much, and whether it follows pictures
+        v["style"] = {"model": pm, "name": models.MODELS[pm]["name"] if pm in models.MODELS else pm,
+                      "draws": (models.MODELS.get(pm, {}).get("can") or {}).get("draws") or "standard", "redraw": redraw_strength(film),
+                      "reads": reads(film)}
         v["can_end"] = takes_end(film)  # whether a Shot can be given a last frame (the video Model takes one)
         o = film["outline"]
         v["video"] = f"/files/videos/{film['video']}" if film["video"] else None
@@ -764,10 +885,10 @@ def film_view(film):
                                   video_state=state(f"video:{at}")))
             scenes.append({"title": sc["title"], "summary": sc["summary"], "place": o["places"][sc["place"]]["name"],
                            "seconds": sc["seconds"], "shots": shots})
-        cast = [dict(c, url=(local_url(film["given"][c["name"]]) if c["name"] in film["given"] else url(f"cast:{i}")))
-                for i, c in enumerate(o["cast"])]
-        places = [dict(pl, url=local_url(given_place(film, i)) if given_place(film, i) else url(f"place:{i}"))
-                  for i, pl in enumerate(o["places"])]
+        cast = [dict(c, url=(local_url(film["given"][c["name"]]) if c["name"] in film["given"] else url(f"cast:{i}")),
+                     given=c["name"] in film["given"], state=state(f"cast:{i}")) for i, c in enumerate(o["cast"])]
+        places = [dict(pl, url=local_url(given_place(film, i)) if given_place(film, i) else url(f"place:{i}"),
+                       given=bool(given_place(film, i)), state=state(f"place:{i}")) for i, pl in enumerate(o["places"])]
         return dict(v, outline={k: o[k] for k in ("title", "logline", "look")}, scenes=scenes, cast=cast, places=places,
                     counts={"shots": vids[1], "seconds": sum(sc["seconds"] for sc in o["scenes"]), "frames": frames, "videos": vids})
 

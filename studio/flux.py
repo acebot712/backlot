@@ -11,6 +11,7 @@ from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect as ws_connect
 
 import comfyui
+from model_files import KREA2_EDIT_LORA, LIKENESS_ADAPTER, LIKENESS_CONTROLNET, LIKENESS_ENCODER, LIKENESS_FILES
 from model_files import (ANIMA_TEXT_ENCODER, FINEPORN_UNET, KREA2_TEXT_ENCODER, NOOBAI_FILE, OBSESSION_UNET, QWEN_IMAGE_VAE, REALVIS_FILE,
                          WAI_FILE)
 
@@ -224,10 +225,116 @@ def over_graph(g, name, strength, size):
     return g
 
 
-def image_graph(p, seed, ref_names=(), prompt=None, mask_name=None, orig_size=None, over_name=None):
+def reads_ready(model):
+    """Whether this Model can draw from pictures of a place and a person: it is a Krea 2 model (the family the
+    identity-edit LoRA is made for), the LoRA is in model storage and its add-on is in ComfyUI."""
+    return ((SPLIT_MODELS.get(model) or {}).get("clip", ("", ""))[1] == "krea2" and (Path(CFG["models"]) / "loras" / KREA2_EDIT_LORA).is_file()
+            and (COMFYUI.code / "custom_nodes" / "comfyui-krea2edit").is_dir())
+
+
+# How hard the Model looks at the person's picture (the LoRA's card: 2 to 3 for a person put into a scene), and its
+# own steps: 10 at cfg 1 for a turbo model, 8 for a storyboard picture.
+READ_BOOST = 2.5
+
+
+def reads_graph(p, seed, prompt, names):
+    """A Krea 2 model drawing from one or two pictures (names, uploaded). One picture: the thing to keep, pinned onto
+    the new picture's layout when p["read_as"] is "same" (the same view, changed) and placed freely when it is
+    "person" (that person, restaged). Two pictures: the place first, pinned, then the person, placed freely in it,
+    the order the LoRA was trained with. The words are read together with the pictures, as in its training."""
+    m = SPLIT_MODELS[p["model"]]
+    W, H = IMAGE_SIZES.get(p["size"], IMAGE_SIZES["1:1"])
+    draft = p.get("quality") == "draft"  # storyboard speed: two thirds the size and fewer steps, as for FLUX Klein
+    if draft:
+        W, H = (round(v * 2 / 3 / 16) * 16 for v in (W, H))
+    two = len(names) > 1
+    pinned, free = "aligned (trained)", "beside (right of target)"
+    g = {
+        "101": {"class_type": "UNETLoader", "inputs": {"unet_name": m["unet"], "weight_dtype": "default"}},
+        "l": {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["101", 0], "lora_name": KREA2_EDIT_LORA, "strength_model": 1.0}},
+        "102": {"class_type": "CLIPLoader", "inputs": {"clip_name": m["clip"][0], "type": m["clip"][1], "device": "default"}},
+        "103": {"class_type": "VAELoader", "inputs": {"vae_name": m["vae"]}},
+        "r0": {"class_type": "LoadImage", "inputs": {"image": names[0]}},
+        "e0": {"class_type": "VAEEncode", "inputs": {"pixels": ["r0", 0], "vae": ["103", 0]}},
+        "106": {"class_type": "EmptySD3LatentImage", "inputs": {"width": W, "height": H, "batch_size": 1}},
+        "p": {"class_type": "Krea2EditModelPatch", "inputs": {
+            "model": ["l", 0], "source_latent": ["e0", 0], "vae": ["103", 0], "source_image": ["r0", 0], "target_latent": ["106", 0],
+            "ref_boost": READ_BOOST if two or p.get("read_as") == "person" else 2.0, "ref_boost_a": 1.0, "fit_mode": "fit",
+            "ref_position": free if two or p.get("read_as") == "person" else pinned, "ref_position_a": pinned}},
+        "104": {"class_type": "Krea2EditGroundedEncode", "inputs": {"clip": ["102", 0], "prompt": prompt or p["prompt"], "image": ["r0", 0],
+                                                                    "grounding_px": 768, "system_prompt": ""}},
+        "105": {"class_type": "Krea2EditGroundedEncode", "inputs": {"clip": ["102", 0], "prompt": "", "image": ["r0", 0],
+                                                                    "grounding_px": 768, "system_prompt": ""}},
+        "107": {"class_type": "KSampler", "inputs": {
+            "model": ["p", 0], "positive": ["104", 0], "negative": ["105", 0], "latent_image": ["106", 0],
+            "seed": seed, "steps": 8 if draft else 10, "cfg": 1.0, "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0}},
+        "108": {"class_type": "VAEDecode", "inputs": {"samples": ["107", 0], "vae": ["103", 0]}},
+        "9": {"class_type": "SaveImage", "inputs": {"images": ["108", 0], "filename_prefix": "studio"}},
+    }
+    if two:
+        g["r1"] = {"class_type": "LoadImage", "inputs": {"image": names[1]}}
+        g["e1"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["r1", 0], "vae": ["103", 0]}}
+        g["p"]["inputs"].update(source_latent_b=["e1", 0], source_image_b=["r1", 0])
+        g["104"]["inputs"]["image_b"] = g["105"]["inputs"]["image_b"] = ["r1", 0]
+    return g
+
+
+def likeness_ready(model):
+    """Whether this Model's redraws can be held to a layout's outlines and to reference pictures: it is an SDXL
+    checkpoint (the only family the ControlNet and the IP-Adapter are made for), their files are in model storage, and
+    the IP-Adapter add-on is in ComfyUI (setup/add_likeness.sh puts all of it there)."""
+    return (model in SDXL_FILES and all((Path(CFG["models"]) / folder / name).is_file() for folder, name in LIKENESS_FILES)
+            and any((COMFYUI.code / "custom_nodes" / a).is_dir() for a in comfyui.ADDONS))
+
+
+# How firmly a redraw is held: the ControlNet keeps the layout's outlines for the first part of the drawing, then lets
+# the Model finish its own way; the IP-Adapter pulls the picture toward the reference pictures' look.
+OUTLINE_HOLD, OUTLINE_UNTIL, LIKENESS_PULL = 0.6, 0.7, 0.7
+
+
+def likeness_graph(g, like_names):
+    """Hold an SDXL redraw (over_graph has run) to its layout and to reference pictures. The layout's outlines go to a
+    ControlNet, so poses, outfits and the room stay where FLUX Klein put them however much is redrawn. The reference
+    pictures (the cast in the frame) go to an IP-Adapter, so faces, hair and clothes follow them and not only the words.
+    Each reference is padded to a square first: the adapter looks at the middle square, which would cut off a
+    standing figure's head and feet."""
+    g["c1"] = {"class_type": "Canny", "inputs": {"image": ["o2", 0], "low_threshold": 0.15, "high_threshold": 0.4}}
+    g["c2"] = {"class_type": "ControlNetLoader", "inputs": {"control_net_name": LIKENESS_CONTROLNET}}
+    g["c3"] = {"class_type": "SetUnionControlNetType", "inputs": {"control_net": ["c2", 0], "type": "canny/lineart/anime_lineart/mlsd"}}
+    g["c4"] = {"class_type": "ControlNetApplyAdvanced", "inputs": {
+        "positive": ["104", 0], "negative": ["105", 0], "control_net": ["c3", 0], "image": ["c1", 0], "vae": g["108"]["inputs"]["vae"],
+        "strength": OUTLINE_HOLD, "start_percent": 0.0, "end_percent": OUTLINE_UNTIL}}
+    g["107"]["inputs"].update(positive=["c4", 0], negative=["c4", 1])
+    if like_names:
+        last = None
+        for i, name in enumerate(like_names):
+            g[f"l{i}"] = {"class_type": "LoadImage", "inputs": {"image": name}}
+            g[f"s{i}"] = {"class_type": "ResizeAndPadImage", "inputs": {"image": [f"l{i}", 0], "target_width": 448, "target_height": 448,
+                                                                        "padding_color": "white", "interpolation": "lanczos"}}
+            if last is None:
+                last = [f"s{i}", 0]
+            else:
+                g[f"b{i}"] = {"class_type": "ImageBatch", "inputs": {"image1": last, "image2": [f"s{i}", 0]}}
+                last = [f"b{i}", 0]
+        g["i1"] = {"class_type": "IPAdapterModelLoader", "inputs": {"ipadapter_file": LIKENESS_ADAPTER}}
+        g["i2"] = {"class_type": "CLIPVisionLoader", "inputs": {"clip_name": LIKENESS_ENCODER}}
+        g["i3"] = {"class_type": "IPAdapterAdvanced", "inputs": {
+            "model": g["107"]["inputs"]["model"], "ipadapter": ["i1", 0], "image": last, "clip_vision": ["i2", 0],
+            "weight": LIKENESS_PULL, "weight_type": "linear", "combine_embeds": "concat", "start_at": 0.0, "end_at": 0.9,
+            "embeds_scaling": "V only"}}
+        g["107"]["inputs"]["model"] = ["i3", 0]
+    return g
+
+
+def image_graph(p, seed, ref_names=(), prompt=None, mask_name=None, orig_size=None, over_name=None, like_names=None, read_names=None):
+    if read_names:
+        return reads_graph(p, seed, prompt, read_names)
     if p.get("model", "flux") in TEXT_GRAPHS:
         g = TEXT_GRAPHS[p["model"]](p, seed, prompt)
-        return over_graph(g, over_name, p.get("strength", 0.5), p["size"]) if over_name else g
+        if not over_name:
+            return g
+        g = over_graph(g, over_name, p.get("strength", 0.5), p["size"])
+        return likeness_graph(g, like_names) if like_names is not None else g
     W, H = IMAGE_SIZES.get(p["size"], IMAGE_SIZES["1:1"])
     base = p["quality"] == "max"
     draft = p["quality"] == "draft"  # storyboard speed: two thirds the size, half the steps, half-size references
@@ -346,7 +453,11 @@ def run_image(job, p=None, run=None, label="", span=(0.0, 1.0)):
         mask_name, orig_size = comfy_upload(p["mask"]), media.image_size(refs[0])
     # a redraw (a Film's Shot frame): a text-only Model starts from this picture, laid out by FLUX Klein
     over_name = comfy_upload(p["over"]) if p.get("over") and p.get("model") in TEXT_GRAPHS else None
-    h = comfy_wait(job, image_graph(p, job["seed"], ref_names, run["prompt"], mask_name, orig_size, over_name),
+    # with the likeness files here, an SDXL Model's redraw is also held to the layout's outlines and the cast's pictures
+    like_names = [comfy_upload(r) for r in p.get("likeness") or []] if over_name and likeness_ready(p.get("model")) else None
+    # a Model that reads pictures (reads_ready) draws straight from the place's and the person's pictures
+    read_names = [comfy_upload(r) for r in (p.get("reads") or [])[:2]] if reads_ready(p.get("model")) else None
+    h = comfy_wait(job, image_graph(p, job["seed"], ref_names, run["prompt"], mask_name, orig_size, over_name, like_names, read_names),
                    lambda node, value, top: update(job["id"], progress=lo + (hi - lo) * value / top,
                                                    stage=f"{label}Generating, step {value}/{top}"), label)
     for out in h["outputs"].values():

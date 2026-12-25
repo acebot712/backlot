@@ -17,6 +17,7 @@ import * as viewer from './viewer.js';
 import './actions.js';
 import * as scenes from './scenes.js';
 import * as films from './films.js';
+import './adjust.js';
 import * as queue from './queue.js';
 import * as workflows from './workflows.js';
 import * as library from './library.js';

@@ -171,12 +171,14 @@ function filmImageModelPop(el) {
   openPop(el, '<h4>Style of the pictures</h4>' + optList(imageModels().map(m =>
     ({ label: filmStyle(m), sub: `${m.name}: ${m.about || ''}`, on: `app.setFilmImageModel('${m.id}')`, active: filmImageModel().id === m.id }))) +
     '<p class="note">The chosen model draws each character and each place once. FLUX Klein then lays out every Shot from those pictures, which keeps them the same from Shot to Shot.</p>' +
-    (filmImageModel().id === 'flux' ? '' : '<h4>Shots redrawn by ' + esc(filmImageModel().name) + '</h4>' + optList(REDRAWS.map(([v, label, sub]) =>
+    (filmImageModel().id === 'flux' ? '' : filmReads() ? `<p class="note">${esc(filmImageModel().name)} reads those pictures itself, so it draws every Shot straight from them. A Shot with two characters takes two passes.</p>` : '<h4>Shots redrawn by ' + esc(filmImageModel().name) + '</h4>' + optList(REDRAWS.map(([v, label, sub]) =>
       ({ label, sub, on: `app.setFilmRedraw(${v})`, active: S.film.redraw === v }))) +
       '<p class="note">More redraw: more of what this model draws, less likeness to the cast pictures.</p>'));
 }
 const REDRAWS = [[0, 'Off', 'FLUX Klein draws every Shot'], [0.35, 'Light', 'keeps faces and layout closely'], [0.5, 'Medium', 'a balance'], [0.65, 'Strong', 'most of the picture is redrawn']];
-const filmRedraw = () => filmImageModel().id === 'flux' ? 0 : S.film.redraw;
+// A style that reads the place and cast pictures itself draws each Shot from them: there is no layout to redraw.
+const filmReads = () => (store.opt.film_reads || []).includes(filmImageModel().id);
+const filmRedraw = () => filmImageModel().id === 'flux' || filmReads() ? 0 : S.film.redraw;
 function setFilmRedraw(v) { S.film.redraw = v; drawComposer(); closePop(); }
 function setFilmImageModel(id) { S.film.imageModel = id === 'flux' ? null : id; drawComposer(); closePop(); }
 function drawFilmBar() {
@@ -187,7 +189,7 @@ function drawFilmBar() {
   h += chip('filmLengthPop(this)', 'clock', S.film.seconds ? filmLength(S.film.seconds) : 'Auto length', !!S.film.seconds, 'How long the film is. Auto follows your prompt.');
   h += chip('qualityPop(this)', 'gauge', `${SIZE_NAME[s.res]} · ${s.quality === 'final' ? 'Final' : 'Preview'}`, s.quality === 'final' || s.res !== '720p', 'Size and quality of every Shot');
   if (models().length > 1) h += chip('modelPop(this)', 'layers', modelName(s.model), s.model !== dflt('video'), 'Video model');
-  if (imageModels().length > 1) h += chip('filmImageModelPop(this)', 'image', filmStyle(filmImageModel()) + (filmRedraw() ? ` · ${REDRAWS.find(r => r[0] === S.film.redraw)[1].toLowerCase()} redraw` : filmImageModel().id === 'flux' ? '' : ' cast'), filmImageModel().id !== 'flux', 'The style of the film\'s pictures: which image model draws the cast and places, and how much it redraws each Shot');
+  if (imageModels().length > 1) h += chip('filmImageModelPop(this)', 'image', filmStyle(filmImageModel()) + (filmReads() ? ' · from references' : filmRedraw() ? ` · ${REDRAWS.find(r => r[0] === S.film.redraw)[1].toLowerCase()} redraw` : filmImageModel().id === 'flux' ? '' : ' cast'), filmImageModel().id !== 'flux', 'The style of the film\'s pictures: which image model draws the cast and places, and how much it redraws each Shot');
   h += chip('toggleFilmAuto()', 'eye', S.film.auto ? 'No pause' : 'Pause at storyboard', S.film.auto, 'Pause for your review once the storyboard is drawn, or render straight through');
   h += chip('openFilms()', 'film', 'Films', false, 'Your films');
   const enh = `<button class="chip ${enhanceJob ? 'set' : ''} enh ${enhanceJob ? 'busy' : ''}" id="enh" onclick="app.enhance()" title="Improve: tells your idea more fully for a film of this length, keeping everything you wrote. Read it and change it before you create. You can undo it.">${ic('spark')}<span class="lbl">${enhanceJob ? 'Improving' : 'Improve'}</span></button>`;

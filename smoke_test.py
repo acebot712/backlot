@@ -1579,6 +1579,42 @@ def main():
                              and rg["o3"]["inputs"]["vae"] == ["101", 2] and sg["o3"]["inputs"]["vae"] == ["103", 0]
                              and sg["107"]["inputs"]["denoise"] == 0.5 and rg["o2"]["inputs"]["width"] == fx.IMAGE_SIZES["16:9"][0]
                              and plain["107"]["inputs"]["denoise"] == 1.0 and "o1" not in plain, str(rg["107"])))
+        lg = fx.image_graph({"model": "wai", "size": "16:9", "quality": "fast", "prompt": "a fox", "strength": 0.6}, 1,
+                            over_name="layout.png", like_names=["cast0.png", "cast1.png"])
+        og = fx.image_graph({"model": "wai", "size": "16:9", "quality": "fast", "prompt": "a fox"}, 1, over_name="layout.png", like_names=[])
+        r2 = fx.image_graph({"model": "fineporn", "size": "16:9", "quality": "draft", "prompt": "x"}, 1, prompt="a baker", read_names=["place.png", "baker.png"])
+        r1 = fx.image_graph({"model": "fineporn", "size": "16:9", "quality": "fast", "prompt": "x", "read_as": "same"}, 1, read_names=["frame.png"])
+        from studio import films as fr
+        was_reads = fr.reads
+        fr.reads = lambda film: film["settings"].get("image_model") == "fineporn"
+        try:
+            fake = {"settings": {"image_model": "fineporn", "redraw": 0.5, "video_model": "ltx"}, "given": {}, "given_places": {},
+                    "outline": {"cast": [{"name": "A", "spec": "a"}, {"name": "B", "spec": "b"}], "places": [{"name": "P", "spec": "p"}],
+                                "scenes": [{"title": "T", "place": 0, "shots": [{"cast": ["A", "B"], "end": ""}, {"cast": ["A"], "end": ""}, {"cast": [], "end": ""}]}]}}
+            keys = [s["key"] for s in fr.step_list(fake)]
+            no_redraw = fr.redraw_strength(fake)
+        finally:
+            fr.reads = was_reads
+        results.append(check("a Model that reads pictures draws a Shot straight from its place and cast: the place pinned, the person placed in it, one person a pass",
+                             r2["p"]["inputs"]["ref_position"].startswith("beside") and r2["p"]["inputs"]["ref_position_a"].startswith("aligned")
+                             and r2["p"]["inputs"]["source_image_b"] == ["r1", 0] and r2["104"]["inputs"]["image_b"] == ["r1", 0]
+                             and r2["106"]["inputs"]["width"] == 896 and r2["107"]["inputs"]["steps"] == 8 and r2["104"]["inputs"]["prompt"] == "a baker"
+                             and r1["p"]["inputs"]["ref_position"].startswith("aligned") and "source_image_b" not in r1["p"]["inputs"]
+                             and r1["107"]["inputs"]["steps"] == 10
+                             and "layout:0.0" in keys and "layout:0.1" not in keys and "layout:0.2" not in keys and no_redraw == 0
+                             and "castlayout:0" in keys and not fx.reads_ready("wai") and not fx.reads_ready("flux")
+                             and "comfyui-krea2edit" in __import__("comfyui").ADDONS, str(keys)))
+        import comfyui as comfy_mod
+        cu = comfy_mod.ComfyUI({"comfyui": "/nowhere", "comfyui_python": "python", "comfyui_port": 1, "images": "/tmp", "models": "/tmp"},
+                               Path(tempfile.mkdtemp()), enabled=False)
+        results.append(check("likeness: an SDXL redraw is held to its layout's outlines and follows the cast's pictures, through the one add-on ComfyUI may load",
+                             lg["c1"]["inputs"]["image"] == ["o2", 0] and lg["107"]["inputs"]["positive"] == ["c4", 0]
+                             and lg["107"]["inputs"]["model"] == ["i3", 0] and lg["i3"]["inputs"]["image"] == ["b1", 0]
+                             and lg["i3"]["inputs"]["model"] == ["101", 0] and lg["s0"]["class_type"] == "ResizeAndPadImage"
+                             and "i3" not in og and og["107"]["inputs"]["positive"] == ["c4", 0] and og["107"]["inputs"]["model"] == ["101", 0]
+                             and not fx.likeness_ready("obsession") and not fx.likeness_ready("flux")
+                             and "--disable-all-custom-nodes" in cu.command() and "--whitelist-custom-nodes" not in cu.command()
+                             and "ipadapter" in comfy_mod.MODEL_FOLDERS, str(lg["107"])))
         rf = call("/api/films", {"prompt": "A fox crosses a frozen river.", "seconds": 10, "image_model": "wai", "redraw": 0.5})
         for _ in range(120):
             rf = call(f"/api/films/{rf['id']}")
@@ -1589,11 +1625,58 @@ def main():
         by = {j["params"]["film"]["key"].split(":")[0]: j for j in fj}
         results.append(check("a Film with its own image Model and a redraw: that Model draws the cast and places and redraws each Shot frame over FLUX Klein's layout",
                              rf["status"] == "review" and by["cast"]["params"]["model"] == by["place"]["params"]["model"] == "wai"
+                             and by["castlayout"]["params"]["model"] == "flux" and by["cast"]["params"]["strength"] == 0.55
+                             and Path(by["cast"]["params"]["over"]).name == by["castlayout"]["result"]["file"] and not by["place"]["params"].get("over")
                              and by["layout"]["params"]["model"] == "flux" and by["layout"]["params"]["refs"]
                              and by["start"]["params"]["model"] == "wai" and by["start"]["params"]["strength"] == 0.5
                              and not by["start"]["params"]["refs"] and "ref_image" not in by["start"]["params"]["prompt"]
+                             and len(by["start"]["params"]["likeness"]) == len(by["layout"]["params"]["refs"]) - 1
                              and Path(by["start"]["params"]["over"]).name == by["layout"]["result"]["file"]
                              and all(sh["start_url"] for sc in rf["scenes"] for sh in sc["shots"]), rf.get("error", "")))
+        # Adjust: one Shot's redraw strength and kept layout, a character drawn again with the Shots that show it
+        def film_jobs(key):
+            return [j for j in call("/api/jobs")["jobs"] if (j["params"].get("film") or {}) == {"id": rf["id"], "key": key}]
+        def settle(fid):
+            for _ in range(120):
+                v = call(f"/api/films/{fid}")
+                if v["status"] in ("review", "failed", "stopped"):
+                    return v
+                time.sleep(1)
+            return v
+        lay_before = len(film_jobs("layout:0.0"))
+        call(f"/api/films/{rf['id']}/redraw", {"scene": 0, "shot": 0, "which": "start", "strength": 0.35, "keep_layout": True})
+        kept = settle(rf["id"])
+        last = sorted(film_jobs("start:0.0"), key=lambda j: j["created"])[-1]
+        kcode, kwhy = http_error(lambda: call(f"/api/films/{rf['id']}/redraw", {"scene": 0, "shot": 0, "which": "start", "caption": "other words", "keep_layout": True}))
+        scode, swhy = http_error(lambda: call(f"/api/films/{rf['id']}/redraw", {"scene": 0, "shot": 0, "which": "start", "strength": 5}))
+        results.append(check("Adjust a Shot frame: its own redraw strength, and only the redraw made again when the layout is kept",
+                             kept["status"] == "review" and last["params"]["strength"] == 0.35 and len(film_jobs("layout:0.0")) == lay_before
+                             and kept["scenes"][0]["shots"][0]["redraw"] == 0.35 and kept["style"] == {"model": "wai", "name": "WAI-illustrious", "draws": "anime", "redraw": 0.5, "reads": False}
+                             and kcode == 400 and kwhy == "New words need a new layout. Redraw it without keeping the layout."
+                             and scode == 400 and "0.2" in swhy, f"{kwhy} {swhy}"))
+        cast_before, starts_before = len(film_jobs("cast:0")), len(film_jobs("start:0.0"))
+        call(f"/api/films/{rf['id']}/part", {"kind": "cast", "index": 0, "spec": "a small red fox with a white tail tip"})
+        parted = settle(rf["id"])
+        pcode, pwhy = http_error(lambda: call(f"/api/films/{rf['id']}/part", {"kind": "cast", "index": 9}))
+        results.append(check("Adjust a character: its picture is drawn again from the new words, and so is every Shot that shows it",
+                             parted["status"] == "review" and parted["cast"][0]["spec"] == "a small red fox with a white tail tip"
+                             and parted["cast"][0]["given"] is False and len(film_jobs("cast:0")) == cast_before + 1
+                             and len(film_jobs("start:0.0")) == starts_before + (parted["cast"][0]["name"] in parted["scenes"][0]["shots"][0]["cast"])
+                             and pcode == 404, pwhy))
+        base = wait(call("/api/image", {"prompt": "a fox in snow", "size": "16:9"})[0]["id"])
+        ed = call(f"/api/jobs/{base['id']}/edit", {"instruction": "at night", "model": "wai", "strength": 0.65})
+        for _ in range(60):
+            after = call(f"/api/jobs/{base['id']}")
+            if len(after.get("versions") or []) > 1:
+                break
+            time.sleep(0.5)
+        mcode, mwhy = http_error(lambda: call(f"/api/jobs/{base['id']}/edit", {"instruction": "x", "model": "wai", "mask": "data:image/png;base64,AAAA"}))
+        rcode, rwhy = http_error(lambda: call(f"/api/jobs/{base['id']}/edit", {"instruction": "x", "model": "wai", "strength": 0.05}))
+        results.append(check("Adjust a picture: another image Model redraws the whole of it over itself as its next version, and cannot change one painted part",
+                             ed["params"]["model"] == "wai" and ed["params"]["strength"] == 0.65 and ed["params"]["prompt"].startswith("at night. a fox in snow")
+                             and Path(ed["params"]["over"]).name == base["result"]["file"] and ed["params"]["size"] == "16:9"
+                             and len(after.get("versions") or []) == 2
+                             and mcode == 400 and "cannot change one painted part" in mwhy and rcode == 400 and "light touch" in rwhy, f"{mwhy} {rwhy}"))
         ef = wait(call("/api/enhance", {"prompt": "a fox crosses a frozen river", "kind": "film", "seconds": 30})["id"])
         from studio.llm import enhance_system as film_system
         from studio.outline import shot_count

@@ -114,6 +114,15 @@ class FilmRedrawReq(BaseModel):
     shot: int  # 0-based
     which: str = "start"  # start | end
     caption: str | None = None  # a new caption for that frame; the old one when left out
+    strength: float | None = None  # how much the Film's own image Model redraws this Shot (0.2 to 0.9); None: the Film's
+    keep_layout: bool = False  # redraw over the layout the frame already has, without laying it out again
+
+
+class FilmPartReq(BaseModel):
+    kind: str  # cast | place
+    index: int  # 0-based, as in the Film's cast or places
+    spec: str | None = None  # a new description; the old one when left out
+    shots: bool = True  # also redraw every Shot that shows it
 
 
 class SceneNameReq(BaseModel):
@@ -133,6 +142,8 @@ class EditReq(BaseModel):
     instruction: str = ""  # empty with a mask is a Remove
     quality: str = "fast"
     mask: str | None = None  # data:image/png;base64 at the image's own size: white = change, black = keep
+    model: str = "flux"  # who draws the change: FLUX Klein changes what is asked and keeps the rest; another image Model redraws the whole picture over itself
+    strength: float = 0.5  # with another Model: how much of the picture it redraws (0.2 to 0.9)
 
 
 class EnhanceReq(BaseModel):

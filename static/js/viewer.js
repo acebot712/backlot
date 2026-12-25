@@ -59,9 +59,10 @@ const off = (icon, t, why, detail) => nx(icon, t, why, '', 'off').replace('<butt
 const STEP = {
   animate: (s, job) => ['play', 'Bring it to life', 'Turn this picture into a video', `app.closeViewer();app.animateJob('${job.id}')`],
   edit_region: s => ['brush', 'Change one part', 'Paint over it, say what to change' + (s.by ? ` (${s.by} draws it)` : ''), `app.openEdit(true)`, editMode === 'region' ? 'on mark' : ''],
-  edit_all: s => ['wand', 'Change the whole picture', 'Describe it, keep the rest' + (s.by ? ` (${s.by} draws it)` : ''), `app.openEdit(false)`, editMode === 'all' ? 'on' : ''],
+  edit_all: s => ['wand', 'Change the whole picture', 'Describe the change, pick who draws it', `app.adjustPicture(this,'${vid}')`],
   restyle: (s, job) => ['palette', 'Try another look', s.looks ? `The looks ${(job.made_by || {}).name} draws` : 'Same idea in a new style', `app.restylePop(this,'${job.id}')`],
-  variation: (s, job) => ['shuffle', 'More like this', 'Same idea, a new take', `app.variationPop(this,'${job.id}')`],
+  variation: (s, job) => job.type === 'video' ? ['sliders', 'Take it again', 'Other words, model or size', `app.adjustVideo(this,'${job.id}')`]
+    : ['shuffle', 'More like this', 'Same idea, a new take', `app.variationPop(this,'${job.id}')`],
   element: (s, job) => ['user', 'Make it a character', 'Reuse it anywhere with @', `app.makeElement('${job.id}')`],
   extend: (s, job) => ['clock', 'Make it longer', s.by ? `${s.by} adds the seconds` : 'Keep it, add more seconds', `app.extendPop(this,'${job.id}')`],
   sound: (s, job) => ['sound', 'Add sound', 'Made from the picture, in a copy', `app.soundPop(this,'${job.id}')`],

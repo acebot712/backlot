@@ -111,3 +111,28 @@
 .fedit .row { align-items: flex-end; gap: 8px; flex-wrap: wrap; }
 .fedit .row label { flex: 1; min-width: 90px; }
 .qnote { margin: -2px 16px 8px; font-size: 12px; color: var(--text-3); line-height: 1.4; }
+
+/* Adjust: the one panel for changing something already made (static/js/adjust.js). A popover, so it sits beside its subject. */
+.pop.adjust { width: 340px; padding: 8px 10px 10px; }
+.pop.adjust h4 { margin: 4px 0 8px; font-size: 13px; color: var(--text); font-weight: 600; }
+.adj-l { display: block; margin: 10px 0 4px; font-size: 11.5px; color: var(--text-2); }
+.adj-l .field { display: block; margin-top: 4px; resize: vertical; }
+.pop.adjust .note { padding: 4px 0 0; max-width: none; }
+.adj-opts { display: grid; gap: 2px; }
+.pop.adjust .opt { align-items: flex-start; padding: 7px 8px; }
+.pop.adjust .opt span { display: block; }
+.pop.adjust .opt span small { display: block; margin: 1px 0 0; padding: 0; color: var(--text-2); }
+.pop.adjust .opt > .i { margin-left: auto; flex: none; margin-top: 2px; }
+.adj-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.adj-seg button { min-height: 30px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--bg); color: var(--text); font-size: 12.5px; }
+.adj-seg button:hover { border-color: var(--line-2); }
+.adj-seg button.on { border-color: var(--cream-line); background: var(--cream-soft); color: var(--cream); }
+.adj-more { display: flex; align-items: center; gap: 6px; margin-top: 10px; padding: 4px 0; border: 0; background: none; color: var(--text-2); font-size: 12px; }
+.adj-more:hover { color: var(--text); }
+.adj-fine .chk { align-items: flex-start; margin: 6px 0 0; }
+.adj-fine .chk input { margin-top: 3px; }
+.adj-fine .chk small { display: block; color: var(--text-2); font-size: 11.5px; }
+.adj-fine .chk.off { color: var(--text-2); }
+.adj-go { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.adj-go small { color: var(--text-2); font-size: 11.5px; line-height: 1.35; }
+.fthumbs figure .btn { margin-top: 4px; width: 100%; justify-content: center; min-height: 24px; padding: 2px 4px; font-size: 11px; }

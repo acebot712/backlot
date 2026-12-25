@@ -17,8 +17,9 @@ from .jobs import enqueue, expected, jobs, lock, planned_order, update, workflow
 from .outline import MAX_SECONDS, MIN_SECONDS
 from .presets import (ASPECTS, CAMERAS, CLIP_SECONDS, COLORS, GENRES, IMAGE_SIZES, LANGUAGES, PROMPT_MAX, STYLES, TEMPOS, VIDEO_SIZES,
                       check_video_settings)
+from .flux import reads_ready as flux_reads
 from .schemas import (CollectionRename, CollectionsReq, DirectorReq, EditReq, ElementChange, ElementReq, EnhanceReq, ExtendReq,
-                      FilmExtendReq, FilmRedrawReq, FilmReq, FilmShotReq, FilmTakeReq, ImageReq, RecipeReq, RenderReq,
+                      FilmExtendReq, FilmPartReq, FilmRedrawReq, FilmReq, FilmShotReq, FilmTakeReq, ImageReq, RecipeReq, RenderReq,
                       SceneNameReq, SceneOrderReq, SceneReplaceReq, SceneReq, SceneShotReq, SoundReq, VideoReq, EstimateReq)
 from .settings import IMAGE_DIR, NAME, PORT, STATIC, TEST_MODE, UPLOAD_DIR, VIDEO_DIR
 
@@ -166,7 +167,15 @@ def extend_film_shot(film_id: str, r: FilmExtendReq):
 def redraw_film_frame(film_id: str, r: FilmRedrawReq):
     """Draw one Storyboard frame again, optionally from a new caption."""
     film = films.film_or_404(film_id)
-    films.redraw(film, r.scene, r.shot, r.which, r.caption)
+    films.redraw(film, r.scene, r.shot, r.which, r.caption, r.strength, r.keep_layout)
+    return films.film_view(film)
+
+
+@app.post("/api/films/{film_id}/part")
+def redraw_film_part(film_id: str, r: FilmPartReq):
+    """Draw a character's or a place's picture again, optionally from a new description, and the Shots that show it."""
+    film = films.film_or_404(film_id)
+    films.redraw_part(film, r.kind, r.index, r.spec, r.shots)
     return films.film_view(film)
 
 
@@ -289,7 +298,7 @@ def delete_scene(scene_id: str, trash_shots: bool = False, trash_assemblies: boo
 @app.post("/api/jobs/{job_id}/edit")
 def edit(job_id: str, r: EditReq):
     """Queue an AI edit of an image result. The result becomes the next version of the same card."""
-    return edits.queue_edit(job_id, r.instruction, r.quality, r.mask)
+    return edits.queue_edit(job_id, r.instruction, r.quality, r.mask, r.model, r.strength)
 
 
 @app.post("/api/jobs/{job_id}/undo")
@@ -448,6 +457,8 @@ def options():
             # which of setup's models are here, and for each mode that cannot run yet, the sentence that says how to get it
             "setup": models.status(),
             # the limits a request must keep, each from the module that owns it, so the page and a script need no copy
+            # the image Models that draw a Film's Shots straight from its place and cast pictures (no layout, no redraw)
+            "film_reads": [k for k in models.names("image") if flux_reads(k)],
             "recipe_kinds": list(recipes.RECIPE_KINDS),  # the kinds of Generation that have a Recipe
             "limits": {"count": list(generations.COUNT), "prompt": PROMPT_MAX, "clip_seconds": list(CLIP_SECONDS),
                        "film_seconds": [MIN_SECONDS, MAX_SECONDS]}}

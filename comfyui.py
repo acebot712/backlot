@@ -29,7 +29,12 @@ MODEL_FOLDERS = {
     "controlnet": ["controlnet"],
     "embeddings": ["embeddings"],
     "model_patches": ["model_patches"],
+    "ipadapter": ["ipadapter"],
 }
+# The ComfyUI add-ons Backlot lets load (every other custom node stays off), both for following reference pictures,
+# which core ComfyUI has no node for: IP-Adapter for the SDXL image models, and the Krea 2 edit nodes that let a
+# Krea 2 model (FinePorn) read pictures of a person and a place. Installed by setup/add_likeness.sh.
+ADDONS = ["ComfyUI_IPAdapter_plus", "comfyui-krea2edit"]
 
 
 def extra_model_paths(models_dir):
@@ -68,7 +73,13 @@ class ComfyUI:
                 "--temp-directory", str(self.state / "temp"),
                 "--user-directory", str(self.state / "user"),
                 "--extra-model-paths-config", str(self.paths_file),
-                "--disable-auto-launch", "--disable-all-custom-nodes"]
+                "--disable-auto-launch", "--disable-all-custom-nodes",
+                *self.addons()]
+
+    def addons(self):
+        """The command line words that let Backlot's own add-ons load, for those that are installed."""
+        here = [a for a in ADDONS if (self.code / "custom_nodes" / a).is_dir()]
+        return ["--whitelist-custom-nodes", *here] if here else []
 
     def call(self, path, body=None, timeout=30):
         if not self.enabled:

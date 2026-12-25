@@ -76,3 +76,16 @@ FILES = {
     "dasiwa": list(DASIWA_FILES.values()),
     "h3": list(H3_FILES.values()),
 }
+
+
+# Likeness for the SDXL image models (WAI-illustrious and its family): a ControlNet that holds a picture's outlines and
+# an IP-Adapter, with its image encoder, that makes the model follow a reference picture. Optional: setup/add_likeness.sh.
+LIKENESS_CONTROLNET = "controlnet-union-sdxl-promax.safetensors"      # xinsir/controlnet-union-sdxl-1.0, Apache 2.0
+LIKENESS_ADAPTER = "ip-adapter-plus_sdxl_vit-h.safetensors"           # h94/IP-Adapter, Apache 2.0
+LIKENESS_ENCODER = "CLIP-ViT-H-14-laion2B-s32B-b79K.safetensors"      # h94/IP-Adapter models/image_encoder
+LIKENESS_FILES = (("controlnet", LIKENESS_CONTROLNET), ("ipadapter", LIKENESS_ADAPTER), ("clip_vision", LIKENESS_ENCODER))
+
+# Reference reading for the Krea 2 image models (FinePorn): an identity-edit LoRA that makes the model draw a person
+# and a place from pictures of them (conradlocke/krea2-identity-edit, version 2, free for personal non-commercial
+# use). It needs the add-on comfyui-krea2edit. Optional: setup/add_likeness.sh.
+KREA2_EDIT_LORA = "krea2_identity_edit_v2_r128.safetensors"

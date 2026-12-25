@@ -74,8 +74,8 @@ function shotCard(f, s, n, shot) {
     <div class="fmeta num">Shot ${n + 1} · ${shot.seconds} s · ${esc(shot.size)} · ${esc(shot.camera)}${busy ? ' · rendering' : ''}</div>
     <p>${esc(shot.start)}</p>${faultLines(shot.faults)}${shot.check && shot.check.flag ? `<p class="fwarn">${esc(shot.check.flag)}${shot.check.retaken ? ' It was taken again once and came out the same.' : ''} Change the Shot or take it again.</p>` : ''}
     ${editing === `${s}.${n}` ? shotForm(f, s, n, shot) : `<p class="muted">${esc(shot.action)}</p>
-    <div class="row"><button class="btn ghost" onclick="app.redrawFilmFrame('${f.id}',${s},${n},'start')">${ic('retry', 'sm')}Redraw</button>
-      ${f.can_end === false ? '' : `<button class="btn ghost" onclick="app.redrawFilmFrame('${f.id}',${s},${n},'end')">${shot.end ? 'Redraw ending' : 'Set an ending'}</button>`}
+    <div class="row"><button class="btn ghost" onclick="app.adjustShotFrame(this,'${f.id}',${s},${n},'start')" title="Change its words, how much it is redrawn, or keep its layout">${ic('sliders', 'sm')}Adjust frame</button>
+      ${f.can_end === false ? '' : `<button class="btn ghost" onclick="app.adjustShotFrame(this,'${f.id}',${s},${n},'end')">${shot.end ? 'Adjust ending' : 'Set an ending'}</button>`}
       ${shot.end ? `<button class="btn ghost" onclick="app.removeFilmEnding('${f.id}',${s},${n})" title="Let the Shot end wherever the motion takes it">No ending</button>` : ''}
       <button class="btn ghost" onclick="app.editFilmShot(${s},${n})" title="Change what happens, the camera move or the length">Change Shot</button>
       ${shot.video_url && !busy ? `<button class="btn ghost" onclick="app.retakeFilmShot('${f.id}',${s},${n})" title="Render this Shot again from the same frames">Take again</button>` : ''}
@@ -120,7 +120,9 @@ function detail(f) {
     : ACTIVE.includes(f.status) ? `<button class="btn" onclick="app.stopFilm('${f.id}')">Stop</button>`
     : f.status === 'done' ? '' : `<button class="btn primary" onclick="app.resumeFilm('${f.id}')">${ic('retry', 'sm')}Resume</button>`;
   const o = f.outline;
-  const thumbs = [...f.cast, ...f.places].map(x => `<figure>${x.url ? `<img src="${x.url}" alt="" onclick="app.zoom('${x.url}')">` : '<div class="fph">Waiting</div>'}<figcaption>${esc(x.name)}</figcaption></figure>`).join('');
+  const thumb = (x, kind, i) => `<figure>${x.url ? `<img src="${x.url}" alt="" onclick="app.zoom('${x.url}')">` : `<div class="fph">${x.state === 'running' ? 'Drawing' : 'Waiting'}</div>`}<figcaption>${esc(x.name)}</figcaption>
+    <button class="btn ghost" onclick="app.adjustFilmPart(this,'${f.id}','${kind}',${i})" title="Change how ${esc(x.name)} looks and draw it again">${ic('sliders', 'sm')}Adjust</button></figure>`;
+  const thumbs = f.cast.map((x, i) => thumb(x, 'cast', i)).join('') + f.places.map((x, i) => thumb(x, 'place', i)).join('');
   return `<div class="dh"><button class="btn icon ghost" style="margin-left:0" onclick="app.showFilm(null)" aria-label="All films">${ic('left')}</button><b>${esc(f.name || 'Untitled film')}</b>
       <button class="btn icon ghost" onclick="app.closeFilms()" aria-label="Close">${ic('x')}</button></div>
     <div class="db">
@@ -163,4 +165,5 @@ async function redrawFilmFrame(id, s, n, which) {
   act(`/api/films/${id}/redraw`, { scene: s, shot: n, which, caption: String(caption) }, 'Drawing it again.');
 }
 
-provide('films', { openFilms, closeFilms, showFilm, approveFilm, stopFilm, resumeFilm, redrawFilmFrame, removeFilmEnding, deleteFilm, editFilmShot, saveFilmShot, retakeFilmShot, extendFilmShot });
+const refreshFilms = async () => { await load(); draw(true); };
+provide('films', { refreshFilms, openFilms, closeFilms, showFilm, approveFilm, stopFilm, resumeFilm, redrawFilmFrame, removeFilmEnding, deleteFilm, editFilmShot, saveFilmShot, retakeFilmShot, extendFilmShot });

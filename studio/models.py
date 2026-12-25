@@ -433,7 +433,8 @@ def _admit_image(p):
     name, can = _known("image", p)
     model = p.get("model") or DEFAULT["image"]
     refs = p.get("refs") or []
-    if not can["refs"] and (refs or p.get("size") == "ref" or p.get("edit_of")):
+    # a redraw ("over") is the one Edit a text-only Model can make: it starts from the picture, it does not read it
+    if not can["refs"] and (refs or p.get("size") == "ref" or (p.get("edit_of") and not p.get("over"))):
         raise Refused(400, f"{name} makes images from text only. Remove the reference images{_or_use('image', model, lambda c: c['refs'])}.")
     word = refused_word(p.get("prompt") or "") if MODELS[model].get("adults_only") else None
     if word:

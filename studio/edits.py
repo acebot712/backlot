@@ -2,8 +2,17 @@
 from . import library, models
 from .errors import Refused
 from .jobs import enqueue, jobs, lock, on_ended, save_state
-from .presets import resolve
+from . import media
+from .presets import IMAGE_SIZES, resolve
 from .settings import IMAGE_DIR
+
+REDRAW_RANGE = (0.2, 0.9)  # how much of a picture another Model may redraw: less changes nothing, more keeps nothing
+
+
+def shape_of(path):
+    """The named picture size closest to this picture's shape: a redraw is made at the Model's own size for that shape."""
+    w, h = media.image_size(path)
+    return min(("16:9", "9:16", "1:1", "4:3", "3:4", "21:9"), key=lambda k: abs(IMAGE_SIZES[k][0] / IMAGE_SIZES[k][1] - w / h))
 
 # Remove is a Region edit with no description: this fixed change fills the painted area
 REMOVE_INSTRUCTION = ("remove what is in the painted area and fill it with what plausibly belongs behind it, "
@@ -25,12 +34,15 @@ def unavailable(job):
     return (None if models.here("flux") else models.needs_said("flux")) or cannot_edit(job)
 
 
-def queue_edit(job_id, instruction, quality, mask):
-    """Queue an Edit of a finished image; mask (a PNG data URL) makes it a Region edit, and with no instruction a Remove."""
+def queue_edit(job_id, instruction, quality, mask, model="flux", strength=0.5):
+    """Queue an Edit of a finished image; mask (a PNG data URL) makes it a Region edit, and with no instruction a Remove.
+    FLUX Klein draws an Edit unless another image Model is named: that Model redraws the whole picture over itself."""
     root = jobs.get(job_id)
     if cannot_edit(root):
         raise Refused(400, cannot_edit(root))
     instruction = instruction.strip()
+    if model != "flux":
+        return queue_redraw(root, instruction, quality, mask, model, strength)
     if not instruction and not mask:
         raise Refused(400, "Describe the edit, or paint over something to remove it.")
     runs_at = models.offered_quality("flux", quality)  # every Edit is made by FLUX Klein, whichever Model made the picture
@@ -44,6 +56,27 @@ def queue_edit(job_id, instruction, quality, mask):
     if mask:
         params["mask"] = library.save_mask(mask)
     return enqueue("image", params, -1, resolve("image", params), changes=changes)
+
+
+def queue_redraw(root, words, quality, mask, model, strength):
+    """An Edit drawn by a Model that reads text only: it starts from the picture and redraws all of it by strength,
+    toward the picture's own prompt with these words in front. It cannot change one part and keep the rest exactly,
+    which is FLUX Klein's kind of Edit. Where the Model can follow pictures (flux.likeness_ready), the redraw is held to
+    the picture's outlines and its look."""
+    if mask:
+        name = models.MODELS[model]["name"] if models.known("image", model) else "That Model"
+        raise Refused(400, f"{name} redraws the whole picture, so it cannot change one painted part. Use FLUX Klein for that.")
+    low, high = REDRAW_RANGE
+    if not low <= float(strength) <= high:
+        raise Refused(400, f"Redraw is from {low} (a light touch) to {high} (nearly a new picture).")
+    source = str(IMAGE_DIR / root["result"]["file"])
+    was = (root.get("run") or {}).get("prompt") or (root.get("params") or {}).get("prompt") or ""
+    prompt = ". ".join(x.strip().rstrip(".") for x in (words, was) if x.strip()) or "the same picture"
+    params = {"prompt": prompt, "size": shape_of(source), "quality": quality, "model": model, "seed": -1, "refs": [],
+              "over": source, "strength": float(strength), "likeness": [source], "edit_of": root["id"],
+              "instruction": words or f"Redrawn by {models.MODELS[model]['name'] if models.known('image', model) else model}"}
+    params, changes = models.admit("image", params)
+    return enqueue("image", params, -1, {"prompt": prompt, "refs": []}, changes=changes)
 
 
 def set_version(root, idx):
