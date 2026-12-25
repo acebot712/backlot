@@ -255,7 +255,8 @@ def clean_brief(d, prompt=""):
         seconds = None
     shape = said["shape"] or (d.get("shape") if d.get("shape") in SHAPES else None)
     brief = {"seconds": min(MAX_SECONDS, max(MIN_SECONDS, seconds)) if seconds else None, "shape": shape,
-             "one_moment": said["one_moment"] or d.get("one_moment") is True}
+             "one_moment": said["one_moment"] or d.get("one_moment") is True,
+             "one_moment_stated": said["one_moment"]}  # said outright ("one continuous shot"), not the planner's reading
     for _, key in STATED:
         brief[key] = text(d.get(key), 200)
     for key in ("medium", "look"):  # a statement of style: a studio's name in it is that studio's style
@@ -533,8 +534,11 @@ def use_given_places(outline, names):
 
 
 def is_one_shot(brief, seconds, video_model):
-    """Whether a Film is planned as one Shot: the prompt is one moment, and its video Model makes a clip that long."""
-    return brief["one_moment"] and seconds <= models.can("video", video_model)["max_seconds"]
+    """Whether a Film is planned as one Shot: the prompt is one moment, and its video Model makes a clip that long.
+    A prompt that says so outright gets its one Shot at any length the Model makes. One the planner only reads as one
+    moment gets it up to SHOT_MAX seconds: longer than that, one clip does not carry out its beats, and Shots do."""
+    fits = seconds <= models.can("video", video_model)["max_seconds"]
+    return bool(brief["one_moment"] and fits and (brief.get("one_moment_stated") or seconds <= SHOT_MAX))
 
 
 def one_shot(job, idea, seconds, size, brief, given, objects, own_places):

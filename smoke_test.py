@@ -897,12 +897,17 @@ def fake_one(job, req, what):
     return {"raw": json.dumps(reply)}
 outline.ask = fake_one
 n1 = len(sent)
-m = outline.run_outline({"id": "m", "seed": 1, "params": {"prompt": "a 12 second film: a fox lifts a lantern", "seconds": None, "size": None, "video_model": "ltx"}})
+m = outline.run_outline({"id": "m", "seed": 1, "params": {"prompt": "a 12 second film in one continuous shot: a fox lifts a lantern", "seconds": None, "size": None, "video_model": "ltx"}})
 one_calls = len(sent) - n1
+def guessed(prompt):  # the planner says one moment; the prompt does not
+    n = len(sent)
+    r = outline.run_outline({"id": "g", "seed": 1, "params": {"prompt": prompt, "seconds": None, "size": None, "video_model": "ltx"}})
+    return [len([x for x in sent[n:] if "YOUR LAST PLAN BROKE" not in x["brief"]]), r["seconds"], any('"logline"' in x["system"] and '"shot"' not in x["system"] for x in sent[n:])]
+guess = [guessed("a 12 second film: a fox lifts a lantern"), guessed("a 5 second film: a fox lifts a lantern"), guessed("a fox lifts a lantern")]
 n2 = len(sent)
 w = outline.run_outline({"id": "w", "seed": 1, "params": {"prompt": "a 12 second film: a fox lifts a lantern", "seconds": None, "size": None, "video_model": "wan"}})
 d = outline.describe_style
-print("RESULT " + json.dumps({"one": {"calls": one_calls, "seconds": m["seconds"], "scenes": len(m["outline"]["scenes"]),
+print("RESULT " + json.dumps({"guess": guess, "one": {"calls": one_calls, "seconds": m["seconds"], "scenes": len(m["outline"]["scenes"]),
                                       "shots": m["outline"]["scenes"][0]["shots"], "place": m["outline"]["places"][0]["name"],
                                       "said": [outline.stated(x)["one_moment"] for x in ("one continuous shot of a fox", "a single take, 8 seconds", "filmed in one take", "a fox has one shot at the prize, then fails",
                                                                                       "the hunter fires a single shot", "a single shot of espresso", "a story in three scenes")],
@@ -946,6 +951,8 @@ print("RESULT " + json.dumps({"one": {"calls": one_calls, "seconds": m["seconds"
                   and "GIVEN PLACES: Harbor" in own.get("asked", "")
                   and own.get("named") == [["Harbor"], "a snowy pine forest", ["Kit", "Lamp"]]
                   and "Lamp (object): an existing object with its own reference picture" in own.get("lines", ""), json.dumps(own)[:700]),
+            check("outline: a prompt the planner only takes for one moment is one Shot up to 5 seconds, and a story of Shots when longer",
+                  o.get("guess") == [[3, 12, True], [2, 5, False], [2, 5, False]], json.dumps(o.get("guess"))),
             check("outline: one moment is planned as one Shot in a single call, as long as the video Model allows",
                   one.get("calls") == 2 and (one.get("seconds"), one.get("scenes"), len(one.get("shots") or [])) == (12, 1, 1)
                   and one["shots"][0]["seconds"] == 12 and one["shots"][0]["end"] == "The lantern glows." and one.get("place") == "Forest"

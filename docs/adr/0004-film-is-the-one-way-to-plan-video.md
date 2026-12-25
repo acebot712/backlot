@@ -7,7 +7,7 @@ The Creator wants making a film to take one good prompt and nothing else: state 
 So Film does what Director did, and Director's tab is gone from the composer:
 
 - The planner first reads the prompt for what the Creator stated and keeps it; a setting the Creator makes still wins.
-- A prompt that is one moment becomes a Film of one Shot, planned with Director's staging rules and as long as the video Model allows.
+- A prompt that is one moment becomes a Film of one Shot, planned with Director's staging rules and as long as the video Model allows. Narrowed on 2026-12-24: that holds at any length only when the prompt says so outright ("one continuous shot"). When the planner only reads the prompt as one moment, it is one Shot up to 5 seconds and a story of Shots when longer. Two real Films showed why: a 12 second Shot with five timed beats (a woman makes tea) and an 8 second one (a fox and a lantern) did not carry out their beats, where Shots of one action each did.
 - Saved characters, locations and props all join a Film with their own pictures.
 - At the Storyboard the Creator can change a Shot's frames, action, camera move and length, take a Shot again, or make it longer.
 - A Film can be in any medium. A studio named for its style is read as a style only.
