@@ -28,3 +28,9 @@ The smoke test runs Backlot in test mode: a separate server with its own empty l
 ## Reporting bugs
 
 Use the bug report template. Include your Mac model and memory, macOS version, what you did, and the relevant lines from the studio log.
+
+A security problem is not a bug report: do not open a public issue for it. [SECURITY.md](SECURITY.md) says how to report one privately.
+
+## How we treat each other
+
+Everyone taking part is expected to follow the [code of conduct](CODE_OF_CONDUCT.md).
