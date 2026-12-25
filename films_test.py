@@ -1,6 +1,10 @@
 """Tests for Films without a server: a Film that fails, the Outline written from canned planner replies, and the rules
 a plan is checked by (studio/films.py, studio/outline.py). This Python, with a state folder of its own; nothing rendered.
 
+The scenarios in this file share one Python process, in the order run() lists them. Each sets every module attribute it
+uses before it uses it (a stand-in for the planner, for saving, for the Job store), and must not count on one an earlier
+scenario left behind or put back.
+
 Run on its own: uv run python films_test.py
 smoke_test.py also runs these checks.
 """

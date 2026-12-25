@@ -1,6 +1,10 @@
 """Tests for the queue (studio/jobs.py): the order waiting Jobs run in, a Job whose Model is missing, and who is told
 when a Job ends. Made-up Jobs in this Python, with a state folder of its own: no server, nothing rendered.
 
+The scenarios in this file share one Python process, in the order run() lists them. Each sets every module attribute it
+uses before it uses it (a stand-in for the planner, for saving, for the Job store), and must not count on one an earlier
+scenario left behind or put back.
+
 Run on its own: uv run python queue_test.py
 smoke_test.py also runs these checks.
 """
