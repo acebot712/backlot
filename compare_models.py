@@ -10,7 +10,12 @@ The Jobs go through Backlot's queue like any others and show there as one Workfl
 photorealistic models first, so each model loads once. Run it again later with the same settings and it draws only what
 is missing: prompts you added to the file, models that are new, pictures that failed (it remembers the rest in a .json
 file beside the page). A model left out with --without stays out of that comparison until it is named with --models.
-If a file with the page's name ending .verdict.json sits beside it, the page ends with a Verdict table: who to keep. The page is written next to the prompts file (or to --out)
+If a file with the page's name ending .verdict.json sits beside it, the page ends with a Verdict table: who to keep.
+
+Video models are compared with --video, after the image comparison of the same prompts file: every prompt's picture
+from that comparison becomes the start frame of its clips, or the reference picture for a model that takes one, and the
+clips go on a second page (the prompts file's name with -video.html):
+     python3 compare_models.py my-prompts.txt --video --without ltx The page is written next to the prompts file (or to --out)
 opens in your browser, and fills in by itself as pictures finish. It shows the pictures from the running Backlot, so open it while
 Backlot is running. The prompts are written into the page: keep both files out of anything you publish.
 
@@ -50,13 +55,15 @@ STYLES = {"anime": "Anime", "photos": "Photoreal"}  # what a model draws (its "c
 
 
 def style_of(model):
-    """What a model is meant for: Anime, Photoreal, or Any style for one that draws every Look."""
+    """What a model is meant for: Anime, Photoreal, or Any style for one that draws every Look; a video model is Video."""
+    if "sound" in (model.get("can") or {}):  # only a video model says whether it has sound
+        return "Video"
     return STYLES.get((model.get("can") or {}).get("draws"), "Any style")
 
 
 def by_style(models):
     """Models of one style side by side, so like is compared with like."""
-    order = ["Photoreal", "Anime", "Any style"]  # photorealistic models are drawn, and shown, first
+    order = ["Photoreal", "Anime", "Any style", "Video"]  # photorealistic models are drawn, and shown, first
     return sorted(models, key=lambda m: order.index(style_of(m)))
 
 
@@ -79,8 +86,10 @@ def page(title, prompts, models, cells, base, left=0, run="", verdict=None):
         for m in models:
             c = cells.get((m["id"], i), {})
             if c.get("file"):
-                src = html.escape(f"{base}/files/images/{c['file']}")
-                body = (f"<a href=\"{src}\"><img src=\"{src}\"></a><div class=\"t\">{c['seconds']:.0f} s "
+                clip = c["file"].endswith(".mp4")
+                src = html.escape(f"{base}/files/{'videos' if clip else 'images'}/{c['file']}")
+                shown = f"<video src=\"{src}\" controls loop preload=\"metadata\"></video>" if clip else f"<a href=\"{src}\"><img src=\"{src}\"></a>"
+                body = (f"{shown}<div class=\"t\">{c['seconds']:.0f} s "
                         f"<button data-row=\"{row_key(prompt)}|{style_of(m)}\" data-model=\"{html.escape(m['id'])}\">Mark as best {style_of(m).lower()}</button></div>")
             else:
                 body = f"<div class=\"t\">{html.escape(c.get('note', 'waiting'))}</div>"
@@ -99,7 +108,7 @@ def page(title, prompts, models, cells, base, left=0, run="", verdict=None):
 <style>body{{font:14px system-ui;background:#111;color:#ddd;margin:16px}}table{{border-collapse:collapse}}
 h1{{font-size:28px;margin:0 0 12px 0}}h2{{font-size:21px;margin:32px 0 8px 0}}
 th,td{{border:1px solid #333;padding:6px;vertical-align:top;color:#ddd;background:#111}}th.p{{max-width:260px;text-align:left;font-weight:400}}
-img{{max-width:420px;max-height:420px;display:block}}.t{{color:#bbb;padding-top:4px}}a{{color:#9cf}}
+img,video{{max-width:420px;max-height:420px;display:block}}.t{{color:#bbb;padding-top:4px}}a{{color:#9cf}}
 button{{font:inherit;margin-left:8px;padding:2px 8px;background:#222;color:#ddd;border:1px solid #666;border-radius:4px;cursor:pointer}}
 td.best{{outline:3px solid #fc3;outline-offset:-3px}}td.best button{{background:#fc3;color:#111;border-color:#fc3}}
 .n{{font-weight:400;color:#fc3;min-height:1.2em}}.e{{font-weight:400;color:#bbb}}
@@ -198,6 +207,15 @@ def main():
     ap.add_argument("--out", help="the page to write (default: the prompts file with .html)")
     ap.add_argument("--no-open", action="store_true", help="do not open the page in the browser")
     ap.add_argument("--page-only", action="store_true", help="write the page again from what is already drawn; draw nothing")
+    ap.add_argument("--limit", type=int, default=0, help="use only the first N prompts of the file (clips are slow)")
+    ap.add_argument("--video", action="store_true", help="compare the video models: each prompt's picture from the image "
+                    "comparison becomes the start frame, or the reference for a model that takes one")
+    ap.add_argument("--frames-from", default="", help="with --video: the image model whose pictures are used (default: "
+                    "the first model in the image comparison that has a picture for every prompt)")
+    ap.add_argument("--frames-dir", default="", help="with --video: the folder those pictures are in (default: Backlot's own)")
+    ap.add_argument("--seconds", default="3", help="with --video: the length of each clip (default 3)")
+    ap.add_argument("--res", default="320p", help="with --video: the clip size (default 320p, the Draft size)")
+    ap.add_argument("--video-quality", default="draft", choices=["draft", "final"], help="with --video (default draft)")
     a = ap.parse_args()
 
     base = f"http://127.0.0.1:{a.port}"
@@ -206,8 +224,10 @@ def main():
     prompts = read_prompts(a.prompts)
     if not prompts:
         sys.exit("No prompts in that file.")
+    if a.limit > 0:
+        prompts = prompts[:a.limit]
     try:
-        offered = call(base, "/api/options")["image_models"]
+        offered = call(base, "/api/options")["video_models" if a.video else "image_models"]
     except (urllib.error.URLError, OSError):
         sys.exit(f"Backlot is not answering on port {a.port}. Start it with: backlot")
     by_id = {m["id"]: m for m in offered}
@@ -222,11 +242,31 @@ def main():
     if len(prompts) * len(models) > MOST:
         sys.exit(f"That is {len(prompts) * len(models)} pictures; one comparison holds at most {MOST}. Use fewer prompts or models.")
 
-    out = Path(a.out) if a.out else Path(a.prompts).with_suffix(".html")
+    stem = Path(a.prompts).with_suffix("")
+    out = Path(a.out) if a.out else Path(f"{stem}-video.html") if a.video else Path(f"{stem}.html")
+    # A video comparison starts each clip from that prompt's picture in the image comparison (its memory file).
+    frames = {}
+    if a.video:
+        try:
+            drawn_by = json.loads(Path(f"{stem}.json").read_text(encoding="utf-8")).get("pictures") or {}
+        except (OSError, ValueError):
+            drawn_by = {}
+        have = {m: {p: c["file"] for p, c in cells.items() if c.get("file")} for m, cells in drawn_by.items()}
+        source = a.frames_from or next((m for m, got in have.items() if all(p in got for p in prompts)), "")
+        if source not in have:
+            sys.exit("A video comparison needs the pictures of an image comparison of the same prompts file. Run this "
+                     "without --video first" + (f", or name another model than {a.frames_from} with --frames-from." if a.frames_from else "."))
+        try:  # where Backlot keeps its pictures (config.json beside this script, else the default folder)
+            images = json.loads((Path(__file__).resolve().parent / "config.json").read_text(encoding="utf-8")).get("images", "library/images")
+        except (OSError, ValueError):
+            images = "library/images"
+        images = Path(a.frames_dir).resolve() if a.frames_dir else (Path(__file__).resolve().parent / images).resolve()
+        frames = {p: str(images / name) for p, name in have[source].items()}
     # What earlier runs with the same settings drew is kept, by model and by prompt, in a file beside the page. So a later
     # run draws only what is missing: new prompts, new models, and pictures that failed.
     memory = out.with_suffix(".json")
-    settings = {"seed": a.seed, "size": a.size, "quality": a.quality}
+    settings = ({"seed": a.seed, "size": a.size, "quality": a.video_quality, "seconds": a.seconds, "res": a.res}
+                if a.video else {"seed": a.seed, "size": a.size, "quality": a.quality})
     kept = {}
     if memory.is_file():
         try:
@@ -268,7 +308,7 @@ def main():
         memory.write_text(json.dumps({**settings, "run": run, "without": sorted(left_out), "pictures": pictures}), encoding="utf-8")
 
     save(total)
-    print(f"{total} pictures to make with {len(todo)} models, {len(shown)} models on the page. Page: {out.resolve()}")
+    print(f"{total} {'clips' if a.video else 'pictures'} to make with {len(todo)} models, {len(shown)} models on the page. Page: {out.resolve()}")
     if not a.no_open:
         webbrowser.open(out.resolve().as_uri())
     # One model at a time, so the order here is the order they are drawn in whatever else the queue holds.
@@ -278,8 +318,15 @@ def main():
             body = {"prompt": prompts[i], "model": m["id"], "seed": a.seed, "size": a.size, "quality": a.quality,
                     "workflow": {"id": run, "name": f"Compare {Path(a.prompts).stem}"[:80], "step": f"{m['name']} {i + 1}"[:80],
                                  "group": m["name"][:80]}}
+            if a.video:
+                body.update(quality=a.video_quality, seconds=a.seconds, res=a.res)
+                picture, can = frames.get(prompts[i]), m.get("can") or {}
+                if picture and can.get("start"):
+                    body["image"] = picture  # the clip begins on the picture
+                elif picture and can.get("look"):
+                    body["look_image"] = picture  # the clip is made to match the picture
             try:
-                waiting[call(base, "/api/image", body)[0]["id"]] = i
+                waiting[call(base, "/api/video" if a.video else "/api/image", body)[0]["id"]] = i
             except urllib.error.HTTPError as e:  # this model does not take this prompt or setting: say why in its cell
                 try:
                     why = json.loads(e.read()).get("detail", "")
