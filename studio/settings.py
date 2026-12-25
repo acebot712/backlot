@@ -11,7 +11,9 @@ APP_DIR = Path(__file__).resolve().parent.parent  # this repo (Backlot's folder)
 TEST_MODE = os.environ.get("STUDIO_TEST") == "1"
 NAME = "Backlot"
 PORT = int(os.environ.get("STUDIO_TEST_PORT", "8766")) if TEST_MODE else int(os.environ.get("BACKLOT_PORT", "8765"))
-TEST_DIR = APP_DIR / ".test"
+# STUDIO_TEST_DIR (test mode only): another folder for that state, so a test that runs in its own Python (queue_test.py and
+# the like) keeps its own and never shares .test/ with a test server or another test.
+TEST_DIR = Path(os.environ["STUDIO_TEST_DIR"]) if TEST_MODE and os.environ.get("STUDIO_TEST_DIR") else APP_DIR / ".test"
 CONFIG_FILE = (TEST_DIR if TEST_MODE else APP_DIR) / "config.json"
 CFG = config.load(CONFIG_FILE, migrate=not TEST_MODE)
 LIBRARY_DIR = CFG["library"]
