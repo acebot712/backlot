@@ -116,6 +116,47 @@ def wan_graph(p, seed, prompt, start_name, end_name=None, prefix="wan/studio"):
     return g
 
 
+def wan_chain_graph(p, seed, prompts, start_name, end_names, prefix="wan/studio"):
+    """A chained clip in one graph: the first part as wan_graph makes it, then each further part starting on the last
+    frame of the part before and, where it has one, arriving at its own end frame. Joined in the graph, so the frame a
+    part starts on appears once. prompts and end_names run in step, one for each part (an end name may be None).
+
+    Tried on DaSiWa at the Draft size, three parts of five seconds (2026-12-26): each beat was followed, the change at
+    a join was smaller than the motion around it, and face and colour held. Stable Video Infinity's add-ons, meant for
+    this, were tried the same day and left out: on DaSiWa they burned the colour in and froze the pose."""
+    g = wan_graph(p, seed, prompts[0], start_name, end_names[0], prefix)
+    length = g["i2v"]["inputs"]["length"]
+    whole = ["dec", 0]
+    for i in range(1, len(prompts)):
+        g[f"tail{i}"] = {"class_type": "ImageFromBatch", "inputs": {"image": ["dec" if i == 1 else f"dec{i - 1}", 0], "batch_index": length - 1, "length": 1}}
+        g[f"pos{i}"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["clip", 0], "text": prompts[i]}}
+        g[f"i2v{i}"] = {"class_type": "WanFirstLastFrameToVideo" if end_names[i] else "WanImageToVideo", "inputs": {
+            **g["i2v"]["inputs"], "positive": [f"pos{i}", 0], "start_image": [f"tail{i}", 0]}}
+        g[f"i2v{i}"]["inputs"].pop("end_image", None)
+        if end_names[i]:
+            g[f"end{i}"] = {"class_type": "LoadImage", "inputs": {"image": end_names[i]}}
+            g[f"i2v{i}"]["inputs"]["end_image"] = [f"end{i}", 0]
+        g[f"h{i}"] = {"class_type": "KSamplerAdvanced", "inputs": {
+            **g["h"]["inputs"], "positive": [f"i2v{i}", 0], "negative": [f"i2v{i}", 1], "latent_image": [f"i2v{i}", 2], "noise_seed": seed + i}}
+        g[f"l{i}"] = {"class_type": "KSamplerAdvanced", "inputs": {
+            **g["l"]["inputs"], "positive": [f"i2v{i}", 0], "negative": [f"i2v{i}", 1], "latent_image": [f"h{i}", 0], "noise_seed": seed + i}}
+        g[f"dec{i}"] = {"class_type": "VAEDecode", "inputs": {"samples": [f"l{i}", 0], "vae": ["vae", 0]}}
+        g[f"new{i}"] = {"class_type": "ImageFromBatch", "inputs": {"image": [f"dec{i}", 0], "batch_index": 1, "length": length - 1}}
+        g[f"join{i}"] = {"class_type": "ImageBatch", "inputs": {"image1": whole, "image2": [f"new{i}", 0]}}
+        whole = [f"join{i}", 0]
+    g["vid"]["inputs"]["images"] = whole
+    return g
+
+
+def chain_progress(node, value, top, parts):
+    """Where a chained clip is, from the sampler that is running: (fraction of the whole, part number, "Motion" or
+    "Detail"), or None for another node. Each part is 45% motion, 45% detail, and the rest decoding."""
+    if node[:1] not in ("h", "l") or (node[1:] and not node[1:].isdigit()):
+        return None
+    part = int(node[1:] or 0)
+    return (part + (0.45 if node[0] == "l" else 0.0) + 0.45 * value / top) / parts, part + 1, "Motion" if node[0] == "h" else "Detail"
+
+
 def saved_video(history):
     """The file SaveVideo wrote, from a finished prompt's history entry: its path under ComfyUI's output folder."""
     for out in history["outputs"].values():
@@ -137,8 +178,15 @@ def run_video(job, p=None, run=None, label="", span=(0.0, 1.0)):
         update(job["id"], stage=f"{label}Uploading the start frame")
     start = comfy_upload(p["image"]) if p.get("image") else None
     end = comfy_upload(p["end_image"]) if p.get("end_image") else None
+    beats = p.get("beats") or []
+    beat_ends = [comfy_upload(b["end_image"]) if b.get("end_image") else None for b in beats]
 
     def progress(node, value, top):
+        if beats:  # a chained clip: the same two experts for each part in turn
+            at = chain_progress(node, value, top, 1 + len(beats))
+            if at:
+                update(job["id"], progress=lo + (hi - lo) * at[0], stage=f"{label}Part {at[1]} of {1 + len(beats)}: {at[2]}, step {value}/{top}")
+            return
         if node in ("h", "l"):  # the 14B: each expert is about 45% of the time, decoding the rest
             frac = (0.45 if node == "l" else 0.0) + 0.45 * value / top
             name = "Motion" if node == "h" else "Detail"
@@ -149,6 +197,8 @@ def run_video(job, p=None, run=None, label="", span=(0.0, 1.0)):
     prefix = f"wan/studio_{job['id'][:6]}"
     if p.get("model") == "wan5b":
         graph = wan5b_graph(p, job["seed"], run["prompt"], start, prefix)
+    elif beats:
+        graph = wan_chain_graph(p, job["seed"], [run["prompt"]] + [b["prompt"] for b in beats], start, [end] + beat_ends, prefix)
     else:
         graph = wan_graph(p, job["seed"], run["prompt"], start, end, prefix)
     h = comfy_wait(job, graph, progress, label)

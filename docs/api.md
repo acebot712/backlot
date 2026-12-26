@@ -68,6 +68,27 @@ curl -s -X POST http://127.0.0.1:8765/api/video -H 'content-type: application/js
 | `fps` | 24, 25 or 30 | 24 |
 | `image`, `end_image` | absolute path of a start frame, and of a frame to arrive at | none |
 | `look_image` | absolute path of a look reference that guides without appearing | none |
+| `beats` | more parts after the first, each `{"prompt", "end_image"}`: see below | none |
+
+### A longer clip, part by part
+
+`beats` chains a clip on Wan 2.2 or Wan 2.2 DaSiWa. The request's own `prompt`, `image` and `end_image` are the first
+part; each beat is one more part of `seconds` each, which starts on the last frame of the part before, so the joins are
+smooth. A beat's `prompt` says what happens in it, and its `end_image` (optional) is a picture it should arrive at: an
+anchor that keeps a long clip on its story and stops it drifting. Up to 11 beats.
+
+```bash
+curl -s -X POST http://127.0.0.1:8765/api/video -H 'content-type: application/json' \
+  -d '{"model": "dasiwa", "res": "320p", "size": "3:4", "seconds": "5", "image": "/path/start.png",
+       "prompt": "She smiles and tilts her head.",
+       "beats": [{"prompt": "She runs a hand through her hair and looks away."},
+                 {"prompt": "She turns back and blows a kiss.", "end_image": "/path/kiss.png"}]}'
+```
+
+It is one Job and one video. Its `stage` names the part being made ("Part 2 of 3: Motion, step 1/2"), its `progress`
+runs across all the parts, and its expected time counts every part. Another Model answers 400 with the sentence that
+says which Models chain. A part is made without seeing the parts before it, beyond the frame it starts on, so say in
+each beat what the clip should hold on to (who, where, the light) if it matters.
 
 ## Sound for a finished clip
 

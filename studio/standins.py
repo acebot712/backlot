@@ -37,10 +37,10 @@ def run_video(job, p=None, run=None, label="", span=(0.0, 1.0)):
     run = run or job_run(job, p, "video")
     if FAIL_VIDEO in run["prompt"]:  # lets a test fail the video step after the frames are done
         raise RuntimeError("Test video failure.")
-    secs = 2 if p["seconds"] == "auto" else float(p["seconds"])
+    secs = (2 if p["seconds"] == "auto" else float(p["seconds"])) * (1 + len(p.get("beats") or []))  # a chained clip: every part
     W, H = video_dims(p)
     fps = video_fps(p)
-    record_inputs(job, label, {"prompt": run["prompt"], "start_image": p.get("image"), "end_image": p.get("end_image"),
+    record_inputs(job, label, {"prompt": run["prompt"], "start_image": p.get("image"), "end_image": p.get("end_image"), "beats": p.get("beats") or [],
                                "refs": list(run["guides"]), "seconds": p["seconds"], "frames": video_frames(p["seconds"], fps),
                                "fps": fps, "width": W, "height": H})
     name = f"test_{job['id'][:6]}.mp4"

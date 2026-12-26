@@ -10,11 +10,38 @@ from pathlib import Path
 from . import library, models
 from .errors import Refused
 from .jobs import enqueue
-from .presets import check_image_settings, check_video_settings, resolve
+from .presets import PROMPT_MAX, check_image_settings, check_video_settings, resolve
 
 COUNT = (1, 4)  # how many Generations one request can ask for
+MAX_BEATS = 11  # with the first part, a clip of twelve parts: a minute at five seconds each
 # the pictures a request can name, with the sentence for one that is not there
 PICTURES = {"video": (("image", "Start image"), ("end_image", "End frame"), ("look_image", "Look reference"))}
+
+
+def check_beats(params):
+    """A chained clip: more parts after the first, each starting on the last frame of the part before, each with its
+    own words and, if wanted, a picture to arrive at. Returns the beats as the runner takes them."""
+    from .elements import plain_names  # here, not at the top, as in presets.resolve
+    beats = params.get("beats") or []
+    if not beats:
+        return []
+    m = models.MODELS.get(params.get("model") or models.DEFAULT["video"], {})
+    can = models.can("video", params.get("model"))
+    if m.get("runner") != "wan" or can.get("start") != "required" or not can.get("end"):
+        raise Refused(400, "Beats chain a clip part by part, which Wan 2.2 and Wan 2.2 DaSiWa do. Choose one of them, or leave the beats out.")
+    if len(beats) > MAX_BEATS:
+        raise Refused(400, f"A clip takes up to {MAX_BEATS} beats after its first part.")
+    out = []
+    for n, b in enumerate(beats, 2):
+        words = (b.get("prompt") or "").strip()
+        if not words:
+            raise Refused(400, f"Part {n} has no prompt: say what happens in it.")
+        if len(words) > PROMPT_MAX:
+            raise Refused(400, f"Part {n}'s prompt is too long.")
+        if b.get("end_image") and not Path(b["end_image"]).is_file():
+            raise Refused(400, f"Part {n}'s end frame was not found.")
+        out.append({"prompt": plain_names(words), "end_image": b.get("end_image") or None})
+    return out
 
 
 def make(kind, settings, count=1, workflow=None, collections=None):
@@ -40,6 +67,8 @@ def make(kind, settings, count=1, workflow=None, collections=None):
     for key, label in PICTURES.get(kind, ()):
         if params.get(key) and not Path(params[key]).is_file():
             raise Refused(400, f"{label} not found.")
+    if kind == "video":
+        params["beats"] = check_beats(params)
     run, seed = resolve(kind, params), params.get("seed", -1)
     return [library.filed(enqueue(kind, params, seed + i if seed >= 0 else -1, run, workflow=workflow, changes=changes), collections)
             for i in range(count)]

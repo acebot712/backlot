@@ -41,6 +41,11 @@ class ImageReq(Presets):
     collections: list[str] = []  # Collections the new Generation goes into as it is queued
 
 
+class Beat(BaseModel):
+    prompt: str  # what happens in this part of the clip
+    end_image: str | None = None  # a picture this part should arrive at (an anchor), as an absolute path
+
+
 class VideoReq(Presets):
     prompt: str
     size: str = "16:9"  # aspect ratio
@@ -55,6 +60,7 @@ class VideoReq(Presets):
     end_image: str | None = None  # last frame the video should arrive at
     look_image: str | None = None  # look/identity reference, guides without being shown
     sound: bool = False  # a clip from a Model with no sound is given a soundtrack made from its picture once it is done (MMAudio)
+    beats: list[Beat] = []  # more parts, each `seconds` long and starting on the last frame of the part before (Wan 2.2 and DaSiWa)
     workflow: Workflow | None = None
     collections: list[str] = []  # Collections the new Generation goes into as it is queued
 

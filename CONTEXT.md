@@ -76,6 +76,10 @@ _Avoid_: Inpaint, mask edit, point edit
 Making an existing video longer from its last moment, keeping what is already there.
 _Avoid_: Continue, outpaint (that is for images)
 
+**Beat**:
+One further part of a video asked for in one request: what happens in it, and optionally a picture it arrives at. Each Beat starts on the last frame of the part before it, and the parts come out as one video from one Job. Extend adds to a video that is finished; Beats are planned before any of it is made.
+_Avoid_: segment, chunk, chapter
+
 **Add sound**:
 Giving a finished video (a clip, or a Film of up to 30 seconds) a soundtrack made from its own picture, as a new Generation with the same picture; the source keeps what it had.
 _Avoid_: Foley, dub, soundtrack generation, video-to-audio

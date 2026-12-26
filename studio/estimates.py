@@ -41,7 +41,8 @@ def video_work(p):
     """Pixels times frames: what a video's time grows with."""
     w, h = VIDEO_SIZES.get(p.get("res") or "720p", VIDEO_SIZES["720p"])
     fps = int(p.get("fps") or 24)
-    return w * h * (max(1, round(_seconds(p) * fps / 8)) * 8 + 1)
+    parts = 1 + len(p.get("beats") or [])  # a chained clip is that many clips made one after another
+    return w * h * (max(1, round(_seconds(p) * fps / 8)) * 8 + 1) * parts
 
 
 def _clip(model, quality, work):
