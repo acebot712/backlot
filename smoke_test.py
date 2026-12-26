@@ -1660,6 +1660,10 @@ def main():
         results.append(check("an address that does not exist says where the guide is", code == 404 and "/api/help" in (detail or ""), str(detail)))
         api = call("/openapi.json")
         shapes = api["components"]["schemas"]
+        import tomllib
+        released = tomllib.loads((APP / "pyproject.toml").read_text())["project"]["version"]
+        results.append(check("the schema says which version is running", api["info"]["version"] == released,
+                             f"{api['info']['version']} != {released}"))
         results.append(check("the schema names the allowed values, the Job and what the main routes answer",
                              shapes["SceneShotReq"]["properties"]["join"]["enum"] == ["cut", "continue"]
                              and "ref" in shapes["ImageReq"]["properties"]["size"]["enum"]

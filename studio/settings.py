@@ -1,5 +1,6 @@
 """Where everything lives: the config file, test mode, the port and Backlot's folders."""
 import os
+import tomllib
 from pathlib import Path
 
 import config
@@ -10,6 +11,18 @@ APP_DIR = Path(__file__).resolve().parent.parent  # this repo (Backlot's folder)
 # with every location under .test/, so it never reads or writes the real Library or outputs.
 TEST_MODE = os.environ.get("STUDIO_TEST") == "1"
 NAME = "Backlot"
+
+
+def installed_version():
+    """This copy's version, from pyproject.toml beside the code: `backlot update` changes that file, where the version
+    recorded when the command was installed would stay at the first one."""
+    try:
+        return tomllib.loads((APP_DIR / "pyproject.toml").read_text())["project"]["version"]
+    except (OSError, KeyError, ValueError):
+        return "unknown"
+
+
+VERSION = installed_version()
 PORT = int(os.environ.get("STUDIO_TEST_PORT", "8766")) if TEST_MODE else int(os.environ.get("BACKLOT_PORT", "8765"))
 # STUDIO_TEST_DIR (test mode only): another folder for that state, so a test that runs in its own Python (queue_test.py and
 # the like) keeps its own and never shares .test/ with a test server or another test.

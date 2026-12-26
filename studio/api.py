@@ -20,9 +20,9 @@ from .presets import (ASPECTS, CAMERAS, CLIP_SECONDS, COLORS, GENRES, IMAGE_SIZE
 from .schemas import (CollectionRename, CollectionsReq, DirectorReq, EditReq, ElementChange, ElementReq, EnhanceReq, ExtendReq,
                       FilmExtendReq, FilmPartReq, FilmRedrawReq, FilmReq, FilmScriptReq, FilmShotReq, FilmTakeReq, ImageReq, RecipeReq, RenderReq,
                       SceneNameReq, SceneOrderReq, SceneReplaceReq, SceneReq, SceneShotReq, SoundReq, VideoReq, EstimateReq)
-from .settings import IMAGE_DIR, NAME, PORT, STATIC, TEST_MODE, UPLOAD_DIR, VIDEO_DIR
+from .settings import IMAGE_DIR, NAME, PORT, STATIC, TEST_MODE, UPLOAD_DIR, VERSION, VIDEO_DIR
 
-app = FastAPI(title=NAME)
+app = FastAPI(title=NAME, version=VERSION)
 
 
 @app.exception_handler(Refused)
