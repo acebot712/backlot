@@ -54,5 +54,15 @@ def run_assemble(job, x264_preset="medium"):
         raise RuntimeError("Cancelled")
     if proc.returncode != 0 or not out.exists():
         raise RuntimeError(f"Assembling the Scene failed (exit {proc.returncode}).\n{err[-800:]}")
+    stems = {}
+    if p.get("layers"):  # a Film whose clips are silent: its sound is mixed from layers, each kept beside it as a stem
+        from . import mix  # only a Film with layers needs it
+        update(job["id"], progress=0.9, stage="Mixing the sound")
+        silent = out.with_name(out.stem + ".picture.mp4")
+        out.rename(silent)
+        try:
+            stems = mix.layer(silent, p["layers"], out)
+        finally:
+            silent.unlink(missing_ok=True)
     update(job["id"], progress=1.0, stage="Assembled")
-    return dict(media.video_result(name), scene=p["scene_id"], seconds=round(total, 3))
+    return dict(media.video_result(name), scene=p["scene_id"], seconds=round(total, 3), **({"stems": stems} if stems else {}))

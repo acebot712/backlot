@@ -108,8 +108,15 @@ class FilmReq(BaseModel):
     image_model: str = "flux"  # draws the cast and place pictures; every Shot's frames are FLUX Klein's, drawn from those
     redraw: float = 0  # with another image_model: that Model redraws each Shot frame over FLUX Klein's by this much (0: not at all)
     auto: bool = False  # render straight through, with no pause at the Storyboard
-    sound: bool = True  # a Film whose video Model is silent gets a soundtrack made from its picture (MMAudio), up to 30 s
+    sound: bool = True  # a Film whose video Model is silent gets sound mixed from layers (MMAudio): effects for each Shot, ambience for each scene
     collections: list[str] = []  # Collections every Generation of the Film goes into
+    script: bool = False  # wait once the Outline is written, for the Creator to read, change and approve it before anything is drawn
+
+
+class FilmScriptReq(BaseModel):
+    cast: list[dict] = []  # [{"index": 0-based, "spec": the new description}]
+    places: list[dict] = []  # [{"index": 0-based, "spec": the new description}]
+    shots: list[dict] = []  # [{"scene", "shot" (0-based), "start", "action", "end"}]: each of the three optional
 
 
 class FilmRedrawReq(BaseModel):

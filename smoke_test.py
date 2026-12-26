@@ -940,7 +940,7 @@ def film_checks(videos):
         stored = film_rules.film_view(old_film)
         out.append(check("film: a last frame is drawn only for a video model that can end on one, and the Film says whether a Shot can have an ending",
                          "end:0.0" in keys("ltx") and "end:0.0" in keys("wan") and "end:0.0" not in keys("wan5b")
-                         and keys("wan5b") == ["place:0", "start:0.0", "video:0.0", "join", "sound"]
+                         and keys("wan5b") == ["place:0", "start:0.0", "video:0.0", "fx:0.0", "part:0.0-0.0", "amb:0.0-0.0", "join"]
                          and film_rules.takes_end(ending("ltx")) and not film_rules.takes_end(ending("wan5b")) and f.get("can_end") is True
                          and stored["counts"]["frames"] == [0, 1] and stored["scenes"][0]["shots"][0]["end"] == ""
                          and stored["scenes"][0]["shots"][0]["end_state"] is None and stored["can_end"] is False,
@@ -1029,16 +1029,69 @@ def film_checks(videos):
         sf = until(call("/api/films", {"prompt": "a hero finds a lantern", "seconds": 8, "res": "320p", "video_model": "dasiwa", "auto": True,
                                        "collections": ["Smoke films"]})["id"], ("done", "failed"))
         sjobs = [j for j in call("/api/jobs")["jobs"] if (j["params"].get("film") or {}).get("id") == sf["id"]]
-        sjoin, ssound = (next((j for j in sjobs if j["type"] == t), {}) for t in ("assemble", "sound"))
+        sjoin = next((j for j in sjobs if j["type"] == "assemble" and j["params"]["film"]["key"] == "join"), {})
+        sfx = [j for j in sjobs if j["type"] == "sound" and j["params"]["film"]["key"].startswith("fx:")]
+        samb = [j for j in sjobs if j["type"] == "sound" and j["params"]["film"]["key"].startswith("amb:")]
+        sstems = (sjoin.get("result") or {}).get("stems") or {}
+        sfile = Path(tempfile.mkdtemp()) / "film.mp4"
+        if sf.get("video"):
+            sfile.write_bytes(urllib.request.urlopen(BASE + sf["video"], timeout=60).read())
+        sstreams = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", str(sfile)],
+                                  capture_output=True, text=True).stdout.split() if sfile.exists() else []
         quiet = until(call("/api/films", {"prompt": "a hero finds a lantern", "seconds": 8, "res": "320p", "video_model": "dasiwa", "auto": True,
                                           "sound": False})["id"], ("done", "failed"))
         loud = call("/api/films", {"prompt": "a hero finds a lantern", "seconds": 8, "auto": True})  # LTX-2.5 has its own sound
-        out.append(check("film: a Film whose video Model is silent is given one soundtrack after the join, unless that is turned off, and its Generations go into its Collections",
-                         sf["status"] == "done" and sf["sound"] and ssound.get("status") == "done" and ssound["params"]["sound_of"] == sjoin["id"]
-                         and sf["video"].endswith(ssound["result"]["file"]) and sjoin["params"]["film"].get("silent") is True
+        out.append(check("film: a Film whose video Model is silent has its sound mixed from layers when it is joined (effects for each Shot, a bed for each part), with each layer kept as a stem, unless sound is turned off; its Generations go into its Collections",
+                         sf["status"] == "done" and sf["sound"] and len(sfx) == sf["counts"]["shots"] and len(samb) >= 1
+                         and all(j["status"] == "done" and j["params"]["film"].get("silent") for j in sfx + samb)
+                         and all(j["params"]["prompt"] for j in sfx + samb) and "ambience" in samb[0]["params"]["prompt"]
+                         and len(sjoin["params"]["layers"]["fx"]) == len(sfx) and len(sjoin["params"]["layers"]["ambience"]) == len(samb)
+                         and sf["video"].endswith(sjoin["result"]["file"]) and not sjoin["params"]["film"].get("silent")
+                         and set(sstems) == {"effects", "ambience"} and all(Path(v).is_file() for v in sstems.values())
+                         and "audio" in sstreams and "video" in sstreams
                          and all(j.get("collections") == ["Smoke films"] for j in sjobs if j["type"] != "outline") and sf["collections"] == ["Smoke films"]
                          and quiet["status"] == "done" and not quiet["sound"] and not loud["sound"],
-                         json.dumps([sf.get("status"), sf.get("error"), sf.get("sound"), ssound.get("status"), quiet.get("status"), quiet.get("sound"), loud.get("sound")])))
+                         json.dumps([sf.get("status"), sf.get("error"), len(sfx), len(samb), sstems, sstreams, quiet.get("status"), quiet.get("sound"), loud.get("sound")])))
+        call(f"/api/films/{loud['id']}/stop", {})
+        sp = until(call("/api/films", {"prompt": "a hero finds a lantern", "seconds": 8, "script": True, "auto": True})["id"], ("script", "failed"))
+        sp_jobs = [j for j in call("/api/jobs")["jobs"] if (j["params"].get("film") or {}).get("id") == sp["id"] and j["type"] != "outline"]
+        first = sp["scenes"][0]["shots"][0]
+        edited = call(f"/api/films/{sp['id']}/script", {"cast": [{"index": 0, "spec": "a tall hero in a red scarf"}] if sp["cast"] and not sp["cast"][0]["given"] else [],
+                                                       "shots": [{"scene": 0, "shot": 0, "start": "The hero stands at a gate.", "action": "The hero opens the gate."}]})
+        early = http_error(lambda: call(f"/api/films/{sp['id']}/approve", {}))
+        empty = http_error(lambda: call(f"/api/films/{sp['id']}/script", {"shots": [{"scene": 0, "shot": 0, "start": "  "}]}))
+        going = call(f"/api/films/{sp['id']}/script/approve", {})
+        late = http_error(lambda: call(f"/api/films/{sp['id']}/script", {"shots": [{"scene": 0, "shot": 0, "start": "x"}]}))
+        sdone = until(sp["id"], ("done", "failed"))
+        out.append(check("film: a Film asked to wait at its script draws nothing until the script is approved, and takes changes to its words until then",
+                         sp["status"] == "script" and sp_jobs == [] and sp["counts"]["frames"][0] == 0 and first["start"] != "The hero stands at a gate."
+                         and edited["scenes"][0]["shots"][0]["start"] == "The hero stands at a gate." and edited["scenes"][0]["shots"][0]["action"] == "The hero opens the gate."
+                         and (not sp["cast"] or sp["cast"][0]["given"] or edited["cast"][0]["spec"] == "a tall hero in a red scarf")
+                         and early[0] == 400 and "script first" in early[1] and empty[0] == 400 and going["status"] in ("drawing", "review", "rendering", "done")
+                         and late[0] == 400 and sdone["status"] == "done" and sdone["scenes"][0]["shots"][0]["start"] == "The hero stands at a gate.",
+                         json.dumps([sp["status"], len(sp_jobs), early, empty, going.get("status"), late, sdone.get("status"), sdone.get("error")])))
+        # the stand-in planner writes 8 s Films, so a long one is built here and its steps are read
+        from studio import films as fparts
+        shot5 = lambda: {"cast": [], "seconds": 5, "end": ""}
+        longf = {"id": "long", "name": "Long", "status": "rendering", "settings": {"video_model": "dasiwa", "image_model": "flux", "sound": True},
+                 "given": {}, "given_places": {}, "steps": {}, "video": None,
+                 "outline": {"cast": [], "places": [{"name": "P", "spec": "p"}],
+                             "scenes": [{"title": "A", "place": 0, "shots": [shot5() for _ in range(8)]}, {"title": "B", "place": 0, "shots": [shot5() for _ in range(2)]}]}}
+        lsteps = {s["key"]: s for s in fparts.step_list(longf)}
+        cut = fparts.sound_parts(longf)
+        longf["steps"] = {k: {"job": "j", "file": "f", "tries": 1} for k in lsteps}
+        fparts.make_again(longf, ["video:0.7", "join"])
+        left = sorted(k for k in longf["steps"] if k.startswith(("part:", "amb:")))
+        out.append(check("film: a long silent Film gets a bed for each part, a scene or less each, and a remade Shot takes only its own effects and its part's bed with it",
+                         cut == [[f"0.{i}" for i in range(6)], ["0.6", "0.7"], ["1.0", "1.1"]]
+                         and lsteps["part:0.6-0.7"]["deps"] == ["video:0.6", "video:0.7"] and lsteps["amb:0.6-0.7"]["deps"] == ["part:0.6-0.7"]
+                         and lsteps["fx:0.3"]["deps"] == ["video:0.3"]
+                         and [d for d in lsteps["join"]["deps"] if d.startswith("amb:")] == ["amb:0.0-0.5", "amb:0.6-0.7", "amb:1.0-1.1"]
+                         and sum(d.startswith("fx:") for d in lsteps["join"]["deps"]) == 10 and fparts.last_step(longf) == "join"
+                         and left == ["amb:0.0-0.5", "amb:1.0-1.1", "part:0.0-0.5", "part:1.0-1.1"] and "fx:0.7" not in longf["steps"] and "fx:0.6" in longf["steps"]
+                         and fparts.in_part("amb:0.0-0.5", "0.3") and not fparts.in_part("part:0.0-0.5", "0.6")
+                         and fparts.heard({"sound": "a cup set down", "action": "x"}) == "a cup set down" and fparts.heard({"action": "she pours"}) == "she pours",
+                         json.dumps([cut, list(lsteps)[-6:], left])))
         call(f"/api/films/{loud['id']}/stop", {})
         g = call("/api/films", {"prompt": "a second test film", "seconds": 70, "auto": True})
         call(f"/api/films/{g['id']}/stop", {})
@@ -1685,7 +1738,7 @@ def main():
                              and r1["p"]["inputs"]["ref_position"].startswith("aligned") and "source_image_b" not in r1["p"]["inputs"]
                              and r1["107"]["inputs"]["steps"] == 10
                              and "layout:0.0" in keys and "layout:0.1" not in keys and "layout:0.2" not in keys and no_redraw == 0
-                             and anchors == [None, 0, None] and later["start:0.1"] == ["start:0.0"] and "layout:0.1" not in later  # a later Shot with the same people starts from the scene's first frame
+                             and anchors == [None, 0, 0] and later["start:0.1"] == ["start:0.0"] and later["start:0.2"] == ["start:0.0"] and "layout:0.1" not in later  # a later Shot with the same people starts from the scene's first frame
                              and "castlayout:0" in keys and not fx.reads_ready("wai") and not fx.reads_ready("flux")
                              and "comfyui-krea2edit" in __import__("comfyui").ADDONS, str(keys)))
         import comfyui as comfy_mod

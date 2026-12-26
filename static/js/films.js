@@ -6,7 +6,7 @@ import { api, post, del } from './api.js';
 import { $, esc, ic, toast, fail, ask, askText, openDrawer, closeDrawer } from './ui.js';
 
 const DRAWER = 'fdrawer';
-const STATUS = { planning: 'Writing the outline', drawing: 'Drawing the storyboard', review: 'Storyboard ready for your review',
+const STATUS = { planning: 'Writing the outline', script: 'Script ready for you to read', drawing: 'Drawing the storyboard', review: 'Storyboard ready for your review',
                  rendering: 'Rendering the video', done: 'Finished', stopped: 'Stopped', failed: 'Stopped on an error' };
 const ACTIVE = ['planning', 'drawing', 'rendering'];
 let films = [], openId = null, key = '', timer = null;
@@ -31,7 +31,7 @@ function draw(force = false) {
   const d = $(DRAWER); if (!d) return;
   const f = openId && films.find(x => x.id === openId);
   const k = JSON.stringify(f || films.map(x => [x.id, x.status, x.counts]));
-  if (!force && (k === key || editing)) return;  // never redraw under what the Creator is typing
+  if (!force && (k === key || editing || (f && f.status === 'script' && d.querySelector('.fscript')))) return;  // never redraw under what the Creator is typing
   const top = d.querySelector('.db') ? d.querySelector('.db').scrollTop : 0;
   const typed = FORM.map(id => $(id) && $(id).value);  // what is in an open Shot form survives a redraw
   key = k;
@@ -115,7 +115,51 @@ async function saveFilmShot(id, s, n) {
   } catch (e) { fail(e); }  // the form stays open with what was typed
 }
 
+// The script of a Film that waits at it: every description and every Shot's words, open to change before anything is
+// drawn. Only what was changed is sent. Fields are named by what they are (cast, place, or scene.shot and which line).
+const scriptField = (id, label, text, rows = 2) => `<label>${label}<textarea class="field" id="${id}" rows="${rows}" maxlength="600">${esc(text || '')}</textarea></label>`;
+function scriptForm(f) {
+  const parts = [...f.cast.map((c, i) => ['Cast', c, `scCast${i}`]), ...f.places.map((p, i) => ['Place', p, `scPlace${i}`])];
+  return `<div class="fscript">
+    <div class="fsec"><p>${esc(f.outline.logline)}</p><p class="muted">${esc(f.outline.look)}</p>${briefLine(f)}
+      <p class="muted">Nothing is drawn yet. Change any words below, then approve: the cast, the places and the storyboard are drawn from them.</p></div>
+    <div class="fsec"><h4>Cast and places</h4><div class="fedit">${parts.map(([kind, x, id]) => x.given
+      ? `<p><b>${esc(x.name)}</b> <span class="muted">${kind}, one of your Elements: its picture is used as it is.</span></p>`
+      : scriptField(id, `${esc(x.name)} <small class="muted">${kind}</small>`, x.spec)).join('')}</div></div>
+    ${f.scenes.map((sc, s) => `<div class="fsec"><h4>Scene ${s + 1}: ${esc(sc.title)} <small>${esc(sc.place)} · ${mins(sc.seconds)}</small></h4><p class="muted">${esc(sc.summary)}</p>
+      ${sc.shots.map((shot, n) => `<div class="fedit"><p><b>Shot ${n + 1}</b> <span class="muted">${shot.seconds} s · ${esc(shot.camera)} · ${esc((shot.cast || []).join(', ') || 'no one')}</span></p>
+        ${scriptField(`scStart${s}_${n}`, 'First frame shows', shot.start)}${scriptField(`scAction${s}_${n}`, 'What happens', shot.action, 3)}
+        ${f.can_end ? scriptField(`scEnd${s}_${n}`, 'Last frame shows <small class="muted">leave empty for none</small>', shot.end) : ''}${faultLines(shot.faults)}</div>`).join('')}</div>`).join('')}
+    <div class="fsec"><div class="row"><button class="btn primary" onclick="app.approveFilmScript('${f.id}')">${ic('play', 'sm')}Approve script and draw</button>
+      <button class="btn" onclick="app.saveFilmScript('${f.id}')">Save changes</button></div></div>
+  </div>`;
+}
+function scriptChanges(f) {
+  const val = id => $(id) ? $(id).value.trim() : null, body = { cast: [], places: [], shots: [] };
+  f.cast.forEach((c, i) => { const v = val(`scCast${i}`); if (v !== null && v !== (c.spec || '')) body.cast.push({ index: i, spec: v }); });
+  f.places.forEach((p, i) => { const v = val(`scPlace${i}`); if (v !== null && v !== (p.spec || '')) body.places.push({ index: i, spec: v }); });
+  f.scenes.forEach((sc, s) => sc.shots.forEach((shot, n) => {
+    const item = { scene: s, shot: n };
+    for (const [key, id] of [['start', `scStart${s}_${n}`], ['action', `scAction${s}_${n}`], ['end', `scEnd${s}_${n}`]]) {
+      const v = val(id); if (v !== null && v !== (shot[key] || '')) item[key] = v;
+    }
+    if (Object.keys(item).length > 2) body.shots.push(item);
+  }));
+  return body;
+}
+async function saveFilmScript(id, then = null) {
+  const body = scriptChanges(films.find(x => x.id === id)), changed = body.cast.length + body.places.length + body.shots.length;
+  try {
+    if (changed) await post(`/api/films/${id}/script`, body);
+    if (then) await post(then, {});
+    toast(then ? 'Approved. The cast, the places and the storyboard are being drawn.' : changed ? 'Script saved.' : 'Nothing was changed.', 'ok');
+    await load(); draw(true);
+  } catch (e) { fail(e); }  // the fields keep what was typed
+}
+const approveFilmScript = id => saveFilmScript(id, `/api/films/${id}/script/approve`);
+
 function detail(f) {
+  if (f.status === 'script') return scriptDetail(f);
   const act = f.status === 'review' ? `<button class="btn primary" onclick="app.approveFilm('${f.id}')">${ic('play', 'sm')}Approve and render video</button>`
     : ACTIVE.includes(f.status) ? `<button class="btn" onclick="app.stopFilm('${f.id}')">Stop</button>`
     : f.status === 'done' ? '' : `<button class="btn primary" onclick="app.resumeFilm('${f.id}')">${ic('retry', 'sm')}Resume</button>`;
@@ -132,6 +176,15 @@ function detail(f) {
       ${o ? `<div class="fsec"><p>${esc(o.logline)}</p><p class="muted">${esc(o.look)}</p>${briefLine(f)}</div><div class="fthumbs">${thumbs}</div>` : `<div class="qempty">${esc(f.prompt)}</div>`}
       ${f.scenes.map((sc, s) => `<div class="fsec"><h4>Scene ${s + 1}: ${esc(sc.title)} <small>${esc(sc.place)} · ${mins(sc.seconds)}</small></h4><p class="muted">${esc(sc.summary)}</p></div>
         <div class="fgrid">${sc.shots.map((shot, n) => shotCard(f, s, n, shot)).join('')}</div>`).join('')}
+    </div>`;
+}
+function scriptDetail(f) {
+  return `<div class="dh"><button class="btn icon ghost" style="margin-left:0" onclick="app.showFilm(null)" aria-label="All films">${ic('left')}</button><b>${esc(f.name || 'Untitled film')}</b>
+      <button class="btn icon ghost" onclick="app.closeFilms()" aria-label="Close">${ic('x')}</button></div>
+    <div class="db">
+      <div class="fsec"><div class="fstatus">${esc(progress(f))}</div>${f.error ? `<p class="ferr">${esc(f.error)}</p>` : ''}
+        <div class="row"><button class="btn" onclick="app.stopFilm('${f.id}')">Stop</button><button class="btn ghost" style="margin-left:auto" onclick="app.deleteFilm('${f.id}')">${ic('trash', 'sm')}Delete film</button></div></div>
+      ${scriptForm(f)}
     </div>`;
 }
 async function act(path, body, okText) {
@@ -166,4 +219,4 @@ async function redrawFilmFrame(id, s, n, which) {
 }
 
 const refreshFilms = async () => { await load(); draw(true); };
-provide('films', { refreshFilms, openFilms, closeFilms, showFilm, approveFilm, stopFilm, resumeFilm, redrawFilmFrame, removeFilmEnding, deleteFilm, editFilmShot, saveFilmShot, retakeFilmShot, extendFilmShot });
+provide('films', { saveFilmScript, approveFilmScript, refreshFilms, openFilms, closeFilms, showFilm, approveFilm, stopFilm, resumeFilm, redrawFilmFrame, removeFilmEnding, deleteFilm, editFilmShot, saveFilmShot, retakeFilmShot, extendFilmShot });

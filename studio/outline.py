@@ -90,7 +90,7 @@ ONE_SYSTEM = f"""You are the director of ONE short shot made by AI image and vid
  "place_name": "1 to 3 words",
  "place": "under 40 words: the empty location, its layout and two or three anchor objects. No people.",
  "light": "time of day and light, under 12 words",
- "shot": {{"size": "wide", "camera": "static frame", "cast": ["names of the characters visible"], "start": "caption of the FIRST frame as a still picture, 40 to 80 words", "action": "what moves during the shot, as timed beats, 30 to 100 words", "end": "caption of the LAST frame, under 60 words, or an empty string"}}
+ "shot": {{"size": "wide", "camera": "static frame", "cast": ["names of the characters visible"], "start": "caption of the FIRST frame as a still picture, 40 to 80 words", "action": "what moves during the shot, as timed beats, 30 to 100 words", "end": "caption of the LAST frame, under 60 words, or an empty string", "sound": "what is heard during the shot: one to three sounds, 3 to 10 words in all, the ones that what moves would make, in the order they happen (a cup set down, rain on glass). Never more than three. No music, no speech"}}
 }}
 HOW TO PLAN (decide in this order)
 1. The ending first. Decide what the viewer must understand in the last image: what changed, what someone chose, what it cost. Pick one small visual clue that sets it up and make sure it is already visible in the first frame.
@@ -117,7 +117,7 @@ CHECK BEFORE ANSWERING
 Does the change read from the pictures alone? Can each character reach what they touch from where they stand? Does the framing show both the hand and its target at the moment of contact? Do left and right, gaze and travel direction stay consistent? Does the first frame avoid showing the outcome?"""
 SHOTS_SYSTEM = f"""You are the director of one scene of a short film. Each shot is made in two steps: an image model draws its first frame, then a video model animates that frame for a few seconds. Break the scene into shots.
 {JSON_RULES}
-{{"shots": [{{"seconds": 4, "size": "wide", "camera": "static frame", "cast": ["names of the characters visible in this shot"], "start": "caption of the FIRST frame as a still picture, 30 to 60 words", "action": "what moves during the shot, 15 to 40 words", "end": ""}}]}}
+{{"shots": [{{"seconds": 4, "size": "wide", "camera": "static frame", "cast": ["names of the characters visible in this shot"], "start": "caption of the FIRST frame as a still picture, 30 to 60 words", "action": "what moves during the shot, 15 to 40 words", "end": "", "sound": "what is heard during the shot: one to three sounds, 3 to 10 words in all, the ones that what moves would make, in the order they happen (a cup set down, rain on glass). Never more than three. No music, no speech"}}]}}
 RULES
 - seconds is one whole number from {SHOT_MIN} to {SHOT_MAX}. size is one of: {', '.join(SIZES)}. camera is one of: {', '.join(CAMERAS)}.
 - Write exactly the number of shots asked for, and make their seconds add up to the scene's length.
@@ -354,7 +354,7 @@ def clean_shots(d, n, seconds, names, action_limit=400):
         shots.append({"seconds": s.get("seconds"), "size": size if size in SIZES else "medium",
                       "camera": camera if camera in CAMERAS else "static frame", "cast": cast[:4],
                       "start": text(describe_style(text(s.get("start")))), "action": text(s.get("action"), action_limit),
-                      "end": text(describe_style(text(s.get("end"), 400)), 400)})
+                      "end": text(describe_style(text(s.get("end"), 400)), 400), "sound": text(s.get("sound"), 160)})
     if not shots:
         return None
     shots = shots[:max(n, 1) + 2]

@@ -52,7 +52,7 @@ function fit() {
 const S = {
   image: { aspect: '1:1', quality: 'fast', model: '', count: 1 },   // model: the default of its kind, set once the options are here (setMode)
   video: { aspect: '16:9', res: '720p', quality: 'draft', model: '', seconds: '4', fps: 24, count: 1, sound: true },  // sound: a silent Model's clip is given a soundtrack
-  film: { seconds: null, aspect: null, auto: false, sound: true, imageModel: null, redraw: 0.5 },  // imageModel: draws the cast and places (null: FLUX Klein) and redraws each Shot by redraw  // null: read it from the prompt, or let Backlot decide
+  film: { seconds: null, aspect: null, auto: false, script: false, sound: true, imageModel: null, redraw: 0.5 },  // imageModel: draws the cast and places (null: FLUX Klein) and redraws each Shot by redraw  // null: read it from the prompt, or let Backlot decide
   preset: { style: 'auto', genre: 'auto', color: 'auto', tempo: 'auto', language: 'auto', camera: 'auto' },
   seed: -1,
 };
@@ -158,6 +158,7 @@ function filmLengthPop(el) {
 }
 function setFilmLength(n) { S.film.seconds = n; drawComposer(); closePop(); }
 function toggleFilmAuto() { S.film.auto = !S.film.auto; drawBar(); }
+function toggleFilmScript() { S.film.script = !S.film.script; drawBar(); }
 function toggleFilmSound() { S.film.sound = !S.film.sound; drawBar(); }
 const videoSound = () => S.video.sound !== false;  // settings saved before this chip existed have no value: on
 function toggleVideoSound() { S.video.sound = !videoSound(); drawBar(); }
@@ -194,7 +195,8 @@ function drawFilmBar() {
   h += chip('qualityPop(this)', 'gauge', `${SIZE_NAME[s.res]} · ${s.quality === 'final' ? 'Final' : 'Preview'}`, s.quality === 'final' || s.res !== '720p', 'Size and quality of every Shot');
   if (models().length > 1) h += chip('modelPop(this)', 'layers', modelName(s.model), s.model !== dflt('video'), 'Video model');
   if (imageModels().length > 1) h += chip('filmImageModelPop(this)', 'image', filmStyle(filmImageModel()) + (filmReads() ? ' · from references' : filmRedraw() ? ` · ${REDRAWS.find(r => r[0] === S.film.redraw)[1].toLowerCase()} redraw` : filmImageModel().id === 'flux' ? '' : ' cast'), filmImageModel().id !== 'flux', 'The style of the film\'s pictures: which image model draws the cast and places, and how much it redraws each Shot');
-  if (!can('video').sound) h += chip('toggleFilmSound()', 'sound', S.film.sound ? 'Sound added' : 'Silent', S.film.sound, 'This video model makes silent clips. A film up to 30 seconds is given a soundtrack made from its picture once it is joined (needs Add sound installed)');
+  if (!can('video').sound) h += chip('toggleFilmSound()', 'sound', S.film.sound ? 'Sound added' : 'Silent', S.film.sound, 'This video model makes silent clips. The film is given sound in layers, mixed when it is joined: effects for each Shot, from what happens in it, over a background for each scene (needs Add sound installed)');
+  h += chip('toggleFilmScript()', 'book', S.film.script ? 'Pause at script' : 'No script pause', !!S.film.script, 'Stop once the script is written, so you can read and change every scene and Shot before anything is drawn');
   h += chip('toggleFilmAuto()', 'eye', S.film.auto ? 'No pause' : 'Pause at storyboard', S.film.auto, 'Pause for your review once the storyboard is drawn, or render straight through');
   h += chip('openFilms()', 'film', 'Films', false, 'Your films');
   const enh = `<button class="chip ${enhanceJob ? 'set' : ''} enh ${enhanceJob ? 'busy' : ''}" id="enh" onclick="app.enhance()" title="Improve: tells your idea more fully for a film of this length, keeping everything you wrote. Read it and change it before you create. You can undo it.">${ic('spark')}<span class="lbl">${enhanceJob ? 'Improving' : 'Improve'}</span></button>`;
@@ -504,7 +506,7 @@ async function submitFilm() {
   const s = S.video;
   $('go').disabled = true;
   try {
-    const f = await post('/api/films', { prompt, seconds: S.film.seconds, size: S.film.aspect, res: s.res, fps: s.fps, quality: s.quality, video_model: s.model, image_model: filmImageModel().id, redraw: filmRedraw(), auto: S.film.auto, sound: S.film.sound });
+    const f = await post('/api/films', { prompt, seconds: S.film.seconds, size: S.film.aspect, res: s.res, fps: s.fps, quality: s.quality, video_model: s.model, image_model: filmImageModel().id, redraw: filmRedraw(), auto: S.film.auto, sound: S.film.sound, script: !!S.film.script });
     toast('Writing the film. Its storyboard appears under Films as it is drawn.', 'ok'); $('prompt').value = ''; autoGrow(); refresh(); app.openFilms(f.id);
   } catch (e) { fail(e); }
   finally { const g = $('go'); if (g) g.disabled = false; }
@@ -630,6 +632,6 @@ function loadRecipe(kindName, q) {
 
 provide('composer', {
   setMode, surprise, moreSparks, addSpark, detach, addPop, pickFile, insertMention, setCount, setSetting, setPreset, randomSeed,
-  aspectPop, qualityPop, modelPop, tipsPop, useTipExample, durationPop, filmLengthPop, setFilmLength, filmShapePop, setFilmShape, filmImageModelPop, setFilmImageModel, setFilmRedraw, toggleFilmSound, toggleVideoSound, toggleFilmAuto, cameraPop, stylePop, tempoPop, languagePop, advPop, enhance, submitJob, usePrompt,
+  aspectPop, qualityPop, modelPop, tipsPop, useTipExample, durationPop, filmLengthPop, setFilmLength, filmShapePop, setFilmShape, filmImageModelPop, setFilmImageModel, setFilmRedraw, toggleFilmScript, toggleFilmSound, toggleVideoSound, toggleFilmAuto, cameraPop, stylePop, tempoPop, languagePop, advPop, enhance, submitJob, usePrompt,
   attach, insertAtEnd, loadFromJob, loadAsStartFrame, loadTemplate, loadRecipe,
 });

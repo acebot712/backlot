@@ -18,7 +18,7 @@ from .outline import MAX_SECONDS, MIN_SECONDS
 from .presets import (ASPECTS, CAMERAS, CLIP_SECONDS, COLORS, GENRES, IMAGE_SIZES, LANGUAGES, PROMPT_MAX, STYLES, TEMPOS, VIDEO_SIZES,
                       check_video_settings)
 from .schemas import (CollectionRename, CollectionsReq, DirectorReq, EditReq, ElementChange, ElementReq, EnhanceReq, ExtendReq,
-                      FilmExtendReq, FilmPartReq, FilmRedrawReq, FilmReq, FilmShotReq, FilmTakeReq, ImageReq, RecipeReq, RenderReq,
+                      FilmExtendReq, FilmPartReq, FilmRedrawReq, FilmReq, FilmScriptReq, FilmShotReq, FilmTakeReq, ImageReq, RecipeReq, RenderReq,
                       SceneNameReq, SceneOrderReq, SceneReplaceReq, SceneReq, SceneShotReq, SoundReq, VideoReq, EstimateReq)
 from .settings import IMAGE_DIR, NAME, PORT, STATIC, TEST_MODE, UPLOAD_DIR, VIDEO_DIR
 
@@ -116,7 +116,7 @@ def parse_recipe(r: RecipeReq):
 def create_film(r: FilmReq):
     """Start a Film from one prompt: Outline, cast and places, Storyboard, then (once approved) video and the join."""
     settings = {"seconds": r.seconds, "size": r.size, "res": r.res, "fps": r.fps, "quality": r.quality,
-                "video_model": r.video_model, "image_model": r.image_model, "redraw": r.redraw, "auto": r.auto, "sound": r.sound}
+                "video_model": r.video_model, "image_model": r.image_model, "redraw": r.redraw, "auto": r.auto, "sound": r.sound, "script": r.script}
     return films.film_view(films.create(r.prompt, settings, r.name, r.collections))
 
 
@@ -128,6 +128,23 @@ def list_films():
 @app.get("/api/films/{film_id}")
 def get_film(film_id: str):
     return films.film_view(films.film_or_404(film_id))
+
+
+@app.post("/api/films/{film_id}/script")
+def edit_film_script(film_id: str, r: FilmScriptReq):
+    """Change the words of a Film that waits at its script (status "script"): descriptions of its characters and
+    places, and each Shot's first frame, action and last frame. Nothing is drawn yet, so this costs nothing."""
+    film = films.film_or_404(film_id)
+    films.edit_script(film, r.cast, r.places, r.shots)
+    return films.film_view(film)
+
+
+@app.post("/api/films/{film_id}/script/approve")
+def approve_film_script(film_id: str):
+    """Approve the script: the cast, the places and the Storyboard are drawn from it."""
+    film = films.film_or_404(film_id)
+    films.approve_script(film)
+    return films.film_view(film)
 
 
 @app.post("/api/films/{film_id}/approve")

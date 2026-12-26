@@ -174,17 +174,61 @@ def takes_end(film):
 
 
 def sounds(film):
-    """Whether the joined Film is given a soundtrack made from its picture (MMAudio): its video Model makes silent clips,
-    the Creator did not turn sound off, MMAudio is on this Mac, the Film is short enough for it, and it has not already
-    failed to make one (then the Film is finished silent, with a note)."""
-    return (film["settings"].get("sound", True) and not models.can("video", film["settings"]["video_model"])["sound"]
-            and models.here("mmaudio") and not film.get("sound_failed")
-            and sum(shot.get("seconds", 0) for sc in film["outline"]["scenes"] for shot in sc["shots"]) <= sound.SOUND_MAX)
+    """Whether a Film is given sound made for it (MMAudio), in layers mixed under its picture: its video Model makes
+    silent clips, the Creator did not turn sound off, MMAudio is on this Mac, and it has not already failed to make it
+    (then the Film is finished silent, with a note). The layers: effects, a clip for each Shot made from that Shot's
+    picture and told what is heard in it, and ambience, a bed for each part of the Film (sound_parts), made from that
+    part's picture and told what the place sounds like, so the room does not change at each cut. The join mixes them
+    (mix.py) and keeps each as a stem."""
+    return bool(film["settings"].get("sound", True) and not models.can("video", film["settings"]["video_model"])["sound"]
+                and models.here("mmaudio") and not film.get("sound_failed"))
+
+
+def heard(shot):
+    """What MMAudio is told about a Shot: the planner's own line on what is heard, else what happens in it."""
+    return (shot.get("sound") or shot.get("action") or "")[:300]
+
+
+def ambience(film, sc):
+    """What MMAudio is told about a part of the Film: the sound of its place at that time of day, with nothing happening."""
+    place = film["outline"]["places"][sc["place"]]
+    return f"ambience, room tone, the background sound of {place['name']}: {place['spec']} {sc.get('light') or ''}"[:300]
+
+
+def sound_parts(film):
+    """The Shots of a Film in the parts that are each given one ambience bed: [["0.0", "0.1"], ["1.0"], ...]. A part is
+    a scene, since the sound of a place should not change in the middle of it; a scene longer than MMAudio can hear
+    (sound.SOUND_MAX) is cut where the next Shot would go over."""
+    parts = []
+    for s, sc in enumerate(film["outline"]["scenes"]):
+        part, seconds = [], 0
+        for n, shot in enumerate(sc["shots"]):
+            if part and seconds + shot.get("seconds", 0) > sound.SOUND_MAX:
+                parts.append(part)
+                part, seconds = [], 0
+            part.append(f"{s}.{n}")
+            seconds += shot.get("seconds", 0)
+        if part:
+            parts.append(part)
+    return parts
+
+
+def part_name(part):
+    """What names a part in its steps' keys: its first and last Shot ("0.0-0.3"). A Film whose Shots change length is
+    cut into other parts, whose keys are then new ones, so a step made for an old part is never taken for a new one."""
+    return f"{part[0]}-{part[-1]}"
+
+
+def in_part(key, at):
+    """Whether a part's step ("part:0.0-0.3", "amb:0.0-0.3") covers the Shot at ("0.2")."""
+    first, _, last = key.split(":", 1)[1].partition("-")
+    place = lambda x: tuple(int(v) for v in x.split("."))
+    return bool(last) and place(first) <= place(at) <= place(last)
 
 
 def last_step(film):
-    """The step whose result is the Film itself: the join, or the join given sound."""
-    return "sound" if film.get("outline") and sounds(film) else "join"
+    """The step whose result is the Film itself: the join, which also mixes the sound of a Film that is given it."""
+    return "join"
 
 
 def step_list(film):
@@ -234,9 +278,21 @@ def step_list(film):
             steps.append({"key": f"video:{at}", "kind": "video", "phase": "video", "deps": vdeps, "group": group,
                           "label": f"Shot {n + 1} video", "s": s, "n": n})
             videos.append(f"video:{at}")
-    steps.append({"key": "join", "kind": "join", "phase": "join", "deps": videos, "group": "Film", "label": "Join the Shots"})
-    if sounds(film):  # a silent Film: one soundtrack for the whole of it, so the sound does not change at each cut
-        steps.append({"key": "sound", "kind": "sound", "phase": "join", "deps": ["join"], "group": "Film", "label": "Add sound"})
+    join = list(videos)
+    if sounds(film):  # effects for each Shot and a bed for each part, all mixed under the picture when it is joined
+        for at in [v.split(":")[1] for v in videos]:
+            steps.append({"key": f"fx:{at}", "kind": "fx", "phase": "join", "deps": [f"video:{at}"], "group": "Sound",
+                          "label": f"Effects, Shot {int(at.split('.')[1]) + 1} of scene {int(at.split('.')[0]) + 1}", "at": at})
+            join.append(f"fx:{at}")
+        for i, part in enumerate(sound_parts(film)):
+            name = part_name(part)
+            steps.append({"key": f"part:{name}", "kind": "part", "phase": "join", "deps": [f"video:{at}" for at in part], "group": "Sound",
+                          "label": f"Join part {i + 1}"})
+            steps.append({"key": f"amb:{name}", "kind": "amb", "phase": "join", "deps": [f"part:{name}"], "group": "Sound",
+                          "label": f"Ambience, part {i + 1}", "at": part[0]})
+            join.append(f"amb:{name}")
+    steps.append({"key": "join", "kind": "join", "phase": "join", "deps": join, "group": "Film",
+                  "label": "Join the Shots and mix the sound" if len(join) > len(videos) else "Join the Shots"})
     return steps
 
 
@@ -311,7 +367,10 @@ def anchor(sc, n):
     copy from the cast pictures and does not wear away down the scene."""
     shots = sc.get("shots") or []
     cast = set(shots[n]["cast"]) if n < len(shots) else set()
-    return next((m for m in range(n) if cast and set(shots[m]["cast"]) == cast), None)
+    # the same people, or more: a Shot of one person in a two-person scene is drawn from the frame that has both. Drawn
+    # afresh from the place and that one person, with a caption that names the other, it showed the one person twice
+    # (a real run, 2026-12-25)
+    return next((m for m in range(n) if cast and cast <= set(shots[m]["cast"])), None)
 
 
 def reads_step(film, sc, shot, kind, at):
@@ -334,8 +393,10 @@ def reads_step(film, sc, shot, kind, at):
         return f"{shot['size'].capitalize()} shot of this place. {shot['start']} {told}", [place], "same"
     first_of = anchor(sc, int(at.split(".")[1]))
     if kind == "start" and first_of is not None:  # a later Shot of the scene: the same room, sides and things, seen anew
+        fewer = set(shot["cast"]) < set(sc["shots"][first_of]["cast"])
+        only = f" This shot shows only {' and '.join(shot['cast'])}, once: no one else is in the frame." if fewer else ""
         return (f"{shot['size'].capitalize()} shot of the same scene as the picture: the same place, the same people in the same "
-                f"clothes, each on the same side as in the picture, and the same things where they are. {shot['start']} {told}",
+                f"clothes, each on the same side as in the picture, and the same things where they are.{only} {shot['start']} {told}",
                 [image_of(film, f"start:{at.split('.')[0]}.{first_of}")], "person")
     if kind == "start" and len(cast) > 1:  # the proven use: a picture kept as it is, and one person placed into it
         first, second = cast[0], cast[1]
@@ -386,13 +447,26 @@ def queue_step(film, st, workflow):
     if kind == "place":
         scene = next(sc for sc in o["scenes"] if sc["place"] == st["i"])
         return image(place_prompt(film, o["places"][st["i"]], scene["light"]), [], set_["size"], "fast", picture_model(film))
-    if kind == "sound":
-        return enqueue("sound", dict(sound.sound_params(film["steps"]["join"]["job"], ""), film=ref), -1, workflow=workflow)
-    if kind == "join":
+    if kind in ("fx", "amb"):  # a layer of the Film's sound: a step towards the mix, not a video to show
+        s_, n_ = (int(v) for v in st["at"].split("."))
+        told = heard(o["scenes"][s_]["shots"][n_]) if kind == "fx" else ambience(film, o["scenes"][s_])
+        source = film["steps"][st["deps"][0]]["job"]
+        return enqueue("sound", dict(sound.sound_params(source, told), film=dict(ref, silent=True)), -1, workflow=workflow)
+    if kind == "part":
         files = [str(VIDEO_DIR / film["steps"][k]["file"]) for k in st["deps"]]
-        return enqueue("assemble", {"prompt": f"Film: {film['name']}", "scene_id": None, "film_id": film["id"], "files": files,
-                                    "shots": [film["steps"][k]["job"] for k in st["deps"]], "size": set_["size"], "res": set_["res"],
-                                    "fps": set_["fps"], "seconds": "auto", "film": dict(ref, silent=sounds(film))}, -1, workflow=workflow)
+        return enqueue("assemble", {"prompt": f"Film: {film['name']}, {st['label'].lower()}", "scene_id": None, "film_id": film["id"],
+                                    "files": files, "shots": [film["steps"][k]["job"] for k in st["deps"]], "size": set_["size"],
+                                    "res": set_["res"], "fps": set_["fps"], "seconds": "auto", "film": dict(ref, silent=True)}, -1,
+                       workflow=workflow)
+    if kind == "join":
+        keyed = lambda prefix: [str(VIDEO_DIR / film["steps"][k]["file"]) for k in st["deps"] if k.startswith(prefix)]
+        files, layers = keyed("video:"), {"fx": keyed("fx:"), "ambience": keyed("amb:")}
+        params = {"prompt": f"Film: {film['name']}", "scene_id": None, "film_id": film["id"], "files": files,
+                  "shots": [film["steps"][k]["job"] for k in st["deps"] if k.startswith("video:")], "size": set_["size"],
+                  "res": set_["res"], "fps": set_["fps"], "seconds": "auto", "film": ref}
+        if layers["fx"] or layers["ambience"]:
+            params["layers"] = layers
+        return enqueue("assemble", params, -1, workflow=workflow)
     sc = o["scenes"][st["s"]]
     shot = sc["shots"][st["n"]]
     at = f"{st['s']}.{st['n']}"
@@ -509,7 +583,7 @@ def advance_steps(film):
             if not all(done(film, d) for d in s["deps"]):
                 continue
             st = film["steps"].setdefault(s["key"], {"tries": 0})
-            if st["tries"] >= MAX_TRIES and s["kind"] == "sound":  # the Film is made; only its sound is not
+            if st["tries"] >= MAX_TRIES and s["kind"] in ("fx", "amb"):  # the Film is made; only its sound is not
                 film.update(sound_failed=True, note=f"The Film is finished, without sound: {st.get('error', '')}"[:600])
                 break
             if st["tries"] >= MAX_TRIES:
@@ -571,7 +645,7 @@ def job_ended(job):
                     film["settings"][key] = job["result"].get(key) or film["settings"][key]
                 film["name"] = film["name"] or film["outline"]["title"]
                 if film["status"] == "planning":  # a Film stopped meanwhile stays stopped, with its Outline kept
-                    film["status"] = "drawing"
+                    film["status"] = "script" if waits_at_script(film) else "drawing"
                 st["file"] = "outline"
             else:
                 st["file"] = job["result"]["file"]
@@ -642,11 +716,66 @@ def create(prompt, settings, name="", collections=None):
     return film
 
 
+def waits_at_script(film):
+    """Whether a Film with its Outline written waits for the Creator to read and approve it before any picture is
+    drawn (its "script" setting, until they approve)."""
+    return bool(film["settings"].get("script")) and not film.get("script_ok")
+
+
+SCRIPT_TEXT = 600  # the longest a description or caption can be, as for a frame redrawn from new words
+
+
+def edit_script(film, cast=(), places=(), shots=()):
+    """Change the words of a Film that waits at its script, before anything is drawn from them: a character's or a
+    place's description (cast, places: [{"index", "spec"}]) and what a Shot's first frame shows, what happens in it and
+    what its last frame shows (shots: [{"scene", "shot", "start", "action", "end"}], each optional). A character or
+    place that is one of the Creator's Elements has its picture, so no words to change."""
+    def said(text, what, needed=True):
+        text = (text or "").strip()[:SCRIPT_TEXT]
+        if needed and not text:
+            raise Refused(400, f"{what} cannot be empty.")
+        return text
+
+    with flock:
+        if film["status"] != "script":
+            raise Refused(400, "The script can be changed only while the Film waits for you to approve it. After that, change a Shot or redraw a picture in the Storyboard.")
+        o = film["outline"]
+        for kind, items, parts in (("character", cast, o["cast"]), ("place", places, o["places"])):
+            for item in items:
+                if not 0 <= item["index"] < len(parts):
+                    raise Refused(400, f"This Film has no such {kind}.")
+                part = parts[item["index"]]
+                if (kind == "character" and part["name"] in film["given"]) or (kind == "place" and given_place(film, item["index"])):
+                    raise Refused(400, f"{part['name']} is one of your saved Elements, so its picture is yours. Change it under Elements.")
+                part["spec"] = said(item.get("spec"), f"The description of {part['name']}")
+        for item in shots:
+            shot = shot_at(film, item["scene"], item["shot"])
+            if item.get("start") is not None:
+                shot["start"] = said(item["start"], "What the first frame shows")
+            if item.get("action") is not None:
+                shot["action"] = said(item["action"], "What happens in the Shot")
+            if item.get("end") is not None:
+                shot["end"] = said(item["end"], "", needed=False) if takes_end(film) else ""
+        film["updated"] = time.time()
+    save_films()
+
+
+def approve_script(film):
+    """The Creator approved the script: the cast, the places and the Storyboard are drawn from it."""
+    with flock:
+        if film["status"] != "script":
+            raise Refused(400, "This Film is not waiting at its script.")
+        film.update(script_ok=True, status="drawing")
+    advance(film)
+
+
 def approve(film):
     """The Creator approved the Storyboard: the Shots' videos render, then the Film is joined."""
     with flock:
         if not film["outline"]:
             raise Refused(400, "The Film has no Storyboard yet.")
+        if film["status"] == "script":
+            raise Refused(400, "Approve the script first: the Storyboard is drawn from it.")
         if film["status"] in ("stopped", "failed"):
             raise Refused(400, "Resume the Film first.")
         film["approved"] = True
@@ -659,7 +788,7 @@ def resume(film):
         for st in film["steps"].values():
             if not st.get("file"):
                 st["tries"] = 0
-        film.update(status="drawing" if film["outline"] else "planning", error="")
+        film.update(status=("script" if waits_at_script(film) else "drawing") if film["outline"] else "planning", error="")
     advance(film)
 
 
@@ -675,7 +804,7 @@ def stop(film):
     """Stop a Film where it is, and cancel its Jobs still queued or running. What it has made so far is kept."""
     with flock:
         ids = [st["job"] for key, st in film["steps"].items() if live(film, key)]
-        if film["status"] in ACTIVE + ("review",):
+        if film["status"] in ACTIVE + ("review", "script"):
             stop_with(film, "stopped", "Stopped by the Creator.")
     save_films()
     cancel_jobs(ids)
@@ -703,7 +832,10 @@ def shot_at(film, s, n):
 def make_again(film, keys):
     """Forget these steps so advance() makes them again, and set the Film going (call with flock held). Refused while
     one of them is being made."""
-    keys = list(keys) + (["sound"] if "join" in keys else [])  # a Film joined again is given its sound again
+    keys = list(keys)
+    for k in [k for k in keys if k.startswith("video:")]:  # a remade Shot's own effects, and the bed of the part it is in
+        at = k.split(":")[1]
+        keys += [p for p in film["steps"] if p not in keys and (p == f"fx:{at}" or (p.startswith(("part:", "amb:")) and in_part(p, at)))]
     film.pop("sound_failed", None)
     if any(live(film, k) for k in keys):
         raise Refused(409, "That part of the Film is being made right now. Try again when it finishes.")
@@ -879,7 +1011,7 @@ def extend_shot(film, s, n, seconds, prompt=""):
         why = cannot_extend(film, s, n)
         if why:
             raise Refused(400, why)
-        if live(film, "join") or live(film, "sound"):
+        if any(live(film, k) for k in film["steps"] if k == "join" or k.startswith(("part:", "amb:", "fx:"))):
             raise Refused(409, "The Film is being joined right now. Try again when it finishes.")
         shot, longest = shot_at(film, s, n), models.can("video", film["settings"]["video_model"])["max_seconds"]
         if shot["seconds"] + seconds > longest:
@@ -891,8 +1023,8 @@ def extend_shot(film, s, n, seconds, prompt=""):
                                                       "step": f"Shot {n + 1} longer", "group": f"Scene {s + 1}: {scene['title']}"})
         st.update(was={"job": st["job"], "file": st["file"]}, job=job["id"])
         del st["file"]
-        film["steps"].pop("join", None)
-        film["steps"].pop("sound", None)
+        for k in [k for k in film["steps"] if k in ("join", f"fx:{s}.{n}") or (k.startswith(("part:", "amb:")) and in_part(k, f"{s}.{n}"))]:
+            film["steps"].pop(k)  # the joined Film, this Shot's effects, and the bed of the part this Shot is in
         film.pop("sound_failed", None)
         film.update(video=None, error="", note="", status="rendering")
     save_films()
@@ -919,7 +1051,7 @@ def film_view(film):
         v["style"] = {"model": pm, "name": models.MODELS[pm]["name"] if pm in models.MODELS else pm,
                       "draws": (models.MODELS.get(pm, {}).get("can") or {}).get("draws") or "standard", "redraw": redraw_strength(film),
                       "reads": reads(film)}
-        v["sound"] = bool(film.get("outline")) and sounds(film)  # the finished Film is given a soundtrack
+        v["sound"] = bool(film.get("outline")) and bool(sounds(film))  # the finished Film is given a soundtrack
         v["collections"] = film.get("collections", [])
         v["can_end"] = takes_end(film)  # whether a Shot can be given a last frame (the video Model takes one)
         o = film["outline"]
