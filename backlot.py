@@ -3,6 +3,8 @@
   backlot           start Backlot if it is not running, wait until it answers, open the page
                     (when it is already running, just open the page; never a second copy)
   backlot stop      quit cleanly through the server (cancels work, frees model memory); safe when not running
+  backlot restart   stop it if it is running, then start it again, to load changed code; cancels work, does not open
+                    the page
   backlot status    say whether Backlot is running; exit code 0 when running, 1 when not
   backlot image "what to draw" [--out FILE]      make one image, wait for it and save it (starts Backlot if needed)
   backlot video "what happens" [--out FILE]      the same for a video
@@ -189,6 +191,7 @@ HELP = """Backlot: a private image and video studio on this Mac.
 
   backlot                 start Backlot and open it in your browser
   backlot stop            quit and free the memory (cancels anything rendering)
+  backlot restart         stop and start again, to load changed code (cancels anything rendering)
   backlot status          is it running?
 
   backlot image "a red fox asleep on a stack of old books" --out fox.png
@@ -337,13 +340,15 @@ def main(argv=None):
         ap.add_argument("--no-open", action="store_true", help=argparse.SUPPRESS)
         return list_jobs(ap.parse_args(argv[1:]).port or default_port())
     ap = argparse.ArgumentParser(prog="backlot", description="Start, stop or check Backlot. `backlot help` lists every command.")
-    ap.add_argument("command", nargs="?", default="start", choices=["start", "stop", "status"])
+    ap.add_argument("command", nargs="?", default="start", choices=["start", "stop", "restart", "status"])
     ap.add_argument("--port", type=int, default=None, help="port of Backlot's server (default 8765, or BACKLOT_PORT)")
     ap.add_argument("--no-open", action="store_true", help="do not open the page in the browser")
     args = ap.parse_args(argv)
     port = args.port or default_port()
     if args.command == "stop":
         return stop(port)
+    if args.command == "restart":   # the page stays where it is open: reload it there
+        return stop(port) or start(port, True)
     if args.command == "status":
         return status(port)
     return start(port, args.no_open)

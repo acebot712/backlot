@@ -72,6 +72,7 @@ Render times grow with resolution and length. Final quality is much slower than 
 ```bash
 backlot            # start Backlot and open it in your browser
 backlot stop       # quit and free the memory
+backlot restart    # stop and start again, to load changed code (cancels anything rendering)
 backlot status     # is it running?
 backlot image "a red fox asleep on a stack of old books" --out fox.png   # make one image without the browser
 backlot video "waves rolling onto a beach at sunset" --out waves.mp4      # the same for a video
