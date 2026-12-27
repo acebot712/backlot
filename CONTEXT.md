@@ -20,6 +20,14 @@ _Avoid_: Offline mode (it is not a mode; it is the only way the studio works)
 One image or video the studio made, with the settings and seed that produced it.
 _Avoid_: Asset, output, render (as a noun), media
 
+**Kernel**:
+The part of Backlot that runs Models and keeps the queue of Jobs: it takes a request, makes a Job and keeps what the Job made. It knows nothing of Films, the Library or any other feature an App builds on it.
+_Avoid_: engine, backend, core
+
+**App**:
+A program that asks the Kernel for Jobs: Backlot's own page and features, or another such as Parlor. Every Job says which App asked for it, and an App sees and changes only its own.
+_Avoid_: client, caller, owner (the owner is the Creator)
+
 **Job**:
 A request waiting for or running on the machine. Jobs run one at a time, in order, because they share the GPU.
 _Avoid_: Task, run
