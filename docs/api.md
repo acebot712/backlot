@@ -110,6 +110,7 @@ curl -s -X POST http://127.0.0.1:8765/api/image -H 'content-type: application/js
 | `refs` | up to 10 absolute paths of reference images | none |
 | `style`, `genre`, `color` | names from `GET /api/options`, or `auto` | `auto` |
 | `collections` | names of Collections to put the result in (also on `/api/video` and `/api/director/render`) | none |
+| `lora`, `lora_strength` | one LoRA to apply: its file name in model storage's `loras` folder (a name, never a path), and how strongly, above 0 and at most 2. FinePorn only, on a picture made from text: not with `refs` and not on an Edit. Also on `POST /api/kernel/image`; `GET /api/kernel/options` lists the Models that take one in `takes_lora` | none, 1.0 |
 
 The answer is a list of Jobs. To send a picture of your own as a reference, upload it first:
 `curl -s -F file=@photo.jpg http://127.0.0.1:8765/api/upload` answers `{"path": "..."}`; put that path in `refs`.

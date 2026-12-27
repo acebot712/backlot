@@ -443,6 +443,8 @@ def needed(job):
         reader = models.reader_for(p.get("model")) if models.known("image", p.get("model") or models.DEFAULT["image"]) else None
         pairs += [(f, name) for kind, name in models.FILES.get(reader or "", []) for f in comfyui.MODEL_FOLDERS[kind]]
         pairs += [*LIKENESS_FILES, ("loras", models.KREA2_EDIT_LORA)]
+    if p.get("lora"):  # the one LoRA the request named (lora.py)
+        pairs.append(("loras", p["lora"]))
     return list(dict.fromkeys(f"{f}/{name}" for f, name in pairs if name in has.get(f, [])))
 
 

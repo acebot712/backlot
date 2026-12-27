@@ -95,10 +95,10 @@ def wai_graph(p, seed, prompt=None):
 
 def split_graph(p, seed, prompt=None):
     """A model in SPLIT_MODELS: its diffusion model, the shared text encoder and VAE, and its own steps, cfg and sampler.
-    The prompt is used as written."""
+    The prompt is used as written. A LoRA the request named is applied to the model."""
     m = SPLIT_MODELS[p["model"]]
     W, H = IMAGE_SIZES.get(p["size"], IMAGE_SIZES["1:1"])
-    return {
+    g = {
         "101": {"class_type": "UNETLoader", "inputs": {"unet_name": m["unet"], "weight_dtype": "default"}},
         "102": {"class_type": "CLIPLoader", "inputs": {"clip_name": m["clip"][0], "type": m["clip"][1], "device": "default"}},
         "103": {"class_type": "VAELoader", "inputs": {"vae_name": m["vae"]}},
@@ -112,6 +112,11 @@ def split_graph(p, seed, prompt=None):
         "108": {"class_type": "VAEDecode", "inputs": {"samples": ["107", 0], "vae": ["103", 0]}},
         "9": {"class_type": "SaveImage", "inputs": {"images": ["108", 0], "filename_prefix": "studio"}},
     }
+    if p.get("lora"):  # the one LoRA a request named (lora.py): between the model and its sampler, on the model only
+        g["lora"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["101", 0], "lora_name": p["lora"],
+                                                                      "strength_model": float(p.get("lora_strength") or 1.0)}}
+        g["107"]["inputs"]["model"] = ["lora", 0]
+    return g
 
 
 def anima_graph(p, seed, prompt=None):

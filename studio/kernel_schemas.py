@@ -12,6 +12,8 @@ class KernelImage(BaseModel):
     seed: int = -1
     refs: list[str] = []  # reference images, each named by what made it: job:<id> or upload:<id> (pictures.py)
     negative: str = ""  # added to the Model's own negative prompt, never in its place; left out where the Model reads none
+    lora: str = ""  # one LoRA to apply: its file name in model storage's loras folder (lora.py); FinePorn from text only
+    lora_strength: float | None = None  # how strongly, above 0 and at most 2; 1.0 when left out
     count: int = 1
     note: dict | None = None  # the asking App's own data for these Jobs: kept and given back, never read
 

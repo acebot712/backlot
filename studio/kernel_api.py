@@ -12,7 +12,7 @@ import os
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 
-from . import estimates, extend, media, models, pictures, places, sound, submit
+from . import estimates, extend, lora, media, models, pictures, places, sound, submit
 from . import kernel  # noqa: F401 (the Kernel's five kinds of Job are added as it loads)
 from .errors import Refused
 from .jobs import APP_NAME, NOTE_MAX, OWN, asking, enqueue, expected, jobs, line, lock, mine, readable
@@ -201,7 +201,7 @@ def kernel_options():
     """What can be asked for on this Mac: each Model with whether it is installed, what it can take and make ("can")
     and how to write for it; the sizes; which image Models read a negative prompt; and the limits a request must keep."""
     return {"name": NAME, **models.offer(), "aspects": ASPECTS, "image_sizes": {a: IMAGE_SIZES[a] for a in ASPECTS},
-            "video_sizes": VIDEO_SIZES, "reads_negative": list(models.READS_NEGATIVE),
+            "video_sizes": VIDEO_SIZES, "reads_negative": list(models.READS_NEGATIVE), "takes_lora": lora.takers(),
             "limits": {"count": list(submit.COUNT), "prompt": PROMPT_MAX, "clip_seconds": list(CLIP_SECONDS), "beats": submit.MAX_BEATS}}
 
 

@@ -39,6 +39,8 @@ class ImageReq(Presets):
     seed: int = -1
     refs: list[str] = []  # absolute paths of reference images, up to 10
     edit_of: str | None = None  # job id of the image being edited (its current version is ref 0)
+    lora: str = ""  # one LoRA to apply: its file name in model storage's loras folder (lora.py); FinePorn from text only
+    lora_strength: float | None = None  # how strongly, above 0 and at most 2; 1.0 when left out
     workflow: Workflow | None = None
     collections: list[str] = []  # Collections the new Generation goes into as it is queued
     note: dict | None = None  # the asking App's own data for this Job: kept and given back, never read by Backlot

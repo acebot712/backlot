@@ -7,7 +7,7 @@ for itself (a Film's frames and clips, an Edit, an Extend) do not come through h
 """
 from pathlib import Path
 
-from . import library, models, pictures
+from . import library, lora, models, pictures
 from .elements import plain_names
 from .errors import Refused
 from .jobs import enqueue
@@ -36,6 +36,7 @@ def make(kind, settings, count=1, workflow=None, collections=None, note=None):
         raise Refused(400, f"Count must be {COUNT[0]} to {COUNT[1]}.")
     params, changes = models.admit(kind, asked)  # what this Model takes and makes, and whether it is on this Mac
     if kind == "image":
+        lora.check(params)
         if params["size"] == "ref" and not params.get("refs"):
             raise Refused(400, "\"Match first reference\" needs at least one reference image.")
         for f in params.get("refs") or []:
