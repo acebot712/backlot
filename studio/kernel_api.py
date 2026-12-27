@@ -8,14 +8,17 @@ Every request says which App asks in X-Backlot-App. An App sees and changes only
 as if they were not there."""
 import json
 import os
+import queue as queues
+import threading
+import time
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
 from . import estimates, extend, lora, media, models, pictures, places, sound, submit
 from . import kernel  # noqa: F401 (the Kernel's five kinds of Job are added as it loads)
 from .errors import Refused
-from .jobs import APP_NAME, NOTE_MAX, OWN, asking, enqueue, expected, jobs, line, lock, mine, readable
+from .jobs import APP_NAME, NOTE_MAX, OWN, asking, enqueue, expected, jobs, line, lock, mine, on_changed, readable
 from .jobs import cancel as cancel_job
 from .kernel_schemas import EstimateReq, KernelExtend, KernelImage, KernelSound, KernelVideo
 from .presets import ASPECTS, CLIP_SECONDS, IMAGE_SIZES, PROMPT_MAX, VIDEO_SIZES
@@ -137,6 +140,92 @@ def kernel_jobs():
         for j, seconds in zip(live, expected([j["id"] for j in live]).values()):
             j["expected"] = max(1, round(seconds))
         return {"jobs": data, "line": line()}
+
+
+# ---------------------------------------------------------------- Job changes as they happen
+
+EVENT_GAP = 0.5  # a Job's progress is sent at most this often; a change of status is sent at once
+EVENT_KEEP = 15  # a line with nothing in it this often, so a listener that has gone is noticed and one that waits knows the Kernel is there
+listening = []  # one Listener for each open stream
+listening_lock = threading.Lock()
+
+
+class Listener:
+    """One App's open stream. A Job's change of status is put in its line at once; its progress is held back so that
+    the line carries each Job at most once every EVENT_GAP, always as it stands when it is sent."""
+
+    def __init__(self, app_name):
+        self.app, self.line, self.sent, self.held = app_name, queues.Queue(), {}, set()
+
+    def hear(self, job):
+        if not readable(job, self.app):
+            return
+        status, at = self.sent.get(job["id"], (None, 0.0))
+        if job["status"] != status or time.time() - at >= EVENT_GAP:
+            self.line.put(job["id"])
+        else:
+            self.held.add(job["id"])
+
+    def say(self, job_id):
+        """One Job as an event, as GET /api/kernel/jobs/{id} shows it this instant; None if it is gone."""
+        job = jobs.get(job_id)
+        if not job:
+            return None
+        asking.set(self.app)  # what a Job can still do is said for the App that listens
+        self.sent[job_id] = (job["status"], time.time())
+        self.held.discard(job_id)
+        if job["status"] not in ("queued", "running"):
+            self.sent.pop(job_id, None)  # it has ended: nothing more is held for it
+        return f"event: job\ndata: {json.dumps(shown(job), default=str)}\n\n"
+
+
+@on_changed
+def _tell_listeners(job):
+    for one in list(listening):
+        one.hear(job)
+
+
+def events_of(one, beat=EVENT_GAP, keep=EVENT_KEEP):
+    """What one stream sends: the App's Jobs that are waiting or running, then "ready", then each change as it comes."""
+    try:
+        with lock:
+            now = [j["id"] for j in sorted(jobs.values(), key=lambda j: j["created"]) if j["status"] in ("queued", "running") and readable(j, one.app)]
+        for job_id in now:
+            yield one.say(job_id) or ""
+        yield "event: ready\ndata: {}\n\n"
+        quiet = time.time()
+        while True:
+            try:
+                first = [one.line.get(timeout=beat)]
+            except queues.Empty:
+                first = []
+            due = list(dict.fromkeys(first + [i for i in list(one.held) if time.time() - one.sent.get(i, (None, 0.0))[1] >= EVENT_GAP]))
+            for job_id in due:
+                said = one.say(job_id)
+                if said:
+                    quiet = time.time()
+                    yield said
+            if time.time() - quiet >= keep:
+                quiet = time.time()
+                yield ": still here\n\n"
+    finally:
+        with listening_lock:
+            if one in listening:
+                listening.remove(one)
+
+
+@app.get("/api/kernel/events")
+def kernel_events():
+    """The asking App's Jobs as they change, as Server-Sent Events, so it need not ask again and again. It opens with
+    every Job of the App's that is waiting or running (event "job", the Job as GET /api/kernel/jobs/{id} shows it),
+    then "ready", then one "job" event for each change: queued, started and ended at once, progress at most twice a
+    second for each Job. A line starting with ":" every 15 seconds says the Kernel is still there. Nothing is replayed:
+    a stream that is opened again starts from what is waiting or running now, and GET /api/kernel/jobs/{id} stays the
+    truth for a Job that ended in between."""
+    one = Listener(asking.get())
+    with listening_lock:
+        listening.append(one)
+    return StreamingResponse(events_of(one), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @app.get("/api/kernel/jobs/{job_id}")

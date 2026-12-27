@@ -62,6 +62,19 @@ Considered and not done:
 - Moving the files into two folders. The owner's own test files import these modules by their present names; a test already holds the Kernel's modules to loading no App. A step of its own if those import lines may be changed.
 - Moving Backlot's page from paths to picture names. Its own routes take both, so nothing is broken.
 
+## What the sixth step did (2026-12-27)
+
+An App learned of its Jobs only by asking again and again: Parlor asked about each of its open Jobs every 2 seconds. The Creator agreed to the small version of this step, since asking works and no App is going to run far from the Kernel.
+
+- `GET /api/kernel/events` is one stream, as Server-Sent Events, of the asking App's Jobs as they change. It opens with the App's Jobs that are waiting or running, then says it is ready, then sends each change: queued, started and ended at once, progress at most twice a second for each Job. Each event is the whole Job as `GET /api/kernel/jobs/{id}` shows it.
+- An App hears what it may read and nothing else: its own Jobs and the ones shared with it by name.
+- Nothing is replayed. A stream that is opened again starts from what is waiting or running now, and a Job's own read stays the truth; a listener keeps asking, slowly, in case it missed something.
+- Inside the Kernel a third hook, `jobs.on_changed`, is called after every change to a Job. The two that were there (`on_queued`, `on_ended`) are untouched: Films, Scenes, Edits and the Library depend on exactly when those fire.
+- Backlot stops within about 4 seconds while a stream is open: the server gives open connections 3 seconds when it is told to stop.
+- Parlor follows the stream and asks about a Job only when it hears of it, and about every open one each 30 seconds; with the stream down it asks every 2 seconds as before.
+
+Not done, on purpose: Backlot's own page still reads its whole Job list every 1.5 seconds, which also carries the queue's order, the estimates and the engine light.
+
 ## Left on the Job on purpose
 
 These are App facts still stored on the Kernel's record. Each waits for the step that moves it, and is not an oversight:

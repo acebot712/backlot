@@ -50,6 +50,7 @@ curl -s -X POST http://127.0.0.1:8765/api/kernel/image -H 'content-type: applica
 | `GET /api/kernel/queue` | every App's running and waiting Jobs in order: which App, what kind, how long |
 | `POST /api/kernel/estimate` | how long settings would take, before asking |
 | `GET /api/kernel/options` | the Models on this Mac and what each can do, the sizes, the limits |
+| `GET /api/kernel/events` | your Jobs as they change, as Server-Sent Events, so you need not poll: first every Job of yours that is waiting or running, then `ready`, then a `job` event for each change (the whole Job, as the read above shows it). Progress comes at most twice a second per Job; a line starting with `:` every 15 seconds says the Kernel is still there. Nothing is replayed, so read a Job by its id for the truth after a reconnect |
 | `GET /api/kernel/health` | who is answering |
 | `GET /api/kernel/place` | where ComfyUI work runs (`"mac"` or `"rented"`), whether a rented machine is set up and on, and what it has cost. Only Backlot's own page changes it, with `POST /api/place` |
 

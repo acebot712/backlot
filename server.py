@@ -37,4 +37,5 @@ def backlot():
 
 
 if __name__ == "__main__":
-    uvicorn.run(kernel_alone() if "--kernel" in sys.argv[1:] else backlot(), host="127.0.0.1", port=PORT, log_level="warning")
+    uvicorn.run(kernel_alone() if "--kernel" in sys.argv[1:] else backlot(), host="127.0.0.1", port=PORT, log_level="warning",
+                timeout_graceful_shutdown=3)  # an App's open stream of events (GET /api/kernel/events) must not keep Backlot from stopping

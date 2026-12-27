@@ -71,6 +71,7 @@ def update(job_id, **kw):
     with lock:
         jobs[job_id].update(kw)
     save_state()
+    told(changed, jobs[job_id])
 
 
 def enqueue(kind, params, seed, run=None, front=False, workflow=None, changes=None, note=None):
@@ -98,6 +99,7 @@ def enqueue(kind, params, seed, run=None, front=False, workflow=None, changes=No
         wake.set()
     save_state()
     told(queued, job)
+    told(changed, job)
     return job
 
 
@@ -121,6 +123,20 @@ def told(listeners, job):
             listener(job)
         except Exception:  # noqa: BLE001 - a listener's fault must not hide the Job's own outcome
             print(f"A listener failed for {job.get('type')} Job {job.get('id')}:\n{traceback.format_exc()}", file=sys.stderr, flush=True)
+
+
+# ---------------------------------------------------------------- when a Job changes
+# Whatever shows Jobs as they go (the Kernel's stream of events to Apps) hears of every change: queued, started, each
+# step of progress, a new stage, ended. It is told often, on the thread that made the change, so a listener must be
+# quick and must not change the Job. What must happen exactly once, when a Job is queued or ends, is the other two.
+changed = []
+
+
+def on_changed(listener):
+    """Register listener(job), called after every change to a Job is stored. The Job is the live record: read it,
+    never write to it."""
+    changed.append(listener)
+    return listener
 
 
 # ---------------------------------------------------------------- when a Job ends
@@ -174,6 +190,7 @@ def drop_waiting(job_id):
             queue.remove(job_id)
         job.update(cancel=True, status="cancelled", stage="Cancelled")
     save_state()
+    told(changed, job)
     return True
 
 
