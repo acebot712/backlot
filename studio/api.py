@@ -548,7 +548,7 @@ def estimate(r: EstimateReq):
 @app.get("/api/jobs")
 def list_jobs():
     with lock:  # the asking App's own Jobs, each with what the Library knows of it
-        data = [dict(j, made_by=nextsteps.made_by(j), **library.facts(j["id"]))
+        data = [dict(j, made_by=nextsteps.made_by(j), **library.shown(j["id"]))
                 for j in sorted((j for j in jobs.values() if mine(j)), key=lambda j: j["created"], reverse=True)]
         # how long each waiting or running Job is expected to take: the figures the queue orders by, for the page to show
         for j, seconds in zip([j for j in data if j["status"] in ("queued", "running")],

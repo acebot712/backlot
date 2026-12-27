@@ -75,7 +75,7 @@ def run():
         kept = json.loads(store.read_text())
         r.append(check("kernel: Jobs from before are Backlot's own, and their likes and Collections are still shown",
                        by["old1"]["app"] == "backlot" and by["old1"]["liked"] is True and by["old1"]["collections"] == ["Trips"]
-                       and by["old2"]["liked"] is False and by["old2"]["collections"] == []))
+                       and "liked" not in by["old2"] and "collections" not in by["old2"]))
         r.append(check("kernel: those facts moved to the Library's own file, off the Job store, and the store as it was is kept beside it",
                        all("liked" not in j and "collections" not in j for j in kept)
                        and json.loads((store.parent / "library.json").read_text()) == {"old1": {"liked": True, "collections": ["Trips"]}}
@@ -102,7 +102,7 @@ def run():
                            ("DELETE", "", None))] == [404] * 5 and call("GET", f"/api/image-path/{p['id']}")[0] == 404
                        and call("GET", f"/api/image-path/{p['id']}", app="parlor")[0] == 200))
         r.append(check("kernel: another App's Job is not in Backlot's Library, whatever Collections it asked for",
-                       call("GET", f"/api/jobs/{p['id']}", app="parlor")[1]["collections"] == []))
+                       "collections" not in call("GET", f"/api/jobs/{p['id']}", app="parlor")[1]))
 
         # ---- the Library's own facts
         r.append(check("kernel: liking and filing a Job are the Library's, and show on the Job when it is read",

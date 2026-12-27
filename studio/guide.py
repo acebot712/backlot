@@ -49,7 +49,7 @@ def one_job(job_id: str):
             raise HTTPException(404, "No such Job.")
         job = dict(job)
     # the Model that made it, and what can be done with it next (each step says why when it cannot be taken)
-    return dict(job, made_by=nextsteps.made_by(job), next=nextsteps.next_steps(job), **library.facts(job_id))
+    return dict(job, made_by=nextsteps.made_by(job), next=nextsteps.next_steps(job), **library.shown(job_id))
 
 
 @app.exception_handler(StarletteHTTPException)

@@ -21,7 +21,7 @@ from .storage import write_json
 
 SHELF_FILE = STATE_FILE.with_name("library.json")
 BEFORE_APPS = STATE_FILE.with_name(STATE_FILE.name + ".before-apps")  # the Job store as it was, kept once, before the facts moved
-shelf: dict[str, dict] = {}  # Job id -> {"liked": bool, "collections": [names]}; a Job with neither is not in it
+shelf: dict[str, dict] = {}  # Job id -> {"liked": bool, "collections": [names]}, for every Job the Library has ever had something on
 
 
 def save_shelf():
@@ -43,9 +43,7 @@ def load_shelf():
         shutil.copyfile(STATE_FILE, BEFORE_APPS)
     with lock:
         for j in carried:
-            liked, names = bool(j.pop("liked", False)), collection_names(j.pop("collections", None) or [])
-            if liked or names:
-                shelf[j["id"]] = {"liked": liked, "collections": names}
+            shelf[j["id"]] = {"liked": bool(j.pop("liked", False)), "collections": collection_names(j.pop("collections", None) or [])}
     save_shelf()
     save_state()
     return len(carried)
@@ -57,14 +55,18 @@ def facts(job_id):
     return {"liked": bool(got.get("liked")), "collections": list(got.get("collections") or [])}
 
 
+def shown(job_id):
+    """The Library's facts as they are added to a Job when it is read: both of them for a Generation the Library has
+    something on, and nothing at all for one it has not, so such a Job reads exactly as it did before."""
+    return facts(job_id) if job_id in shelf else {}
+
+
 def note(job_id, **change):
-    """Change what the Library knows of a Generation (liked, collections) and save; one with nothing left is forgotten."""
+    """Change what the Library knows of a Generation (liked, collections) and save. Once the Library has something on
+    a Generation it keeps the entry, empty or not, until the Generation is removed: a Job that was filed and then taken
+    out of every Collection still reads as one with no Collections, as it always did."""
     with lock:
-        got = dict(facts(job_id), **change)
-        if got["liked"] or got["collections"]:
-            shelf[job_id] = got
-        else:
-            shelf.pop(job_id, None)
+        got = shelf[job_id] = dict(facts(job_id), **change)
     save_shelf()
     return got
 
@@ -155,7 +157,7 @@ def filed(job, names):
         return job
     if names:
         note(job["id"], collections=names)
-    return dict(job, **facts(job["id"]))  # as the page reads it: with what the Library knows of it
+    return dict(job, **shown(job["id"]))  # as the page reads it: with what the Library knows of it, if anything
 
 
 def collection_names(raw):
@@ -183,12 +185,10 @@ def rename_collection(old, new=""):
     Scenes carry Collections too: scenes.rename_collection does the same for them."""
     changed = 0
     with lock:
-        for jid, got in list(shelf.items()):
+        for got in shelf.values():
             names = got.get("collections") or []
             if any(n.lower() == old.lower() for n in names):
                 got["collections"] = retitled(names, old, new)
-                if not got["collections"] and not got.get("liked"):
-                    shelf.pop(jid)
                 changed += 1
     if changed:
         save_shelf()
