@@ -18,12 +18,12 @@
 #
 # Other choices, as environment variables: BACKLOT_MACHINE (its name), BACKLOT_MACHINE_TYPE, BACKLOT_DISK_GB,
 # BACKLOT_IMAGE_PROJECT (default deeplearning-platform-release), BACKLOT_RATE (what an hour costs, for the page).
-# An image family with NVIDIA drivers is listed by:
+# Checked on 2026-12-27 with an A100 in us-west1-b: image family common-cu129-ubuntu-2404-nvidia-580. Others are listed by:
 #     gcloud compute images list --project deeplearning-platform-release --no-standard-images --format='value(family)' | sort -u
 set -euo pipefail
 
 project=${1:?Name the Google Cloud project, the zone and the image family: setup/rented_gcloud.sh <project> <zone> <image-family>}
-zone=${2:?Name the zone, such as us-central1-a}
+zone=${2:?Name the zone, such as us-west1-b}
 family=${3:?Name the image family (one with NVIDIA drivers; the top of this file says how to list them)}
 name=${BACKLOT_MACHINE:-backlot-gpu}
 type=${BACKLOT_MACHINE_TYPE:-a2-highgpu-1g}
@@ -83,7 +83,7 @@ else
   say "Creating $name"
   gc create "$name" --machine-type "$type" --image-family "$family" --image-project "$image_project" \
     --boot-disk-size "${disk}GB" --boot-disk-type pd-balanced --maintenance-policy TERMINATE \
-    --metadata "install-nvidia-driver=True,ssh-keys=$user:$(cat "$key.pub")" --quiet
+    --metadata "install-nvidia-driver=True,ssh-keys=$user:$(cat "$key.pub")" --labels purpose=backlot-comfyui --quiet
 fi
 
 ip=$(gc describe "$name" --format='value(networkInterfaces[0].accessConfigs[0].natIP)')
@@ -105,7 +105,9 @@ get() {  # get <git url> <commit> <folder>
   git -C "$3" fetch --quiet origin "$2" 2>/dev/null || true
   git -C "$3" checkout --quiet "$2"
 }
-command -v git >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq git; }
+# what the image lacks: git, the two libraries OpenCV loads, and a compiler for what builds itself when first used
+sudo apt-get update -qq
+sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git libgl1 libglib2.0-0 build-essential
 command -v uv >/dev/null || [ -x "$home/.local/bin/uv" ] || curl -LsSf https://astral.sh/uv/install.sh | sh
 export PATH="$home/.local/bin:$PATH"
 get https://github.com/Comfy-Org/ComfyUI.git "$comfy_commit" "$home/ComfyUI"
