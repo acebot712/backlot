@@ -48,6 +48,18 @@ def run():
                    and "Part 3's end frame" in refusal(dict(CLIP, beats=[{"prompt": "a"}, {"prompt": "b", "end_image": "/nowhere.png"}]))
                    and "up to 11" in refusal(dict(CLIP, beats=[{"prompt": "a"}] * 12))))
 
+    # ---- an adults-only Model is given no part that names a child
+    def admitted(**more):
+        try:
+            models.admit("video", {**CLIP, "prompt": "she waves", "image": str(picture), **more})
+        except Refused as e:
+            return e.detail
+        return ""
+    r.append(check("chain: a word an adults-only Model is not given is refused in any part, not only the first",
+                   models.MODELS["dasiwa"].get("adults_only") and admitted(beats=[{"prompt": "she smiles"}]) == ""
+                   and "adult characters only" in admitted(beats=[{"prompt": "she smiles"}, {"prompt": "a child runs in"}])
+                   and "adult characters only" in admitted(prompt="a child waves")))
+
     # ---- the graph
     g = wan.wan_chain_graph(CLIP, 7, ["one", "two", "three"], "start.png", [None, "end.png", None])
     length = g["i2v"]["inputs"]["length"]

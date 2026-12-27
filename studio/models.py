@@ -509,7 +509,9 @@ def _admit_image(p):
 def _admit_video(p):
     name, can = _known("video", p)
     model = p.get("model") or DEFAULT["video"]
-    word = refused_word(p.get("prompt") or "") if MODELS[model].get("adults_only") else None
+    # every part of a chained clip is given to the Model, so every part's words are checked, not only the first's
+    said = " . ".join([p.get("prompt") or ""] + [str((b or {}).get("prompt") or "") for b in p.get("beats") or []])
+    word = refused_word(said) if MODELS[model].get("adults_only") else None
     if word:
         raise Refused(400, f"{name} shows adult characters only, so it is not given the word \"{word}\". Take it out of the prompt.")
     if can["start"] == "required" and not p.get("image"):
