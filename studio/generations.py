@@ -7,7 +7,7 @@ for itself (a Film's frames and clips, an Edit, an Extend) do not come through h
 """
 from pathlib import Path
 
-from . import library, models
+from . import library, models, pictures
 from .errors import Refused
 from .jobs import enqueue
 from .presets import PROMPT_MAX, check_image_settings, check_video_settings, resolve
@@ -32,6 +32,13 @@ def exact(kind, params):
     return {"prompt": prompt, "refs": refs}
 
 
+def _named(value):
+    """A picture as the Kernel's own way in takes it: by name. A path is refused, with how to name one."""
+    if not pictures.is_name(value):
+        raise Refused(400, pictures.HOW)
+    return value
+
+
 def submit(kind, request, count=1, note=None):
     """The Kernel's way in: queue count Jobs of one image or video request and return them. The request is used exactly
     as written (see exact). What the Model can do, whether it is on this Mac and the adults-only rule are checked as
@@ -50,12 +57,15 @@ def submit(kind, request, count=1, note=None):
         if params["size"] == "ref":
             raise Refused(400, "Choose a shape: a request to the Kernel names its own size.")
         for f in params.get("refs") or []:
-            if not Path(f).is_file():
+            if not pictures.find(_named(f)):
                 raise Refused(400, f"Reference image not found: {f}")
     for key, label in PICTURES.get(kind, ()):
-        if params.get(key) and not Path(params[key]).is_file():
+        if params.get(key) and not pictures.find(_named(params[key])):
             raise Refused(400, f"{label} not found.")
     if kind == "video" and params.get("beats"):
+        for b in params["beats"]:
+            if b.get("end_image"):
+                _named(b["end_image"])
         params["beats"] = check_beats(params)
     else:
         params.pop("beats", None)
@@ -85,7 +95,7 @@ def check_beats(params):
             raise Refused(400, f"Part {n} has no prompt: say what happens in it.")
         if len(words) > PROMPT_MAX:
             raise Refused(400, f"Part {n}'s prompt is too long.")
-        if b.get("end_image") and not Path(b["end_image"]).is_file():
+        if b.get("end_image") and not (pictures.find(b["end_image"]) if pictures.is_name(b["end_image"]) else Path(b["end_image"]).is_file()):
             raise Refused(400, f"Part {n}'s end frame was not found.")
         out.append({"prompt": plain_names(words), "end_image": b.get("end_image") or None})
     return out
@@ -96,6 +106,7 @@ def make(kind, settings, count=1, workflow=None, collections=None, note=None):
     (prompt, size, quality, model, seed and the rest of ImageReq or VideoReq). A fixed seed counts up from the given one.
     Raises Refused (HTTP 400) with a plain sentence for a request that cannot run; a Job that was changed to make it
     runnable says so in its "changes"."""
+    settings = pictures.as_paths(settings)  # a picture may be named (pictures.py); Backlot's own Jobs keep its file
     if kind not in ("image", "video"):
         raise Refused(400, "Kind must be image or video.")
     asked = dict(settings)

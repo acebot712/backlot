@@ -41,6 +41,12 @@ curl -s -X POST http://127.0.0.1:8765/api/kernel/image -H 'content-type: applica
 | `POST /api/kernel/video` | `prompt`, `model`, `size`, `res`, `fps`, `quality`, `seconds`, `seed`, `image`, `end_image`, `look_image`, `sound`, `beats`, `negative`, `count`, `note` |
 
 - No Preset field is read, and an `@Name` is only text.
+- A picture is named by what made it, never by a path: `job:<id>` for one a Job of yours made (an image, or the last
+  frame of a video that kept it), `upload:<id>` for one you uploaded (`POST /api/upload` answers `{"id": "upload:..."}`).
+  `refs`, `image`, `end_image`, `look_image` and a beat's `end_image` all take these. You can name only your own, and
+  a Job that Backlot's page shared with you.
+- Fetch what a Job made with `GET /api/jobs/{id}/file` (add `?name=` for another of its files, such as an earlier
+  version of an edited picture).
 - `negative` is added to the Model's own negative prompt and never replaces it. `GET /api/options` lists the Models
   that read one (`reads_negative`); for any other it is left out, and the Job's `changes` says so.
 - Everything else is as for any Job: what the Model can take and make, whether it is on this Mac, and the answer, a

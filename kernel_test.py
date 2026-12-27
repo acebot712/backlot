@@ -132,13 +132,74 @@ def run():
                        and off["params"]["negative"] == "" and "does not read a negative prompt" in " ".join(off.get("changes") or [])))
         no = [call("POST", "/api/kernel/image", {"prompt": "a child in a park", "model": "fineporn", "size": "3:4"}, app="parlor"),
               call("POST", "/api/kernel/video", {"prompt": "she waves", "model": "dasiwa", "res": "320p", "size": "3:4", "seconds": "4",
-                                                 "image": str(next(store.parent.rglob("*.png"), store)), "beats": [{"prompt": "a child runs in"}]}, app="parlor")]
+                                                 "image": f"job:{kj.get('id')}", "beats": [{"prompt": "a child runs in"}]}, app="parlor")]
         r.append(check("kernel: an adults-only Model is refused words that name a child by the Kernel's own routes too, in any part",
                        [x[0] for x in no] == [400, 400] and all("adult characters only" in x[1]["detail"] for x in no), json.dumps(no)[:300]))
         r.append(check("kernel: an empty prompt, an unknown Model and a missing picture are each refused in plain words",
                        call("POST", "/api/kernel/image", {"prompt": " "}, app="parlor")[1]["detail"] == "Prompt is empty."
                        and call("POST", "/api/kernel/image", {"prompt": "x", "model": "nope"}, app="parlor")[0] == 400
-                       and "not found" in call("POST", "/api/kernel/image", {"prompt": "x", "refs": ["/nowhere.png"]}, app="parlor")[1]["detail"]))
+                       and "not found" in call("POST", "/api/kernel/image", {"prompt": "x", "refs": ["job:" + "0" * 32]}, app="parlor")[1]["detail"]))
+
+        # ---- the fourth step: a picture is named by what made it, never by a path
+        def upload(app=None):
+            body = (b"--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"face.png\"\r\nContent-Type: image/png\r\n\r\n"
+                    + (IMAGES / kj["result"]["file"]).read_bytes() + b"\r\n--b--\r\n")
+            req = urllib.request.Request(f"http://127.0.0.1:{PORT}/api/upload", body, {"content-type": "multipart/form-data; boundary=b",
+                                                                                         **({"X-Backlot-App": app} if app else {})}, method="POST")
+            with urllib.request.urlopen(req, timeout=30) as f:
+                return json.load(f)
+        IMAGES = next(store.parent.rglob(kj["result"]["file"])).parent
+        theirs, ours = upload("parlor"), upload()
+        r.append(check("kernel: an upload answers with its name, and only Backlot's own page is also given a path",
+                       theirs["id"].startswith("upload:") and "path" not in theirs and ours["id"].startswith("upload:") and Path(ours["path"]).is_file()
+                       and ours["path"] not in json.dumps(call("GET", "/api/uploads", app="parlor")[1])
+                       and theirs["id"][7:] not in json.dumps(call("GET", "/api/uploads")[1]), json.dumps([theirs, ours])[:300]))
+        drawn = call("POST", "/api/kernel/image", {"prompt": "her again", "model": "flux", "size": "3:4", "refs": [f"job:{kj['id']}", theirs["id"]]}, app="parlor")
+        dj = done(drawn[1][0]["id"], "parlor") if drawn[0] == 200 else {}
+        clip = call("POST", "/api/kernel/video", {"prompt": "she turns", "model": "wan", "res": "480p", "size": "3:4", "seconds": "2", "fps": 16,
+                                                  "image": f"job:{kj['id']}", "end_image": theirs["id"],
+                                                  "beats": [{"prompt": "she waves", "end_image": f"job:{kj['id']}"}]}, app="parlor")
+        cj = done(clip[1][0]["id"], "parlor") if clip[0] == 200 else {}
+        seen = lambda j: json.dumps([j.get("params"), j.get("run")])
+        r.append(check("kernel: a request names its pictures, the Job keeps the names, and the runner is given the files",
+                       dj.get("status") == "done" and dj["params"]["refs"] == [f"job:{kj['id']}", theirs["id"]] and str(IMAGES.parent) not in seen(dj)
+                       and [Path(x).is_file() for x in dj["runner_inputs"]["image"]["refs"]] == [True, True]
+                       and cj.get("status") == "done" and cj["params"]["image"] == f"job:{kj['id']}" and str(IMAGES.parent) not in seen(cj)
+                       and Path(cj["runner_inputs"]["video"]["start_image"]).is_file() and Path(cj["runner_inputs"]["video"]["end_image"]).is_file()
+                       and Path(cj["runner_inputs"]["video"]["beats"][0]["end_image"]).is_file(),
+                       f"{json.dumps(drawn)[:200]} {json.dumps(clip)[:200]} {dj.get('error')} {cj.get('error')}"))
+        ask = lambda ref, app="parlor": call("POST", "/api/kernel/image", {"prompt": "x", "model": "flux", "size": "3:4", "refs": [ref]}, app=app)
+        r.append(check("kernel: a path is refused with how to name a picture, and an App can name only what is its own",
+                       ask(str(IMAGES / kj["result"]["file"]))[1].get("detail", "").startswith("Name a picture by what made it")
+                       and ask(f"job:{own['id']}")[0] == 400 and ask(ours["id"])[0] == 400 and ask(theirs["id"], "other")[0] == 400
+                       and ask(f"job:{kj['id']}", "other")[0] == 400 and ask("job:old1")[0] in (200, 400)))
+        r.append(check("kernel: Backlot's own page shares one of its Jobs with an App by name, and only it can",
+                       call("POST", f"/api/jobs/{own['id']}/share", {"app": "parlor"}, app="parlor")[0] == 404
+                       and call("POST", f"/api/jobs/{own['id']}/share", {"app": "Not A Name"})[0] == 400
+                       and call("POST", f"/api/jobs/{own['id']}/share", {"app": "parlor"})[1].get("shared_with") == ["parlor"]
+                       and ask(f"job:{own['id']}")[0] == 200 and ask(f"job:{own['id']}", "other")[0] == 400
+                       and call("GET", f"/api/jobs/{own['id']}", app="parlor")[0] == 200 and call("GET", f"/api/jobs/{own['id']}", app="other")[0] == 404
+                       and own["id"] not in [j["id"] for j in call("GET", "/api/jobs", app="parlor")[1]["jobs"]]))
+
+        def fetch(path, app=None):
+            try:
+                with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{PORT}{path}", headers={"X-Backlot-App": app} if app else {}), timeout=30) as f:
+                    return f.status, len(f.read())
+            except urllib.error.HTTPError as e:
+                return e.code, 0
+        size = (IMAGES / kj["result"]["file"]).stat().st_size
+        unshared = done(call("POST", "/api/image", {"prompt": "kept to Backlot", "model": "flux", "size": "1:1"})[1][0]["id"])
+        r.append(check("kernel: an App fetches what its Job made through the Job, and by name only a file of a Job it may read",
+                       fetch(f"/api/jobs/{kj['id']}/file", "parlor") == (200, size) and fetch(f"/api/jobs/{kj['id']}/file", "other")[0] == 404
+                       and fetch(f"/api/jobs/{kj['id']}/file?name=jobs.json", "parlor")[0] == 404
+                       and fetch(f"/files/images/{kj['result']['file']}", "parlor") == (200, size)
+                       and fetch(f"/files/images/{unshared['result']['file']}", "parlor")[0] == 404
+                       and fetch(f"/files/images/{unshared['result']['file']}")[0] == 200
+                       and fetch(f"/api/jobs/{cj['id']}/file", "parlor")[0] == 200))
+        mine_ = done(call("POST", "/api/video", {"prompt": "it turns", "model": "wan", "res": "480p", "size": "3:4", "seconds": "2", "fps": 16,
+                                                 "image": f"job:{own['id']}"})[1][0]["id"])
+        r.append(check("kernel: Backlot's own route takes a name too, and its Job keeps the file as its page reads it",
+                       mine_["status"] == "done" and Path(mine_["params"]["image"]).is_file(), f"{mine_.get('error')} {mine_.get('params', {}).get('image')}"))
 
         # ---- the queue every App sees
         held = [call("POST", "/api/video", {"prompt": "waves", "seconds": "4"}, app=a)[1][0] for a in ("parlor", "parlor", None)]

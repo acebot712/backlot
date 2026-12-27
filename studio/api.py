@@ -8,7 +8,7 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import director, edits, elements, estimates, films, generations, library, media, models, nextsteps, pipeline, recipes, scenes
+from . import director, edits, elements, estimates, films, generations, library, media, models, nextsteps, pictures, pipeline, recipes, scenes
 from .enhance import queue_enhance
 from .errors import Refused
 from .extend import extend_estimate, extend_params
@@ -20,7 +20,7 @@ from .jobs import enqueue, expected, jobs, lock, planned_order, update, workflow
 from .outline import MAX_SECONDS, MIN_SECONDS
 from .presets import (ASPECTS, CAMERAS, CLIP_SECONDS, COLORS, GENRES, IMAGE_SIZES, LANGUAGES, PROMPT_MAX, STYLES, TEMPOS, VIDEO_SIZES,
                       check_video_settings)
-from .schemas import (CollectionRename, CollectionsReq, DirectorReq, EditReq, ElementChange, ElementReq, EnhanceReq, ExtendReq,
+from .schemas import (CollectionRename, CollectionsReq, DirectorReq, EditReq, ElementChange, ElementReq, EnhanceReq, ExtendReq, ShareReq,
                       FilmExtendReq, FilmPartReq, FilmRedrawReq, FilmReq, FilmScriptReq, FilmShotReq, FilmTakeReq, ImageReq, KernelImage, KernelVideo, RecipeReq, RenderReq,
                       SceneNameReq, SceneOrderReq, SceneReplaceReq, SceneReq, SceneShotReq, SoundReq, VideoReq, EstimateReq)
 from .settings import IMAGE_DIR, NAME, PORT, STATIC, TEST_MODE, UPLOAD_DIR, VERSION, VIDEO_DIR
@@ -412,17 +412,28 @@ def add_sound(job_id: str, r: SoundReq):
 
 @app.post("/api/upload")
 async def upload(file: UploadFile = File(...)):
-    return {"path": str(library.save_upload(file.filename, file.file))}
+    """Keep a picture to start from. The answer's "id" is its name in any request (upload:<id>, see pictures.py).
+    Backlot's own page is also given its path, which it still sends."""
+    f = pictures.save_upload(file.filename, file.file)
+    return {"id": pictures.name_of(f), **({"path": str(f)} if asking.get() == OWN else {})}
 
 
 @app.get("/api/uploads")
 def list_uploads():
-    return library.list_uploads()
+    """The asking App's own uploads, newest first. Backlot's page is given each one's path and thumbnail; another App
+    its names."""
+    if asking.get() == OWN:
+        return library.list_uploads()
+    folder = pictures.uploads_of(asking.get())
+    files = sorted((f for f in folder.iterdir() if f.suffix.lower() in media.IMAGE_EXTS), key=lambda f: f.stat().st_mtime, reverse=True) if folder.is_dir() else []
+    return [{"id": pictures.name_of(f)} for f in files]
 
 
 @app.delete("/api/uploads")
 def delete_upload(path: str):
     """Move one upload to the Trash (path as /api/uploads lists it). Generations made from it stay."""
+    if asking.get() != OWN:  # the Library's uploads are Backlot's own App's
+        raise HTTPException(404, "No such upload.")
     library.delete_upload(path)
     return {"ok": True}
 
@@ -592,10 +603,45 @@ def remove(job_id: str, trash: bool = False):
 
 
 def serve(folder, name, download):
+    """A finished file by its name. Backlot's own page is given any; another App only a file one of the Jobs it may
+    read made (an App fetches by its Job: GET /api/jobs/{id}/file)."""
     f = media.file_in(folder / name, folder)
     if not f:
         raise HTTPException(404)
+    if asking.get() != OWN:
+        with lock:
+            theirs = any(name in pictures.files_of(j) for j in jobs.values() if readable(j))
+        if not theirs:
+            raise HTTPException(404)
     return FileResponse(f, filename=name if download else None)
+
+
+@app.get("/api/jobs/{job_id}/file")
+def job_file(job_id: str, name: str = "", download: bool = False):
+    """What a Job made, for an App that may read it: its picture or video, or with name= another of its own files (an
+    earlier version of an edited picture, a kept last frame)."""
+    job = job_or_404(job_id)
+    made = (job.get("result") or {}).get("file")
+    name = name or made
+    if not name or name not in pictures.files_of(job):
+        raise HTTPException(404, "This Job made no such file.")
+    f = media.file_in(IMAGE_DIR / name, IMAGE_DIR) or media.file_in(VIDEO_DIR / name, VIDEO_DIR)
+    if not f:
+        raise HTTPException(404, "The file is no longer here.")
+    return FileResponse(f, filename=name if download else None)
+
+
+@app.post("/api/jobs/{job_id}/share")
+def share(job_id: str, r: ShareReq):
+    """Let another App read one of Backlot's own Jobs, and so start from its picture. Only Backlot's own page may:
+    the Creator hands a picture over, and nothing else of his is shown."""
+    job = job_or_404(job_id, own=True)
+    if asking.get() != OWN:
+        raise HTTPException(404, "No such Job.")
+    if not APP_NAME.fullmatch(r.app) or r.app == OWN:
+        raise HTTPException(400, "Name the App to share with: lower-case letters, digits, - and _.")
+    update(job_id, shared_with=sorted(set(job.get("shared_with") or []) | {r.app}))
+    return {"ok": True, "shared_with": jobs[job_id]["shared_with"]}
 
 
 @app.get("/files/images/{name}")

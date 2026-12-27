@@ -36,9 +36,10 @@ def mine(job, app=None):
 
 
 def readable(job, app=None):
-    """Whether the App may read this Job by its id: its own, or one made before Jobs said who asked ("shared": any App
-    may read those, since nothing recorded whose they were, and an App that made them still needs them)."""
-    return mine(job, app) or bool(job.get("shared"))
+    """Whether the App may read this Job by its id: its own, one made before Jobs said who asked ("shared": any App
+    may read those, since nothing recorded whose they were, and an App that made them still needs them), or one its
+    own App shared with this App by name ("shared_with")."""
+    return mine(job, app) or bool(job.get("shared")) or (app or asking.get()) in (job.get("shared_with") or ())
 
 
 lock = threading.Lock()

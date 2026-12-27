@@ -49,7 +49,7 @@ class KernelImage(BaseModel):
     size: str = "1:1"  # an aspect ratio
     quality: str = "fast"
     seed: int = -1
-    refs: list[str] = []  # absolute paths of reference images
+    refs: list[str] = []  # reference images, each named by what made it: job:<id> or upload:<id> (pictures.py)
     negative: str = ""  # added to the Model's own negative prompt, never in its place; left out where the Model reads none
     count: int = 1
     note: dict | None = None  # the asking App's own data for these Jobs: kept and given back, never read
@@ -57,7 +57,7 @@ class KernelImage(BaseModel):
 
 class Beat(BaseModel):
     prompt: str  # what happens in this part of the clip
-    end_image: str | None = None  # a picture this part should arrive at (an anchor), as an absolute path
+    end_image: str | None = None  # a picture this part should arrive at (an anchor): job:<id>, upload:<id>, or for Backlot's own page a path
 
 
 class VideoReq(Presets):
@@ -90,8 +90,8 @@ class KernelVideo(BaseModel):
     quality: str = "draft"
     seconds: str = "4"
     seed: int = -1
-    image: str | None = None  # absolute path of a start frame
-    end_image: str | None = None
+    image: str | None = None  # a start frame, named by what made it: job:<id> or upload:<id> (pictures.py)
+    end_image: str | None = None  # named the same way, as is a beat's end_image
     look_image: str | None = None
     sound: bool = False  # a clip from a Model with no sound is given a soundtrack once it is done
     beats: list[Beat] = []
@@ -210,6 +210,10 @@ class ExtendReq(BaseModel):
     prompt: str = ""  # what happens in the added seconds; empty keeps the source's own prompt
     seed: int = -1
     keep_last_frame: bool = False  # also save the longer video's last frame as a picture (the result's "final")
+
+
+class ShareReq(BaseModel):
+    app: str  # the App that may now read this Job
 
 
 class SoundReq(BaseModel):

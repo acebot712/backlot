@@ -36,6 +36,17 @@ It is reached in six steps, in this order: (2) the Job record holds only Kernel 
 
 Considered and not done: a registry that an App fills over HTTP (see above), and moving the files into two folders now (the owner's own test files import these modules by their present names; step 5 moves them).
 
+## What the fourth step did (2026-12-27)
+
+- A picture is named by what made it: `job:<id>` for one a Job made (an image Job's picture, or the last frame a video Job kept), `upload:<id>` for one that was uploaded. Every picture a request starts from takes a name: a start frame, an end frame, a look reference, reference images, and a chained part's end picture. Before, each was an absolute path on this Mac, so an App first asked where a Job's file was and sent that path straight back.
+- The Kernel's own routes take names only and refuse a path with a sentence that says how to name one. Backlot's own routes take either, since its page still sends paths, and keep the file on the Job as the page reads it. The page moves in step 5.
+- A Job asked for by name keeps the names. The Kernel finds the files as the Job runs, for the App that asked. A picture removed in between fails the Job with a sentence saying which, and a picture a waiting Job names cannot be trashed.
+- An App can name only what it may read: its own Jobs and uploads, a Job from before Jobs said who asked, and a Job shared with it. An upload says which App made it by where it is kept, and each App lists only its own.
+- Backlot's own page can share one of its Jobs with an App by name (`POST /api/jobs/{id}/share`). This is how a picture the Creator made in Backlot reaches Parlor: pasting its link there asks for the share once, in Backlot's name, and from then on Parlor reads it, fetches it and draws from it as Parlor. Nothing is copied, and nothing else of the Creator's is shown.
+- An App fetches what a Job made through the Job (`GET /api/jobs/{id}/file`). A file asked for by its name is given to Backlot's own page as before, and to another App only when one of the Jobs it may read made it.
+
+Considered and not done: refusing a named App every file by name. Parlor remembers each of its pictures by that name, and an edited picture has several files under one Job, so every picture it already holds would have stopped loading. A Share button in Backlot's page waits until something other than a pasted link needs it.
+
 ## Left on the Job on purpose
 
 These are App facts still stored on the Kernel's record. Each waits for the step that moves it, and is not an oversight:
@@ -49,4 +60,4 @@ These are App facts still stored on the Kernel's record. Each waits for the step
 
 ## Consequences
 
-Films, Scenes, Elements and the Library are features of Backlot's own App, not of the Kernel: another App that calls their routes gets Backlot's behaviour, and nothing more is promised. A finished file is still served by its name with no check of who asks; that closes with step 4. The name of an App is whatever it says it is, which is enough for one Creator on one Mac and would not be for anything shared.
+Films, Scenes, Elements and the Library are features of Backlot's own App, not of the Kernel: another App that calls their routes gets Backlot's behaviour, and nothing more is promised. A finished file was served by its name with no check of who asked; step 4 closed that for every App but Backlot's own page. The name of an App is whatever it says it is, which is enough for one Creator on one Mac and would not be for anything shared.

@@ -11,7 +11,7 @@ import urllib.parse
 import uuid
 from pathlib import Path
 
-from . import films, media
+from . import films, media, pictures
 from .director import is_continue
 from .errors import Refused
 from .jobs import OWN, app_of, jobs, lock, on_queued, save_state
@@ -77,14 +77,8 @@ def local_url(path):
 
 
 def save_upload(filename, stream):
-    """Store an uploaded image in uploads and return its path."""
-    ext = Path(filename or "").suffix.lower()
-    if ext not in media.IMAGE_EXTS:
-        raise Refused(400, "Use a PNG, JPG or WebP image.")
-    dest = UPLOAD_DIR / f"{uuid.uuid4().hex[:10]}{ext}"
-    with dest.open("wb") as f:
-        shutil.copyfileobj(stream, f)
-    return dest
+    """Store one of the Creator's uploaded images in uploads and return its path."""
+    return pictures.save_upload(filename, stream, OWN)
 
 
 def list_uploads():
@@ -108,7 +102,7 @@ def _in_use(path):
         return any(x and Path(x).resolve() == f for x in found if isinstance(x, str))
     with lock:
         queued = any(j["status"] in ("queued", "running") and reads(j) for j in jobs.values())
-    return queued or films.holds(f)
+    return queued or pictures.waiting_on(f) or films.holds(f)
 
 
 def delete_upload(path):
@@ -213,6 +207,8 @@ def delete_job(job_id, trash):
     """Drop a finished job from the list; with trash, its files go to the Trash. A Continue Shot's start frame is the
     previous Shot's final frame, so it is left for that Shot."""
     job = jobs[job_id]
+    if trash and any(pictures.waiting_on(IMAGE_DIR / f) for f in pictures.files_of(job)):
+        raise Refused(400, "Something in the queue starts from this picture. Delete it once that has finished.")
     if trash and job.get("result"):
         if job["type"] == "image":
             for f in {v["file"] for v in job.get("versions", [])} | {job["result"]["file"]}:

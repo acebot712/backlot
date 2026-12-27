@@ -8,8 +8,8 @@ import signal
 import threading
 import time
 
-from . import flux, jobs, kinds, media, runners
-from .jobs import current, lock, queue, save_state, update
+from . import flux, jobs, kinds, media, pictures, runners
+from .jobs import app_of, current, lock, queue, save_state, update
 from .settings import VIDEO_DIR
 
 
@@ -22,8 +22,19 @@ def run_extend(job):
     return result
 
 
-kinds.add("image", runners.run_image, words="an image")  # what an image or a video loads and takes is its Model's own (models.py)
-kinds.add("video", runners.run_video, words="a video")
+def with_pictures(run):
+    """The runner for a Job whose pictures may be named (pictures.py): each name is turned into its file as the Job
+    runs, for the App that asked. A Job that names none runs as it is."""
+    def runner(job):
+        if not pictures.named(job):
+            return run(job)
+        app = app_of(job)
+        return run(job, pictures.found(job["params"], app), pictures.found(job["run"], app) if job.get("run") else None)
+    return runner
+
+
+kinds.add("image", with_pictures(runners.run_image), words="an image")  # what an image or a video loads and takes is its Model's own (models.py)
+kinds.add("video", with_pictures(runners.run_video), words="a video")
 kinds.add("extend", run_extend, words="a longer video")
 kinds.add("sound", runners.run_sound, words="sound for a video")
 kinds.add("assemble", runners.run_assemble, words="a join")

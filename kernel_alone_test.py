@@ -77,6 +77,18 @@ def run():
                    silent["status"] == "done" and len(given) == 1 and given[0]["status"] == "done" and given[0]["app"] == silent["app"]
                    and not [j for j in jobs.values() if j["params"].get("sound_of") == quiet["id"]],
                    f"{silent.get('error')} {[(j['type'], j['status']) for i, j in jobs.items() if i not in before]}"))
+    from studio import pictures  # noqa: E402
+    name, file = f"job:{image['id']}", IMAGE_DIR / image["result"]["file"]
+    jobs["waiting"] = {"id": "waiting", "type": "video", "status": "queued", "app": image["app"], "params": dict(CLIP, prompt="x", image=name)}
+    held = pictures.waiting_on(file)
+    jobs.pop("waiting")
+    gone = wait(enqueue("video", dict(CLIP, prompt="from a picture", image="job:" + "0" * 32), 1))
+    r.append(check("kernel alone: a picture is named by its Job, a waiting Job holds it, and a Job whose picture is gone fails saying which",
+                   pictures.find(name) == file.resolve() and pictures.find(name, "another-app") is None and pictures.find(str(file)) is None
+                   and pictures.find(f"job:{kept['id']}") == (IMAGE_DIR / kept["result"]["final"]["file"]).resolve() and pictures.find(f"job:{video['id']}") is None
+                   and held and not pictures.waiting_on(file)
+                   and gone["status"] == "failed" and gone["error"] == "A picture this was to start from is no longer there: job:" + "0" * 32,
+                   f"{pictures.find(name)} {held} {gone.get('error')}"))
     unknown = wait(enqueue("plan", {"who": "a fox", "where": "snow", "what": "runs"}, 1))
     r.append(check("kernel alone: a kind nobody added fails with a sentence, and the worker carries on",
                    unknown["status"] == "failed" and unknown["error"] == 'Nothing here runs a Job of the kind "plan".'

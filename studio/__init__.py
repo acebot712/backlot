@@ -8,6 +8,7 @@ kinds                                  the kinds of Job the worker runs: the Ker
 models                                 the Models: what each can do, whether it is on this Mac, what a Job loads
 estimates                              how long a Job is expected to take: the one place a time is worked out
 jobs                                   the Job store, queue and worker loop; says when a Job is queued and when it ends
+pictures                               how a request names a picture it starts from, and which file that is
 flux, wan, ltx, h3, assembly, mix,     runners (real ones, and the test-mode stand-ins); flux also holds the
 sound, standins                        ComfyUI calls that wan shares
 runners                                which runner each of the Kernel's kinds uses, and what says which Models are here
