@@ -11,8 +11,8 @@ The one person using the studio on their own machine. There is no other kind of 
 _Avoid_: User account, member, team, customer
 
 **Local**:
-Everything happens on the Creator's machine after the models are downloaded: generation, storage, planning. Nothing is uploaded and no service is called.
-_Avoid_: Offline mode (it is not a mode; it is the only way the studio works)
+Everything happens on machines the Creator controls: this Mac, which always holds the queue, the Library and every rule about what may be made, and, for a Job's work only, a machine the Creator rents. No service of another company is called.
+_Avoid_: Offline mode, cloud (a rented machine is the Creator's own for the time it is rented, not a service)
 
 ### Making things
 

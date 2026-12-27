@@ -8,7 +8,7 @@ import signal
 import threading
 import time
 
-from . import flux, jobs, kinds, media, pictures, runners
+from . import comfy, jobs, kinds, media, pictures, runners
 from .jobs import app_of, current, lock, queue, save_state, update
 from .errors import Refused
 from .settings import IMAGE_DIR, VIDEO_DIR
@@ -56,7 +56,7 @@ def note_frozen(job):
         threading.Thread(target=note_freeze, args=(job, file), daemon=True).start()
 
 
-jobs.interrupt_engine = flux.interrupt  # how cancel() stops a Job that is in ComfyUI (an image, or a Wan video)
+jobs.interrupt_engine = comfy.interrupt  # how cancel() stops a Job that is in ComfyUI (an image, or a Wan video)
 cancel = jobs.cancel  # the old name
 
 
@@ -94,9 +94,9 @@ def shutdown():
             os.killpg(current["proc"].pid, signal.SIGTERM)
         except ProcessLookupError:
             pass
-    flux.interrupt()
-    flux.comfy_free()
-    flux.COMFYUI.stop()  # only if this Backlot started it; Comfy Desktop is never touched
+    comfy.interrupt()
+    comfy.free()
+    comfy.stop()  # only if this Backlot started it; Comfy Desktop is never touched
     time.sleep(1)
     with lock:
         for j in jobs.jobs.values():

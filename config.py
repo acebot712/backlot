@@ -2,7 +2,7 @@
 
 Keys and what they point at:
   library        the Library and job list: jobs.json, elements.json and uploads/
-  images         image outputs (must be the folder ComfyUI saves into)
+  images         image outputs
   videos         video outputs
   models         model storage; can be any folder, for example on an external drive
   ltx_runner     the ltx-2-mlx checkout that renders video (its venv also runs the planner)
@@ -14,6 +14,8 @@ Keys and what they point at:
   comfyui        the ComfyUI code (the folder with main.py) that Backlot runs headless for images
   comfyui_python the Python that runs it
   comfyui_port   the local port Backlot's ComfyUI listens on (8190, so it never collides with Comfy Desktop's 8188)
+  comfyui_url    empty unless Backlot is to use a ComfyUI it does not start itself: that ComfyUI's address, such as
+                 http://127.0.0.1:8191. Backlot then never starts or stops one, and comfyui_port is not used
 Setup also keeps "profile" here (images or full: what the last install chose), which the server does not read.
 Relative paths count from the folder that holds config.json; "~" is the Creator's home. ltx_model, planner_model,
 sound_model and enhance_model are names inside "models" unless given as full paths, so moving model storage is one edit.
@@ -41,8 +43,10 @@ DEFAULTS = {
     "comfyui": "tools/ComfyUI",
     "comfyui_python": "tools/ComfyUI/.venv/bin/python",
     "comfyui_port": 8190,
+    "comfyui_url": "",
 }
 NUMBERS = ("comfyui_port",)  # keys that are not locations
+WORDS = ("comfyui_url",)  # nor these: kept as written
 
 
 def test_mode_and_port(env=None):
@@ -80,8 +84,8 @@ def set_key(path, key, value):
 
 
 def load(path, write=True, migrate=None):
-    """Read the config at path, writing it first if missing. Returns every location as an absolute Path
-    and comfyui_port as a number.
+    """Read the config at path, writing it first if missing. Returns every location as an absolute Path,
+    comfyui_port as a number and comfyui_url as written (no slash at its end).
 
     write=False works out the same locations without writing anything (setup's dry run uses this).
     migrate is ignored: it is accepted only until studio/settings.py stops passing it."""
@@ -94,7 +98,7 @@ def load(path, write=True, migrate=None):
         save(path, raw)
     cfg = {}
     for key, default in DEFAULTS.items():  # a key left empty in a hand-edited file takes its default
-        if key in NUMBERS:
+        if key in NUMBERS or key in WORDS:
             continue
         p = Path(str(raw.get(key) or default)).expanduser()
         cfg[key] = p if p.is_absolute() else (base / p)
@@ -107,4 +111,6 @@ def load(path, write=True, migrate=None):
     cfg = {k: Path(v).parent.resolve() / Path(v).name if k == "comfyui_python" else Path(v).resolve() for k, v in cfg.items()}
     for key in NUMBERS:
         cfg[key] = int(raw.get(key) or DEFAULTS[key])
+    for key in WORDS:
+        cfg[key] = str(raw.get(key) or DEFAULTS[key]).strip().rstrip("/")
     return cfg

@@ -2,8 +2,8 @@
 
 Backlot never opens, quits or changes the Comfy Desktop app. It runs the ComfyUI code named by the config ("comfyui") with
 the Python named by the config ("comfyui_python") on its own port ("comfyui_port", 8190 by default, so it never collides
-with Comfy Desktop on 8188). Everything ComfyUI writes goes to Backlot's folders: images to the config's "images" folder,
-uploads, temp files, settings and its database to a state folder Backlot owns. Models are read from Backlot's model
+with Comfy Desktop on 8188). Everything ComfyUI writes goes to a state folder Backlot owns: what it makes (fetched from
+it over HTTP and saved by Backlot, see studio/comfy.py), uploads, temp files, settings and its database. Models are read from Backlot's model
 storage ("models") through an extra model paths file that Backlot writes, as well as from ComfyUI's own models folder.
 """
 import json
@@ -48,18 +48,21 @@ def extra_model_paths(models_dir):
 
 
 class ComfyUI:
-    """One headless ComfyUI process that Backlot owns. enabled=False (test mode) never starts a process or calls ComfyUI."""
+    """The ComfyUI Backlot uses: one headless process that Backlot starts and owns, or, when the config names an address
+    ("comfyui_url"), one that someone else runs and Backlot only calls. enabled=False (test mode) never starts a process
+    or calls ComfyUI."""
 
     def __init__(self, cfg, state_dir, enabled=True):
         self.code = Path(cfg["comfyui"])
         self.python = Path(cfg["comfyui_python"])
         self.port = int(cfg["comfyui_port"])
-        self.images = Path(cfg["images"])
         self.models = Path(cfg["models"])
         self.state = Path(state_dir)
         self.enabled = enabled
-        self.url = f"http://127.0.0.1:{self.port}"
-        self.ws_url = f"ws://127.0.0.1:{self.port}/ws"
+        self.own = not cfg.get("comfyui_url")  # False: someone else runs it, at the address the config names
+        self.url = cfg.get("comfyui_url") or f"http://127.0.0.1:{self.port}"
+        self.ws_url = "ws" + self.url[len("http"):] + "/ws"  # http to ws, https to wss
+        self.output = self.state / "output"  # where the process Backlot starts writes; what it made is fetched from it
         self.paths_file = self.state / "extra_model_paths.yaml"
         self.log_file = self.state / "comfyui.log"
         self.proc = None  # the process this Backlot started (None when it is not running or someone else started it)
@@ -68,7 +71,7 @@ class ComfyUI:
         """The command line that starts ComfyUI headless with every location set to Backlot's folders."""
         return [str(self.python), str(self.code / "main.py"),
                 "--listen", "127.0.0.1", "--port", str(self.port),
-                "--output-directory", str(self.images),
+                "--output-directory", str(self.output),
                 "--input-directory", str(self.state / "input"),
                 "--temp-directory", str(self.state / "temp"),
                 "--user-directory", str(self.state / "user"),
@@ -111,9 +114,8 @@ class ComfyUI:
             raise RuntimeError(f"ComfyUI is not installed at {self.code} (config \"comfyui\").")
         if not self.python.is_file():
             raise RuntimeError(f"ComfyUI's Python is missing at {self.python} (config \"comfyui_python\").")
-        for d in ("input", "temp", "user"):
+        for d in ("input", "temp", "user", "output"):
             (self.state / d).mkdir(parents=True, exist_ok=True)
-        self.images.mkdir(parents=True, exist_ok=True)
         self.paths_file.write_text(extra_model_paths(self.models))
         # no .pyc files written into the ComfyUI folder: it may belong to a Comfy Desktop install Backlot must not change
         env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", PYTHONUNBUFFERED="1")
@@ -125,6 +127,9 @@ class ComfyUI:
         """Make sure ComfyUI answers on its port, starting it if needed; raises with the log's tail if it does not come up."""
         if self.up():
             return
+        if not self.own:
+            raise RuntimeError(f"ComfyUI does not answer at {self.url} (config \"comfyui_url\"). Backlot does not start that one: "
+                               "start it there, or empty the setting to use Backlot's own.")
         if not self.running():
             if on_stage:
                 on_stage("Starting ComfyUI")

@@ -12,7 +12,7 @@ from .enhance import queue_enhance
 from .errors import Refused
 from .extend import extend_estimate, extend_params
 from .sound import sound_params
-from .flux import comfy_up
+from .comfy import up as comfy_up
 from .jobs import APP_NAME, OWN, asking, line, mine, readable
 from .kernel_api import app, hidden_or_404, job_or_404, note_of  # the Kernel's routes come first: Backlot's own are added to the same app
 from .jobs import cancel as cancel_job

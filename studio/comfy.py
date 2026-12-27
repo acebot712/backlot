@@ -1,0 +1,183 @@
+"""Everything Backlot says to ComfyUI, in one place: start it, hand it a picture, run a graph and follow it, stop it,
+ask it to unload, and bring home what it made.
+
+Nothing here reads ComfyUI's disk. A picture goes to it over HTTP (upload) and what it made comes back over HTTP (save),
+so where ComfyUI is, is one fact: its address (comfyui.ComfyUI.url). On this Mac that is the ComfyUI Backlot starts
+itself; with "comfyui_url" in the config it is one someone else runs, which Backlot calls and never starts or stops.
+
+Which Models and add-ons are there is not asked here yet: that is still read from this Mac's disk (models.on_disk)."""
+import atexit
+import json
+import shutil
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from pathlib import Path
+
+from websockets.exceptions import ConnectionClosed
+from websockets.sync.client import connect as ws_connect
+
+import comfyui
+
+from .jobs import check_cancel, update
+from .settings import CFG, LIBRARY_DIR, TEST_MODE
+
+# Backlot's ComfyUI, with its state in the Library. Test mode never starts or calls it.
+COMFYUI = comfyui.ComfyUI(CFG, LIBRARY_DIR / ".comfyui", enabled=not TEST_MODE)
+atexit.register(lambda: COMFYUI.stop())  # also when the server is stopped with a signal rather than Quit
+
+GONE = ("ComfyUI stopped while making this, most likely because the Mac ran out of memory. "
+        "Close other apps, or use a smaller size, and try again.")
+
+
+def use(engine):
+    """Talk to this ComfyUI from now on (a test's own, or one at another address)."""
+    global COMFYUI
+    COMFYUI = engine
+    _held["model"] = None
+
+
+def call(path, body=None):
+    return COMFYUI.call(path, body)
+
+
+def up():
+    return COMFYUI.up()
+
+
+def ensure(job):
+    """Make sure ComfyUI answers, starting Backlot's own if it is not up yet; the Job shows "Starting ComfyUI" meanwhile."""
+    COMFYUI.ensure(on_stage=lambda stage: update(job["id"], stage=stage))
+
+
+def stop():
+    """Stop ComfyUI, only if this Backlot started it. Comfy Desktop, or one at another address, is never touched."""
+    COMFYUI.stop()
+
+
+def free():
+    """Ask ComfyUI to unload its models, so LTX or the planner get the memory; quiet when ComfyUI is not there."""
+    try:
+        call("/free", {"unload_models": True, "free_memory": True})
+    except Exception:
+        pass
+
+
+# The Model ComfyUI last loaded for a Job, by its id. FLUX Klein's Best detail loads a different file (the base model)
+# under the same id, so a Quick picture after a Best detail one would not free it; that base model is not installed here.
+_held = {"model": None}
+
+
+def make_room(model):
+    """Before a Job for a different Model than the last one, ask ComfyUI to unload what it holds. ComfyUI keeps a model
+    in memory after a Job, and on Apple silicon it does not drop one to make room for the next: FLUX Klein kept beside
+    both Wan 2.2 experts grew past 55 GB on a 48 GB Mac, and macOS stopped ComfyUI in the middle of a Film's first clip.
+    Jobs for the same Model in a row keep it loaded."""
+    if _held["model"] not in (None, model):
+        free()
+    _held["model"] = model
+
+
+def interrupt():
+    """Stop what ComfyUI is generating, if anything; quiet when ComfyUI is not there."""
+    try:
+        call("/interrupt", {})
+    except Exception:
+        pass
+
+
+def upload(path) -> str:
+    """Hand ComfyUI a picture through its API; returns the name its LoadImage uses."""
+    data = Path(path).read_bytes()
+    boundary = uuid.uuid4().hex
+    name = f"studio_ref_{uuid.uuid4().hex[:8]}{Path(path).suffix.lower()}"
+    body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"{name}\"\r\n"
+            f"Content-Type: application/octet-stream\r\n\r\n").encode() + data + \
+           f"\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"overwrite\"\r\n\r\ntrue\r\n--{boundary}--\r\n".encode()
+    req = urllib.request.Request(COMFYUI.url + "/upload/image", data=body,
+                                 headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        res = json.loads(r.read())
+    return f"{res['subfolder']}/{res['name']}" if res.get("subfolder") else res["name"]
+
+
+def run(job, graph, on_progress, label=""):
+    """Queue a graph on ComfyUI and wait for it to finish; returns what it made, for save().
+    on_progress(node, value, top) is called for every sampler step. A cancelled Job stops ComfyUI and raises. When the
+    connection drops and ComfyUI is no longer there (macOS stops it when memory runs out), the error says so in plain
+    words instead of the socket's own."""
+    try:
+        return _run(job, graph, on_progress, label)
+    except (ConnectionClosed, OSError) as e:
+        if COMFYUI.up():
+            raise
+        _held["model"] = None  # the next ComfyUI starts with nothing loaded
+        raise RuntimeError(GONE) from e
+
+
+def _run(job, graph, on_progress, label):
+    client = uuid.uuid4().hex
+    with ws_connect(f"{COMFYUI.ws_url}?clientId={client}", open_timeout=10) as ws:
+        check_cancel(job)  # cancelled while ComfyUI was starting or a frame was uploading: queue nothing
+        res = call("/prompt", {"prompt": graph, "client_id": client})
+        pid = res["prompt_id"]
+        update(job["id"], comfy_prompt_id=pid, stage=f"{label}Loading models")
+        while True:
+            try:
+                msg = ws.recv(timeout=5)
+            except TimeoutError:
+                msg = None
+            if job.get("cancel"):  # Cancel's own interrupt can land before the graph is queued: stop it here too,
+                interrupt()        # so ComfyUI is never still rendering when the next Job starts
+            check_cancel(job)
+            if isinstance(msg, str):
+                m = json.loads(msg)
+                d = m.get("data", {})
+                if m["type"] == "progress" and d.get("prompt_id") == pid:
+                    on_progress(d.get("node"), d["value"], d["max"])
+                elif m["type"] == "execution_error" and d.get("prompt_id") == pid:
+                    raise RuntimeError(d.get("exception_message", "ComfyUI error").strip())
+                elif m["type"] == "executing" and d.get("prompt_id") == pid and d.get("node") is None:
+                    break
+            h = call(f"/history/{pid}")
+            if pid in h and h[pid].get("status", {}).get("completed"):
+                break
+    h = call(f"/history/{pid}")[pid]
+    if h.get("status", {}).get("status_str") == "error":
+        raise RuntimeError("ComfyUI reported an error for this Job.")
+    return h
+
+
+def made(history, ext):
+    """The first file of this kind (".png", ".mp4") a finished graph saved, as ComfyUI names it, or None."""
+    for out in history["outputs"].values():
+        for items in out.values():
+            for it in items if isinstance(items, list) else []:
+                if isinstance(it, dict) and str(it.get("filename", "")).lower().endswith(ext):
+                    return it
+    return None
+
+
+def save(history, dest):
+    """Bring home the file a finished graph made, of dest's kind, and write it at dest: fetched from ComfyUI over HTTP,
+    so it need not share a disk with Backlot. ComfyUI's own copy is cleared when Backlot started that ComfyUI."""
+    dest = Path(dest)
+    what = "an image" if dest.suffix == ".png" else "a video"
+    it = made(history, dest.suffix)
+    if not it:
+        raise RuntimeError(f"ComfyUI finished without {what}.")
+    query = urllib.parse.urlencode({"filename": it["filename"], "subfolder": it.get("subfolder", ""), "type": it.get("type", "output")})
+    part = dest.with_name(dest.name + ".part")
+    try:
+        with urllib.request.urlopen(f"{COMFYUI.url}/view?{query}", timeout=600) as r, open(part, "wb") as f:
+            shutil.copyfileobj(r, f)
+        if not part.stat().st_size:
+            raise OSError("the file came back empty")
+        part.replace(dest)
+    except (urllib.error.URLError, OSError) as e:
+        part.unlink(missing_ok=True)
+        raise RuntimeError(f"ComfyUI made {what}, but it could not be fetched from {COMFYUI.url}: {e}") from e
+    if COMFYUI.own and it.get("type", "output") == "output":  # its copy, in the folder Backlot gave it
+        (COMFYUI.output / it.get("subfolder", "") / it["filename"]).unlink(missing_ok=True)
+    return dest

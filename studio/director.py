@@ -7,7 +7,7 @@ from pathlib import Path
 from . import director_time
 from .elements import mentioned, plain_names
 from .errors import Refused
-from .flux import comfy_free
+from .comfy import free as comfy_free
 from .jobs import enqueue, jobs, record_inputs, update
 from .llm import ask
 from .presets import CAMERAS, COLORS, GENRES, LANGUAGES, LEGACY_VIDEO, STYLES, TEMPOS, preset_text, pictured

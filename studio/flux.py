@@ -1,83 +1,17 @@
 """The image runner: FLUX 3 Klein, or one of the optional models (SDXL checkpoints, the Anima family), through Backlot's
 own headless ComfyUI."""
-import atexit
-import json
 import math
-import urllib.request
-import uuid
 from pathlib import Path
-
-from websockets.exceptions import ConnectionClosed
-from websockets.sync.client import connect as ws_connect
 
 import comfyui
 from model_files import KREA2_EDIT_LORA, LIKENESS_ADAPTER, LIKENESS_CONTROLNET, LIKENESS_ENCODER, LIKENESS_FILES
 from model_files import (ANIMA_TEXT_ENCODER, FINEPORN_UNET, KREA2_TEXT_ENCODER, NOOBAI_FILE, OBSESSION_UNET, QWEN_IMAGE_VAE, REALVIS_FILE,
                          WAI_FILE)
 
-from . import media, models
-from .jobs import check_cancel, update
+from . import comfy, media, models
+from .jobs import update
 from .presets import IMAGE_SIZES, job_run
-from .settings import CFG, IMAGE_DIR, LIBRARY_DIR, TEST_MODE
-
-# Backlot's own headless ComfyUI (images), on its own port with its state in the Library. Test mode never starts it.
-COMFYUI = comfyui.ComfyUI(CFG, LIBRARY_DIR / ".comfyui", enabled=not TEST_MODE)
-atexit.register(COMFYUI.stop)  # also when the server is stopped with a signal rather than Quit
-
-
-def comfy(path, body=None):
-    return COMFYUI.call(path, body)
-
-
-def comfy_up():
-    return COMFYUI.up()
-
-
-def comfy_free():
-    """Ask ComfyUI to unload its models, so LTX or the planner get the memory; quiet when ComfyUI is not there."""
-    try:
-        comfy("/free", {"unload_models": True, "free_memory": True})
-    except Exception:
-        pass
-
-
-# The Model ComfyUI last loaded for a Job, by its id. FLUX Klein's Best detail loads a different file (the base model)
-# under the same id, so a Quick picture after a Best detail one would not free it; that base model is not installed here.
-_held = {"model": None}
-
-
-def comfy_make_room(model):
-    """Before a Job for a different Model than the last one, ask ComfyUI to unload what it holds. ComfyUI keeps a model
-    in memory after a Job, and on Apple silicon it does not drop one to make room for the next: FLUX Klein kept beside
-    both Wan 2.2 experts grew past 55 GB on a 48 GB Mac, and macOS stopped ComfyUI in the middle of a Film's first clip.
-    Jobs for the same Model in a row keep it loaded."""
-    if _held["model"] not in (None, model):
-        comfy_free()
-    _held["model"] = model
-
-
-def interrupt():
-    """Stop the image ComfyUI is generating, if any; quiet when ComfyUI is not there."""
-    try:
-        comfy("/interrupt", {})
-    except Exception:
-        pass
-
-
-def comfy_upload(path: str) -> str:
-    """Upload an image into ComfyUI's input folder through its API; returns the name LoadImage uses."""
-    data = Path(path).read_bytes()
-    boundary = uuid.uuid4().hex
-    name = f"studio_ref_{uuid.uuid4().hex[:8]}{Path(path).suffix.lower()}"
-    body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"{name}\"\r\n"
-            f"Content-Type: application/octet-stream\r\n\r\n").encode() + data + \
-           f"\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"overwrite\"\r\n\r\ntrue\r\n--{boundary}--\r\n".encode()
-    req = urllib.request.Request(COMFYUI.url + "/upload/image", data=body,
-                                 headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        res = json.loads(r.read())
-    return f"{res['subfolder']}/{res['name']}" if res.get("subfolder") else res["name"]
-
+from .settings import CFG, IMAGE_DIR
 
 # NoobAI-XL's own recommended tags (its model card), without "safe" and "nsfw" so the prompt decides the content
 NOOBAI_QUALITY = "masterpiece, best quality, newest, absurdres, highres, "
@@ -229,7 +163,7 @@ def reads_ready(model):
     """Whether this Model can draw from pictures of a place and a person: it is a Krea 2 model (the family the
     identity-edit LoRA is made for), the LoRA is in model storage and its add-on is in ComfyUI."""
     return ((SPLIT_MODELS.get(model) or {}).get("clip", ("", ""))[1] == "krea2" and (Path(CFG["models"]) / "loras" / KREA2_EDIT_LORA).is_file()
-            and (COMFYUI.code / "custom_nodes" / "comfyui-krea2edit").is_dir())
+            and (comfy.COMFYUI.code / "custom_nodes" / "comfyui-krea2edit").is_dir())
 
 
 # How hard the Model looks at the person's picture (the LoRA's card: 2 to 3 for a person put into a scene), and its
@@ -333,7 +267,7 @@ def likeness_ready(model):
     checkpoint (the only family the ControlNet and the IP-Adapter are made for), their files are in model storage, and
     the IP-Adapter add-on is in ComfyUI (setup/add_likeness.sh puts all of it there)."""
     return (model in SDXL_FILES and all((Path(CFG["models"]) / folder / name).is_file() for folder, name in LIKENESS_FILES)
-            and any((COMFYUI.code / "custom_nodes" / a).is_dir() for a in comfyui.ADDONS))
+            and any((comfy.COMFYUI.code / "custom_nodes" / a).is_dir() for a in comfyui.ADDONS))
 
 
 # How firmly a redraw is held: the ControlNet keeps the layout's outlines for the first part of the drawing, then lets
@@ -450,89 +384,40 @@ def with_negative(graph, extra):
     return bool(done)
 
 
-def ensure_comfy(job):
-    """Start Backlot's own ComfyUI if it is not answering yet; the job shows "Starting ComfyUI" meanwhile."""
-    COMFYUI.ensure(on_stage=lambda stage: update(job["id"], stage=stage))
-
-
-COMFY_GONE = ("ComfyUI stopped while making this, most likely because the Mac ran out of memory. "
-              "Close other apps, or use a smaller size, and try again.")
-
-
-def comfy_wait(job, graph, on_progress, label=""):
-    """Queue a graph on Backlot's ComfyUI and wait for it to finish; returns its history entry.
-    on_progress(node, value, top) is called for every sampler step. When the connection drops and ComfyUI is no longer
-    there (macOS stops it when memory runs out), the error says so in plain words instead of the socket's own."""
-    try:
-        return _comfy_wait(job, graph, on_progress, label)
-    except (ConnectionClosed, OSError) as e:
-        if COMFYUI.up():
-            raise
-        _held["model"] = None  # the next ComfyUI starts with nothing loaded
-        raise RuntimeError(COMFY_GONE) from e
-
-
-def _comfy_wait(job, graph, on_progress, label=""):
-    client = uuid.uuid4().hex
-    with ws_connect(f"{COMFYUI.ws_url}?clientId={client}", open_timeout=10) as ws:
-        check_cancel(job)  # cancelled while ComfyUI was starting or a frame was uploading: queue nothing
-        res = comfy("/prompt", {"prompt": graph, "client_id": client})
-        pid = res["prompt_id"]
-        update(job["id"], comfy_prompt_id=pid, stage=f"{label}Loading models")
-        while True:
-            try:
-                msg = ws.recv(timeout=5)
-            except TimeoutError:
-                msg = None
-            if job.get("cancel"):  # Cancel's own interrupt can land before the graph is queued: stop it here too,
-                interrupt()        # so ComfyUI is never still rendering when the next Job starts
-            check_cancel(job)
-            if isinstance(msg, str):
-                m = json.loads(msg)
-                d = m.get("data", {})
-                if m["type"] == "progress" and d.get("prompt_id") == pid:
-                    on_progress(d.get("node"), d["value"], d["max"])
-                elif m["type"] == "execution_error" and d.get("prompt_id") == pid:
-                    raise RuntimeError(d.get("exception_message", "ComfyUI error").strip())
-                elif m["type"] == "executing" and d.get("prompt_id") == pid and d.get("node") is None:
-                    break
-            h = comfy(f"/history/{pid}")
-            if pid in h and h[pid].get("status", {}).get("completed"):
-                break
-    h = comfy(f"/history/{pid}")[pid]
-    if h.get("status", {}).get("status_str") == "error":
-        raise RuntimeError("ComfyUI reported an error for this Job.")
-    return h
+def saved_image(job, history):
+    """The picture a finished graph made, brought home into the images folder under a name of Backlot's own; its name."""
+    name, n = media.stamped("studio", job, "png"), 1
+    while (IMAGE_DIR / name).exists():  # a Job that draws several pictures within one second
+        n += 1
+        name = media.stamped("studio", job, "png").replace(".png", f"_{n}.png")
+    return comfy.save(history, IMAGE_DIR / name).name
 
 
 def run_image(job, p=None, run=None, label="", span=(0.0, 1.0)):
     """Render one image. Director jobs pass their own params, prompt, stage label and progress span."""
     p = p or job["params"]
-    ensure_comfy(job)
-    comfy_make_room(p.get("model") or "flux")
+    comfy.ensure(job)
+    comfy.make_room(p.get("model") or "flux")
     lo, hi = span
     run = run or job_run(job, p, "image")
     refs = run["refs"]
     if refs:
         update(job["id"], stage=f"{label}Uploading {len(refs)} reference image(s)")
-    ref_names = [comfy_upload(r) for r in refs]
+    ref_names = [comfy.upload(r) for r in refs]
     mask_name = orig_size = None
     if p.get("mask") and refs:  # area edit: the mask matches the original (ref 0) pixel for pixel
-        mask_name, orig_size = comfy_upload(p["mask"]), media.image_size(refs[0])
+        mask_name, orig_size = comfy.upload(p["mask"]), media.image_size(refs[0])
     # a redraw (a Film's Shot frame): a text-only Model starts from this picture, laid out by FLUX Klein
-    over_name = comfy_upload(p["over"]) if p.get("over") and p.get("model") in TEXT_GRAPHS else None
+    over_name = comfy.upload(p["over"]) if p.get("over") and p.get("model") in TEXT_GRAPHS else None
     # with the likeness files here, an SDXL Model's redraw is also held to the layout's outlines and the cast's pictures
-    like_names = [comfy_upload(r) for r in p.get("likeness") or []] if over_name and likeness_ready(p.get("model")) else None
+    like_names = [comfy.upload(r) for r in p.get("likeness") or []] if over_name and likeness_ready(p.get("model")) else None
     # a Model that reads pictures (reads_ready) draws straight from the place's and the person's pictures
-    read_names = [comfy_upload(r) for r in (p.get("reads") or [])[:2]] if reads_ready(p.get("model")) else None
+    read_names = [comfy.upload(r) for r in (p.get("reads") or [])[:2]] if reads_ready(p.get("model")) else None
     def draw(graph, lo, hi, said=""):
         with_negative(graph, p.get("negative"))  # a request's own, after the Model's
-        h = comfy_wait(job, graph, lambda node, value, top: update(job["id"], progress=lo + (hi - lo) * value / top,
-                                                                   stage=f"{label}Generating{said}, step {value}/{top}"), label)
-        for out in h["outputs"].values():
-            for im in out.get("images", []):
-                return im["filename"]
-        raise RuntimeError("ComfyUI finished without an image.")
+        h = comfy.run(job, graph, lambda node, value, top: update(job["id"], progress=lo + (hi - lo) * value / top,
+                                                                 stage=f"{label}Generating{said}, step {value}/{top}"), label)
+        return saved_image(job, h)
 
     reader = models.reader_for(p.get("model")) if run.get("read") and refs else None
     if reader and reads_ready(reader):  # an image from Elements or reference images, a picture a pass
@@ -540,9 +425,9 @@ def run_image(job, p=None, run=None, label="", span=(0.0, 1.0)):
         finish = reader != p.get("model")  # another Model read the pictures: this one repaints the result in its own look
         total = len(passes) + finish
         if finish:
-            comfy_make_room(reader)
+            comfy.make_room(reader)
         for i, (words, pictures, read_as) in enumerate(passes):
-            names = [comfy_upload(x) if x else comfy_upload(str(Path(IMAGE_DIR) / made)) for x in pictures]
+            names = [comfy.upload(x) if x else comfy.upload(str(Path(IMAGE_DIR) / made)) for x in pictures]
             if made:  # the picture so far was only this pass's start
                 (Path(IMAGE_DIR) / made).unlink(missing_ok=True)
             said = f", picture {i + 1} of {total}" if total > 1 else ""
@@ -550,9 +435,9 @@ def run_image(job, p=None, run=None, label="", span=(0.0, 1.0)):
                      else image_graph(dict(p, model=reader), job["seed"], (), words))  # the empty setting, from words alone
             made = draw(graph, lo + (hi - lo) * i / total, lo + (hi - lo) * (i + 1) / total, said)
         if finish:
-            comfy_make_room(p["model"])
+            comfy.make_room(p["model"])
             placed = Path(IMAGE_DIR) / made
-            made = draw(image_graph(dict(p, strength=FINISH), job["seed"], (), run["prompt"], over_name=comfy_upload(str(placed))),
+            made = draw(image_graph(dict(p, strength=FINISH), job["seed"], (), run["prompt"], over_name=comfy.upload(str(placed))),
                         lo + (hi - lo) * (total - 1) / total, hi, f", picture {total} of {total}")
             placed.unlink(missing_ok=True)
         return media.image_result(made)

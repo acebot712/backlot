@@ -7,7 +7,7 @@ import threading
 import time
 
 from . import media
-from .flux import comfy_free
+from .comfy import free as comfy_free
 from .jobs import check_cancel, current, update
 from .presets import extend_frames, job_run, video_dims, video_fps, video_frames
 from .settings import LTX_DIR, LTX_MODEL, VIDEO_DIR

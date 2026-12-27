@@ -9,8 +9,7 @@ import subprocess
 
 from model_files import H3_FILES
 
-from . import media
-from .flux import comfy_make_room, comfy_upload, comfy_wait, ensure_comfy
+from . import comfy, media
 from .jobs import update
 from .presets import job_run, video_dims
 from .settings import VIDEO_DIR
@@ -70,24 +69,24 @@ def h3_graph(p, seed, prompt, ref_name=None, prefix="h3/studio"):
 def run_video(job, p=None, run=None, label="", span=(0.0, 1.0)):
     """Render one MiniMax H3 clip, with its sound, from the prompt and the look reference when there is one."""
     p = p or job["params"]
-    ensure_comfy(job)
-    comfy_make_room("h3")
+    comfy.ensure(job)
+    comfy.make_room("h3")
     lo, hi = span
     run = run or job_run(job, p, "video")
     if p.get("look_image"):
         update(job["id"], stage=f"{label}Uploading the reference picture")
-    ref = comfy_upload(p["look_image"]) if p.get("look_image") else None
+    ref = comfy.upload(p["look_image"]) if p.get("look_image") else None
 
     def progress(node, value, top):
         if node == "k":  # one pass, then decoding the picture and the sound
             update(job["id"], progress=lo + (hi - lo) * 0.85 * value / top, stage=f"{label}Generating, step {value}/{top}")
 
     graph = h3_graph(p, job["seed"], run["prompt"], ref, f"h3/studio_{job['id'][:6]}")
-    raw = saved_video(comfy_wait(job, graph, progress, label))
+    raw = saved_video(job, comfy.run(job, graph, progress, label))
     name = media.stamped("studio", job, "mp4")
     update(job["id"], stage=label + "Saving")
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(raw), "-c:v", "copy", "-c:a", "aac", "-movflags", "+faststart",
                     str(VIDEO_DIR / name)], check=True)
-    raw.unlink()  # ComfyUI's own copy, in its output folder
+    raw.unlink()  # as ComfyUI wrote it
     update(job["id"], progress=hi, stage=label + "Saved")
     return media.video_result(name)

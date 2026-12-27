@@ -11,8 +11,7 @@ import subprocess
 
 from model_files import DASIWA_FILES, WAN5B_FILES, WAN_FILES
 
-from . import media
-from .flux import COMFYUI, comfy_make_room, comfy_upload, comfy_wait, ensure_comfy
+from . import comfy, media
 from .jobs import update
 from .presets import job_run, video_dims
 from .settings import VIDEO_DIR
@@ -157,29 +156,25 @@ def chain_progress(node, value, top, parts):
     return (part + (0.45 if node[0] == "l" else 0.0) + 0.45 * value / top) / parts, part + 1, "Motion" if node[0] == "h" else "Detail"
 
 
-def saved_video(history):
-    """The file SaveVideo wrote, from a finished prompt's history entry: its path under ComfyUI's output folder."""
-    for out in history["outputs"].values():
-        for items in out.values():
-            for it in items if isinstance(items, list) else []:
-                if isinstance(it, dict) and str(it.get("filename", "")).endswith(".mp4"):
-                    return COMFYUI.images / it.get("subfolder", "") / it["filename"]
-    raise RuntimeError("ComfyUI finished without a video.")
+def saved_video(job, history):
+    """The clip a finished graph made, brought home from ComfyUI as it wrote it: a file beside the videos, for the caller
+    to finish (its sound track, a name of Backlot's own) and remove."""
+    return comfy.save(history, VIDEO_DIR / f".comfy_{job['id'][:6]}.mp4")
 
 
 def run_video(job, p=None, run=None, label="", span=(0.0, 1.0)):
     """Render one Wan 2.2 clip: the 14B from the start frame (and end frame, when given), the 5B from text or a start frame."""
     p = p or job["params"]
-    ensure_comfy(job)
-    comfy_make_room(p.get("model") or "wan")
+    comfy.ensure(job)
+    comfy.make_room(p.get("model") or "wan")
     lo, hi = span
     run = run or job_run(job, p, "video")
     if p.get("image"):
         update(job["id"], stage=f"{label}Uploading the start frame")
-    start = comfy_upload(p["image"]) if p.get("image") else None
-    end = comfy_upload(p["end_image"]) if p.get("end_image") else None
+    start = comfy.upload(p["image"]) if p.get("image") else None
+    end = comfy.upload(p["end_image"]) if p.get("end_image") else None
     beats = p.get("beats") or []
-    beat_ends = [comfy_upload(b["end_image"]) if b.get("end_image") else None for b in beats]
+    beat_ends = [comfy.upload(b["end_image"]) if b.get("end_image") else None for b in beats]
 
     def progress(node, value, top):
         if beats:  # a chained clip: the same two experts for each part in turn
@@ -201,12 +196,11 @@ def run_video(job, p=None, run=None, label="", span=(0.0, 1.0)):
         graph = wan_chain_graph(p, job["seed"], [run["prompt"]] + [b["prompt"] for b in beats], start, [end] + beat_ends, prefix)
     else:
         graph = wan_graph(p, job["seed"], run["prompt"], start, end, prefix)
-    h = comfy_wait(job, graph, progress, label)
-    raw = saved_video(h)
+    raw = saved_video(job, comfy.run(job, graph, progress, label))
     name = media.stamped("studio", job, "mp4")
     update(job["id"], stage=label + "Saving")
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(raw), "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
                     "-c:v", "copy", "-c:a", "aac", "-shortest", "-movflags", "+faststart", str(VIDEO_DIR / name)], check=True)
-    raw.unlink()  # ComfyUI's own copy, in its output folder
+    raw.unlink()  # as ComfyUI wrote it
     update(job["id"], progress=hi, stage=label + "Saved")
     return media.video_result(name)

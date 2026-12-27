@@ -5,7 +5,7 @@ import re
 
 from . import models
 from .errors import Refused
-from .flux import comfy_free
+from .comfy import free as comfy_free
 from .jobs import enqueue, record_inputs, update
 from .llm import ask
 from .outline import shot_count
