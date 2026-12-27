@@ -42,18 +42,26 @@ The Creator agreed to these on 2026-12-27.
 - `places_test.py` holds it to this with a stand-in machine: nothing is rented and no SSH is opened.
 - No path in a Job's settings crosses to the machine. What still names a path (an Extend's source, a sound's source, a join's clips) belongs to kinds that stay on this Mac, and a picture ComfyUI starts from is uploaded to it. So names in place of those paths wait until those kinds move.
 
-## What its second part did
+## Nothing is kept running there
 
-The Creator agreed on 2026-12-27: Google Cloud, one A100 to begin with (the L4 is tried once a 720p clip has been measured), a 200 GB balanced disk, the model files copied up from this Mac over SSH so no token is put on the machine, the same region as the machine that trains a Character, and the Creator runs the setup himself under his own sign-in.
+The Creator said on 2026-12-27: running everything on his own Mac is still the core of Backlot. The rented machine is an extra for when the Mac is too slow or too short of memory and he is in a hurry, and he does not want anything kept running there at all.
 
-- A Google Cloud adapter in `studio/places.py` turns the machine on and off with the Creator's own `gcloud` and finds its address each time.
-- `setup/rented_gcloud.sh` creates the machine, installs ComfyUI and the two add-ons at this Mac's versions on its localhost only, copies the model files, sets the machine's own 30 minute idle stop, writes `rented.json` and turns the machine off. It asks before creating anything.
-- The engine light at the top of the page is the switch. It says where work runs, how long the machine has been on and about what that cost, and asks before switching either way.
-- The page asking whether ComfyUI answers no longer counts as using the machine.
+So the machine is temporary. The first design of this part, a machine that is kept and turned off between uses, was dropped before it ever ran: its disk would have cost about $20 a month while idle.
+
+- **A machine exists only while it is used.** It is created when the Creator switches to it and deleted, disk and all, when Backlot is done with it: after 15 minutes with no call, two minutes after the switch goes back to this Mac, or when Backlot stops. A machine that turned itself off is deleted, never started again.
+- **One thing stays at Google Cloud: a storage bucket with the model files**, closed to the public. It is what lets a new machine be ready in minutes where copying 116 GiB up from this Mac takes hours. No picture and no prompt is ever put there. It is the only standing cost, a few dollars a month, and removing it is one command.
+- **Model files go to the machine Job by Job.** A new machine has none. Before a Job runs, the files its Model loads are copied from the bucket to the machine, so a start does not wait for Models that will not be used.
+- **ComfyUI is built once.** The first machine installs it and the two add-ons at this Mac's versions and keeps the result as one file in the bucket; every later machine unpacks that.
+- **Three guards.** Backlot's own (above); the machine turns itself off after 30 minutes with nothing connected; and Google Cloud deletes it after 8 hours whatever happens.
+
+What was built: a Google Cloud adapter in `studio/places.py` that creates and deletes the machine with the Creator's own `gcloud`; `setup/rented_boot.sh`, which each new machine runs as it starts; `setup/rented_gcloud.sh`, which the Creator runs once, makes the bucket, fills it from this Mac and creates no machine; and the engine light at the top of the page, which is the switch and says how long a machine has existed and about what it cost. The page asking whether ComfyUI answers does not count as using the machine.
+
+Chosen with the Creator the same day: Google Cloud, one A100 to begin with (the L4 is tried once a 720p clip has been measured), the zone where the machine that trains a Character found one, and the Creator runs the setup himself under his own sign-in.
 
 ## Left
 
-- The setup script, the tunnel and the machine's own idle stop have never run for real: nothing has been rented yet.
+- None of this has run for real: the setup script, creating a machine, its boot script, the tunnel, copying a Model to it and the machine's own idle stop are all unproven. Nothing has been rented yet.
+- A start takes some minutes, which has not been measured.
 - A time estimate is still this Mac's, whichever place the work runs.
 - The rule that unloads ComfyUI's models between different Models is this Mac's (48 GB, Apple silicon) and is applied to the machine too, where it only costs a reload.
 - LTX-2.5, every Extend, Add sound and the planner run on Apple chips only.

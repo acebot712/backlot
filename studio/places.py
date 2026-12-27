@@ -8,11 +8,16 @@ The rented machine is reached over an SSH tunnel and nothing else: its ComfyUI l
 and Backlot calls it at a 127.0.0.1 address here. A Machine says how one provider's machine is turned on and off and
 where it is; everything else (the tunnel, what the far ComfyUI has, stopping a machine nobody is using) is here.
 
-Two things keep a forgotten machine from running on: Backlot turns it off after "idle_minutes" with no call to it, or
-two minutes after the switch goes back to this Mac, and the machine turns itself off too (its own setup, not this file).
+The rented machine is an extra for when this Mac is too slow or too short of memory, not where Backlot lives: nothing
+is kept running there. Google Cloud's machine is made new for each use and deleted afterwards (GoogleCloud).
+
+Three things keep a forgotten machine from running on: Backlot turns it off after "idle_minutes" with no call to it, or
+two minutes after the switch goes back to this Mac; the machine turns itself off when nothing has been connected for 30
+minutes; and Google Cloud deletes it after "max_hours" whatever happens.
 A Job never falls back to this Mac when the machine does not answer: it fails and says so."""
 import atexit
 import json
+import shlex
 import shutil
 import subprocess
 import threading
@@ -20,15 +25,17 @@ import time
 from pathlib import Path
 
 import comfyui
+from model_files import LIKENESS_FILES
 
 from . import models
 from .errors import Refused
-from .settings import CFG, CONFIG_FILE, LIBRARY_DIR, TEST_MODE
+from .settings import APP_DIR, CFG, CONFIG_FILE, LIBRARY_DIR, TEST_MODE
 
 MAC, RENTED = "mac", "rented"
 STATE_FILE = LIBRARY_DIR / "place.json"
 RENTED_FILE = CONFIG_FILE.with_name("rented.json")  # the Creator's machine: its provider and that provider's own keys
 KEEP_DIR = LIBRARY_DIR / ".rented"  # the machine's host key as first seen, and the tunnel's log
+BOOT_SCRIPT = APP_DIR / "setup" / "rented_boot.sh"  # what a machine created for one use runs as it starts
 STAYS_HERE = ["LTX-2.5", "Extend", "Add sound", "the planner"]  # what runs on this Mac whatever the switch says
 IDLE_MINUTES = 15
 LEAVE_SECONDS = 120  # how long after the switch goes back to this Mac the machine is turned off
@@ -71,7 +78,16 @@ class Machine:
         """Where SSH finds it now; a rented machine's address can change every time it is turned on."""
         raise NotImplementedError
 
+    def stock(self):
+        """The model files the machine can have, by ComfyUI model folder, when they are kept somewhere other than on
+        it; None when its own ComfyUI is the one to ask."""
+        return None
+
+    def bring(self, files):
+        """Put these model files (folder/name) on the machine, for a provider that keeps them elsewhere."""
+
     # ---- the same for every provider
+    wait_up = 300
 
     @property
     def url(self):
@@ -115,12 +131,15 @@ class Machine:
             subprocess.run([*self.ssh(), "find", str(folder), "-type", "f", "-delete"], timeout=30,
                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-    def connect(self, engine, on_stage=None, wait_on=600, wait_up=300, pause=3):
-        """Turn the machine on if it is off, open the tunnel, and wait until its ComfyUI answers through it."""
+    def connect(self, engine, on_stage=None, wait_on=600, wait_up=None, pause=3):
+        """Turn the machine on if it is off, open the tunnel, and wait until its ComfyUI answers through it. True when
+        the machine had to be turned on."""
         say = on_stage or (lambda _stage: None)
+        wait_up, started = wait_up or self.wait_up, False
         if self.connected() and engine.up():
-            return
+            return False
         if self.power() != "on":
+            started = True
             say("Starting the rented machine")
             self.turn_on()
             end = time.time() + wait_on
@@ -134,7 +153,7 @@ class Machine:
             if not self.connected():  # ssh refuses until the machine has finished starting: open it again
                 self.open()
             if engine.up():
-                return
+                return started
             if time.time() > end:
                 raise RuntimeError(f"its ComfyUI did not answer within {wait_up // 60} minutes")
             time.sleep(pause)
@@ -176,39 +195,101 @@ class Far(comfyui.ComfyUI):
 
 
 class GoogleCloud(Machine):
-    """A Compute Engine machine, turned on and off with the Creator's own gcloud command and sign-in. rented.json names
-    its "project", "zone" and "instance" (setup/rented_gcloud.sh writes it). Turned off, the machine costs only its disk."""
+    """A Compute Engine machine that exists only while it is used: created when work is switched to it, and deleted,
+    disk and all, when Backlot is done with it. Nothing is left running or stored on a machine. What stays at Google
+    Cloud is one storage bucket with the model files (no picture and no prompt is ever put there), so a new machine has
+    them in minutes: each Model's files are copied from the bucket to the machine the first time a Job needs them.
 
-    def gcloud(self, *words, timeout=180):
+    rented.json (setup/rented_gcloud.sh writes it) names the "project", "zone", "instance", "machine_type",
+    "image_family", "image_project", "disk_gb", "bucket" and "max_hours": Google Cloud itself deletes the machine after
+    that many hours whatever happens, and the machine turns itself off when nothing has been connected for 30 minutes
+    (setup/rented_boot.sh, which it runs as it starts)."""
+    wait_up = 1500  # a new machine installs its drivers and unpacks ComfyUI before it answers; the first one ever builds it
+
+    def tool(self, *words, timeout=180, fine=()):
+        """Run the Creator's own gcloud, under his sign-in. fine: what Google Cloud may say that is not a fault."""
         tool = self.cfg.get("gcloud") or shutil.which("gcloud") or str(Path.home() / "google-cloud-sdk" / "bin" / "gcloud")
-        done = subprocess.run([tool, "compute", "instances", *words, self.cfg["instance"], "--project", self.cfg["project"],
-                               "--zone", self.cfg["zone"], "--quiet"], capture_output=True, text=True, timeout=timeout,
-                              stdin=subprocess.DEVNULL)
+        done = subprocess.run([tool, *words, "--project", self.cfg["project"], "--quiet"], capture_output=True, text=True,
+                              timeout=timeout, stdin=subprocess.DEVNULL)
         if done.returncode:
+            if any(f in done.stderr for f in fine):
+                return None
             raise RuntimeError("Google Cloud said: " + (done.stderr.strip().splitlines() or ["nothing"])[-1])
         return done.stdout
 
+    def instances(self, verb, *words, **how):
+        return self.tool("compute", "instances", verb, self.cfg["instance"], "--zone", self.cfg["zone"], *words, **how)
+
     def seen(self):
-        return json.loads(self.gcloud("describe", "--format=json"))
+        out = self.instances("describe", "--format=json", fine=("was not found",))
+        return json.loads(out) if out else None
 
     def power(self):
-        return {"RUNNING": "on", "TERMINATED": "off", "STOPPED": "off"}.get(self.seen().get("status"), "between")
+        """ "off" when there is no machine, "on" when it runs, "spent" when it turned itself off and waits to be deleted."""
+        seen = self.seen()
+        if seen is None:
+            return "off"
+        return {"RUNNING": "on", "TERMINATED": "spent", "STOPPED": "spent", "SUSPENDED": "spent"}.get(seen.get("status"), "between")
 
     def turn_on(self):
+        """Create the machine. One that turned itself off is deleted first, so every start is a new machine."""
         self.ip = None
-        self.gcloud("start", timeout=300)
+        state = self.power()
+        if state == "spent":
+            self.turn_off()
+        if state not in ("off", "spent"):
+            return
+        c = self.cfg
+        KEEP_DIR.mkdir(parents=True, exist_ok=True)
+        (KEEP_DIR / "known_hosts").unlink(missing_ok=True)  # a new machine has a new host key
+        keys = KEEP_DIR / "ssh-keys.txt"
+        keys.write_text(f"{c.get('user') or 'backlot'}:{Path(str(c['key']) + '.pub').read_text().strip()}\n")
+        self.instances("create", "--machine-type", c["machine_type"], "--image-family", c["image_family"],
+                       "--image-project", c["image_project"], "--boot-disk-size", f"{int(c['disk_gb'])}GB",
+                       "--boot-disk-type", "pd-ssd", "--maintenance-policy", "TERMINATE", "--scopes", "storage-rw",
+                       "--metadata", f"install-nvidia-driver=True,backlot-bucket={c['bucket']}",
+                       "--metadata-from-file", f"startup-script={BOOT_SCRIPT},ssh-keys={keys}",
+                       "--max-run-duration", f"{int(c.get('max_hours') or 8)}h", "--instance-termination-action", "DELETE",
+                       "--labels", "purpose=backlot-comfyui,temporary=true", timeout=600)
 
     def turn_off(self):
+        """Delete the machine and its disk. Nothing is kept of it."""
         self.ip = None
-        self.gcloud("stop", timeout=300)
+        self.instances("delete", "--delete-disks", "all", fine=("was not found",), timeout=600)
+
+    clear = turn_off  # also what removes a machine found left over when Backlot starts
 
     def address(self):
         if not getattr(self, "ip", None):
-            nets = self.seen().get("networkInterfaces") or [{}]
+            nets = (self.seen() or {}).get("networkInterfaces") or [{}]
             self.ip = ((nets[0].get("accessConfigs") or [{}])[0]).get("natIP")
             if not self.ip:
                 raise RuntimeError("the machine has no public address yet")
         return self.ip
+
+    def far(self, *words, timeout=60):
+        """Run one command on the machine, over SSH."""
+        done = subprocess.run([*self.ssh(), shlex.join(words)], capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        if done.returncode:
+            raise RuntimeError("the rented machine said: " + (done.stderr.strip().splitlines() or ["nothing"])[-1])
+        return done.stdout
+
+    def stock(self):
+        """The model files in the bucket, by ComfyUI model folder: what any machine made from it can have."""
+        out = self.tool("storage", "ls", f"gs://{self.cfg['bucket']}/models/**", fine=("matched no objects",)) or ""
+        has = {}
+        for line in out.split():
+            folder, _, name = line.partition("/models/")[2].partition("/")
+            if name:
+                has.setdefault(folder, []).append(name)
+        return has
+
+    def bring(self, files):
+        """Copy these model files (folder/name) from the bucket to the machine; the ones already there are skipped."""
+        self.far("sudo", "-n", "/opt/backlot/bring", *files, timeout=3600)
+
+    def wipe(self):
+        self.far("sudo", "-n", "find", "/opt/backlot/made", "-type", "f", "-delete", timeout=30)
 
 
 ADAPTERS = {"gcloud": GoogleCloud}  # a provider's name in rented.json -> its Machine
@@ -301,13 +382,13 @@ def _connect(on_stage=None):
     with _joining:
         touch()
         try:
-            m.connect(far, on_stage)
+            started = m.connect(far, on_stage)
         except Exception as e:
             raise RuntimeError(f"{UNREACHED} ({e})") from e
         touch()
-        seen = look(far) if _state["has"] is None or not _state["since"] else {}
+        seen = look(far) if started or _state["has"] is None or not _state["since"] else {}
         with _lock:
-            if not _state["since"]:
+            if started or not _state["since"]:
                 _state["since"] = time.time()
             _state.update(seen, error=None)
             _save()
@@ -322,7 +403,8 @@ def look(far):
         except Exception:
             return empty
     folders = sorted({f for names in comfyui.MODEL_FOLDERS.values() for f in names})
-    return {"has": {f: [str(n) for n in ask(f"/models/{f}", [])] for f in folders},
+    stock = far.machine.stock()  # kept elsewhere for a machine that is made new each time
+    return {"has": stock if stock is not None else {f: [str(n) for n in ask(f"/models/{f}", [])] for f in folders},
             "nodes": [addon for addon, node in ADDON_NODES.items() if node in ask(f"/object_info/{node}", {})]}
 
 
@@ -338,7 +420,30 @@ def engine(job, on_stage=None):
     if key and key in FAR_KEYS:
         name = models.MODELS[key]["name"] if key in models.MODELS else key
         raise RuntimeError(f"The rented machine does not have {name}. Put its files there, or switch back to this Mac.")
+    files = needed(job)
+    if files:
+        with _joining:  # the machine is in use while they are copied: tick() leaves it alone
+            if on_stage:
+                on_stage("Getting the Model onto the rented machine")
+            try:
+                machine().bring(files)
+            except Exception as e:
+                raise RuntimeError(f"{UNREACHED} ({e})") from e
+            touch()
     return far
+
+
+def needed(job):
+    """The model files this Job's work loads, as folder/name, for a machine that is handed them Job by Job: its
+    Model's own, the Model that reads pictures for it, and for an image what holds it to reference pictures."""
+    has, p = _state["has"] or {}, job.get("params") or {}
+    keys = [k for k in models.loads(job["type"], p) if k in FAR_KEYS]
+    pairs = [(f, name) for k in keys for kind, name in models.FILES.get(k, []) for f in comfyui.MODEL_FOLDERS[kind]]
+    if any(models.MODELS.get(k, {}).get("kind") == "image" for k in keys):
+        reader = models.reader_for(p.get("model")) if models.known("image", p.get("model") or models.DEFAULT["image"]) else None
+        pairs += [(f, name) for kind, name in models.FILES.get(reader or "", []) for f in comfyui.MODEL_FOLDERS[kind]]
+        pairs += [*LIKENESS_FILES, ("loras", models.KREA2_EDIT_LORA)]
+    return list(dict.fromkeys(f"{f}/{name}" for f, name in pairs if name in has.get(f, [])))
 
 
 # ---------------------------------------------------------------- what the far machine has
@@ -396,7 +501,7 @@ def tick(now=None):
     """Turn the machine off when nobody has called it for long enough: its idle minutes, or two minutes once the
     switch is back on this Mac. A Job in the far ComfyUI calls it every few seconds, so one in progress is never idle."""
     m = machine()
-    if m is None or not _state["since"]:
+    if m is None or not _state["since"] or _joining.locked():
         return False
     idle = (now or time.time()) - _used["at"]
     if idle < (LEAVE_SECONDS if current() == MAC else m.idle_minutes * 60):
@@ -411,6 +516,12 @@ def tick(now=None):
 
 def start_watch(every=20):
     def loop():
+        try:  # a machine left over from before (it turned itself off, or Backlot stopped badly) is removed
+            m = machine()
+            if m is not None and not _state["since"] and hasattr(m, "clear"):
+                m.clear()
+        except Exception:
+            pass
         while True:
             time.sleep(every)
             try:

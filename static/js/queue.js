@@ -67,14 +67,14 @@ export function drawEngine() {
   if (!far) {
     $('comfyDot').className = 'dot ' + (store.comfy ? 'on' : 'off');
     $('comfyText').textContent = 'On this Mac';
-    const more = m ? (m.on ? ` The rented machine is still on (${money(m.cost)} so far) and is turned off shortly.` : ' Click to use the rented machine.') : '';
+    const more = m ? (m.on ? ` The rented machine is still on (${money(m.cost)} so far) and is deleted shortly.` : ' Click to use the rented machine.') : '';
     $('engine').title = (store.comfy ? 'Everything runs on this Mac. The image engine is warm.' : 'Everything runs on this Mac. The image engine starts by itself with your first image.') + more;
     return;
   }
   $('comfyDot').className = 'dot ' + (m.on ? 'on' : 'off');
-  $('comfyText').textContent = m.error ? 'Rented machine: not answering' : m.on ? `Rented machine, ${m.minutes_on} min, ${money(m.cost)}` : m.starting ? 'Rented machine: starting' : 'Rented machine: off';
-  $('engine').title = (m.error ? m.error + ' ' : '') + (m.on ? `On for ${m.minutes_on} minutes, about ${money(m.cost)} at ${money(m.rate)} an hour. ` : 'It is off and costs only its disk. It starts with your next image or video. ')
-    + `Backlot turns it off after ${m.idle_minutes} minutes with nothing to do. ${stays(p)} stay on this Mac. Click to go back to this Mac.`;
+  $('comfyText').textContent = m.error ? 'Rented machine: not answering' : m.on ? `Rented machine, ${m.minutes_on} min, ${money(m.cost)}` : m.starting ? 'Rented machine: starting' : 'Rented machine: none yet';
+  $('engine').title = (m.error ? m.error + ' ' : '') + (m.on ? `On for ${m.minutes_on} minutes, about ${money(m.cost)} at ${money(m.rate)} an hour. ` : 'No machine exists right now, so it costs nothing. One is made with your next image or video, which takes some minutes. ')
+    + `Backlot deletes it after ${m.idle_minutes} minutes with nothing to do. ${stays(p)} stay on this Mac. Click to go back to this Mac.`;
 }
 
 // Click the engine light: ask, then switch where images, Edits and Wan or H3 videos are made.
@@ -83,8 +83,8 @@ async function switchPlace() {
   if (!p || !p.set_up) { toast('Everything runs on this Mac. No rented machine is set up: setup/rented_gcloud.sh sets one up.'); return; }
   const far = p.place === 'rented';
   const ok = far
-    ? await ask('Go back to this Mac?', `Everything is made on this Mac again. The rented machine is turned off two minutes from now${m.on ? `; it has been on ${m.minutes_on} minutes, about ${money(m.cost)}` : ''}.`, 'Use this Mac')
-    : await ask('Use the rented machine?', `Images, Edits and Wan 2.2 or MiniMax H3 videos are made on your rented machine. It starts now and costs about ${money(m.rate)} an hour while it is on. Backlot turns it off after ${m.idle_minutes} minutes with nothing to do. ${stays(p)} stay on this Mac.`, 'Use rented machine');
+    ? await ask('Go back to this Mac?', `Everything is made on this Mac again. The rented machine is deleted two minutes from now${m.on ? `; it has been on ${m.minutes_on} minutes, about ${money(m.cost)}` : ''}.`, 'Use this Mac')
+    : await ask('Use the rented machine?', `Images, Edits and Wan 2.2 or MiniMax H3 videos are made on your rented machine. One is made now, which takes some minutes, and costs about ${money(m.rate)} an hour while it exists. Backlot deletes it after ${m.idle_minutes} minutes with nothing to do, so nothing is left running. ${stays(p)} stay on this Mac.`, 'Use rented machine');
   if (!ok) return;
   try { store.place = await post('/api/place', { place: far ? 'mac' : 'rented' }); drawEngine(); } catch (e) { fail(e); }
 }

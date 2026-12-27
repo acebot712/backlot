@@ -191,32 +191,76 @@ def run():
     places._made["engine"].call("/system_stats")
     results.append(check("places: a real call to it does count", places._used["at"] > 5.0))
 
-    # ---- Google Cloud's machine, with a gcloud of the test's own
-    tool, said_file = tmp / "gcloud", tmp / "gcloud.said"
+    # ---- a machine that is handed its model files Job by Job
+    files = models.FILES[key]
+    stand.kept = {comfyui.MODEL_FOLDERS[kind][0]: [name] for kind, name in files}
+    stand.stock = lambda: stand.kept
+    stand.bring = lambda names: stand.log.append(("bring", tuple(names)))
+    places._state.update(places.look(places._made["engine"]))
+    models.use(places.probe(lambda k: False))
+    job = a_job("p-bring")
+    job.update(type="image", params={"model": key})
+    comfy.ensure(job)
+    asked = next((x[1] for x in stand.log if isinstance(x, tuple)), ())
+    results.append(check("places: where the model files are kept apart from the machine, a Job's own are put on it before it runs, by folder and name",
+                         sorted(asked) == sorted(f"{comfyui.MODEL_FOLDERS[kind][0]}/{name}" for kind, name in files)
+                         and job.get("stage") == "Getting the Model onto the rented machine", f"{asked} {job.get('stage')}"))
+    stand.bring = lambda names: (_ for _ in ()).throw(RuntimeError("the rented machine said: no such object"))
+    said = error_of(lambda: comfy.ensure(job))
+    results.append(check("places: when they cannot be put there the Job fails saying the machine did not answer, with what it said",
+                         said.startswith(places.UNREACHED) and "no such object" in said and places.tick(time.time() + 1) is False, said))
+    del stand.stock, stand.bring
+    models.use(models.everything)
+
+    # ---- Google Cloud's machine, with a gcloud of the test's own: made new for each use, deleted afterwards
+    tool, said_file, box = tmp / "gcloud", tmp / "gcloud.said", tmp / "describe.json"
     tool.write_text(f"""#!/bin/bash
 echo "$@" >> "{said_file}"
+if [ "$1" = storage ]; then
+  [ -e "{tmp}/empty" ] && {{ echo "ERROR: One or more URLs matched no objects." >&2; exit 1; }}
+  printf 'gs://bk/models/loras/a.safetensors\ngs://bk/models/vae/b.safetensors\ngs://bk/models/vae/c.safetensors\n'; exit 0
+fi
 case "$3" in
-  describe) cat "{tmp}/describe.json";;
-  start) echo '{{"status": "RUNNING", "networkInterfaces": [{{"accessConfigs": [{{"natIP": "203.0.113.7"}}]}}]}}' > "{tmp}/describe.json";;
-  stop) [ -e "{tmp}/refuse" ] && {{ echo "ERROR: quota" >&2; exit 1; }}; echo '{{"status": "TERMINATED", "networkInterfaces": [{{}}]}}' > "{tmp}/describe.json";;
+  describe) [ -e "{box}" ] || {{ echo "ERROR: The resource 'box' was not found" >&2; exit 1; }}; cat "{box}";;
+  create) [ -e "{tmp}/refuse" ] && {{ echo "ERROR: ZONE_RESOURCE_POOL_EXHAUSTED" >&2; exit 1; }}
+          echo '{{"status": "RUNNING", "networkInterfaces": [{{"accessConfigs": [{{"natIP": "203.0.113.7"}}]}}]}}' > "{box}";;
+  delete) [ -e "{box}" ] || {{ echo "ERROR: The resource 'box' was not found" >&2; exit 1; }}; rm "{box}";;
 esac
 """)
     tool.chmod(0o755)
-    (tmp / "describe.json").write_text('{"status": "TERMINATED", "networkInterfaces": [{}]}')
-    g = places.GoogleCloud({"provider": "gcloud", "gcloud": str(tool), "project": "p1", "zone": "z1", "instance": "box", "key": "/k", "rate": 3.67})
+    (tmp / "k.pub").write_text("ssh-ed25519 AAAA backlot-rented\n")
+    g = places.GoogleCloud({"provider": "gcloud", "gcloud": str(tool), "project": "p1", "zone": "z1", "instance": "box", "key": str(tmp / "k"),
+                            "rate": 3.75, "machine_type": "a2-highgpu-1g", "image_family": "fam", "image_project": "imgs", "disk_gb": 250,
+                            "bucket": "bk", "max_hours": 8})
     was = g.power()
     g.turn_on()
-    words = g.ssh("-N")
-    results.append(check("places: Google Cloud's machine is turned on by name in its project and zone, and found at the address it has now",
-                         was == "off" and g.power() == "on" and g.address() == "203.0.113.7" and words[-1] == "backlot@203.0.113.7"
-                         and "start box --project p1 --zone z1" in said_file.read_text() and "/k" in words and "BatchMode=yes" in words,
-                         said_file.read_text()))
-    (tmp / "refuse").write_text("")
-    said = error_of(g.turn_off)
-    (tmp / "refuse").unlink()
+    made, words = said_file.read_text(), g.ssh("-N")
+    results.append(check("places: Google Cloud's machine does not exist until it is wanted, and is then created in its project and zone",
+                         was == "off" and g.power() == "on" and "instances create box --zone z1" in made and "--project p1" in made
+                         and g.address() == "203.0.113.7" and words[-1] == "backlot@203.0.113.7" and "BatchMode=yes" in words, made))
+    results.append(check("places: it is created to delete itself after its hours, with Backlot's key, its boot script and the bucket's name, and nothing else of the Creator's",
+                         "--max-run-duration 8h --instance-termination-action DELETE" in made and "backlot-bucket=bk" in made
+                         and f"startup-script={places.BOOT_SCRIPT}" in made and "--scopes storage-rw" in made and places.BOOT_SCRIPT.is_file()
+                         and (places.KEEP_DIR / "ssh-keys.txt").read_text() == "backlot:ssh-ed25519 AAAA backlot-rented\n", made))
     g.turn_off()
-    results.append(check("places: what Google Cloud refuses is said in its words, and turned off the machine is off with no address",
-                         said == "Google Cloud said: ERROR: quota" and g.power() == "off" and "no public address" in error_of(g.address), said))
+    results.append(check("places: turning it off deletes it with its disk, and deleting one that is already gone is no fault",
+                         g.power() == "off" and "instances delete box --zone z1 --delete-disks all" in said_file.read_text()
+                         and error_of(g.turn_off) == "" and "no public address" in error_of(g.address)))
+    box.write_text('{"status": "TERMINATED"}')
+    spent = g.power()
+    g.turn_on()
+    results.append(check("places: a machine that turned itself off is deleted and a new one made, never started again",
+                         spent == "spent" and g.power() == "on" and said_file.read_text().count("instances delete") == 3
+                         and said_file.read_text().count("instances create") == 2))
+    g.clear()
+    (tmp / "refuse").write_text("")
+    said = error_of(g.turn_on)
+    (tmp / "refuse").unlink()
+    results.append(check("places: what Google Cloud refuses, such as no A100 free in the zone, is said in its words", said == "Google Cloud said: ERROR: ZONE_RESOURCE_POOL_EXHAUSTED", said))
+    stock = g.stock()
+    (tmp / "empty").write_text("")
+    results.append(check("places: what a machine can have is what is in the bucket, by model folder; an empty bucket is nothing, not a fault",
+                         stock == {"loras": ["a.safetensors"], "vae": ["b.safetensors", "c.safetensors"]} and g.stock() == {}, str(stock)))
     results.append(check("places: a provider this Backlot does not know is no machine", places.ADAPTERS.get("gcloud") is places.GoogleCloud and places.ADAPTERS.get("other") is None))
 
     # ---- stopping Backlot
