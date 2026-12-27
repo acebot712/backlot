@@ -67,6 +67,10 @@ def run():
     said = refusal(lambda: generations.make("image", dict(ASK, lora="mira.safetensors", over="x.png")))
     results.append(check("lora: for now it is for a picture made from text only", "made from text only" in said or "Remove the reference" in said, said))
     results.append(check("lora: the Models that take one are FinePorn alone", lora.takers() == ["fineporn"], str(lora.takers())))
+    (folder / models.KREA2_EDIT_LORA).write_bytes(b"backlot's own")
+    (folder / "notes.txt").write_text("not a lora")
+    results.append(check("lora: the ones that can be named are listed by file name, without the one Backlot loads for itself",
+                         lora.names() == ["mira.safetensors"], str(lora.names())))
     return results
 
 

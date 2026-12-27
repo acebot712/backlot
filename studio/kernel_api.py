@@ -290,7 +290,7 @@ def kernel_options():
     """What can be asked for on this Mac: each Model with whether it is installed, what it can take and make ("can")
     and how to write for it; the sizes; which image Models read a negative prompt; and the limits a request must keep."""
     return {"name": NAME, **models.offer(), "aspects": ASPECTS, "image_sizes": {a: IMAGE_SIZES[a] for a in ASPECTS},
-            "video_sizes": VIDEO_SIZES, "reads_negative": list(models.READS_NEGATIVE), "takes_lora": lora.takers(),
+            "video_sizes": VIDEO_SIZES, "reads_negative": list(models.READS_NEGATIVE), "takes_lora": lora.takers(), "loras": lora.names(),
             "limits": {"count": list(submit.COUNT), "prompt": PROMPT_MAX, "clip_seconds": list(CLIP_SECONDS), "beats": submit.MAX_BEATS}}
 
 

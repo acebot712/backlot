@@ -6,8 +6,11 @@ not on a video. It is named by its file name, never by a path, and a name that i
 
 The adults-only rule is not this file's and is not changed by it: it is made on the words where every Job is queued,
 whatever is loaded."""
+from pathlib import Path
+
 from . import comfy, flux, models
 from .errors import Refused
+from .settings import CFG
 
 STRENGTH = (0.0, 2.0)  # above the first, at most the second; 1.0 when the request names none
 HOW = "Name a LoRA by its file name in model storage's loras folder, such as my_lora.safetensors: a name, not a path."
@@ -16,6 +19,14 @@ HOW = "Name a LoRA by its file name in model storage's loras folder, such as my_
 def takers():
     """The image Models that can be given a LoRA."""
     return [k for k, m in flux.SPLIT_MODELS.items() if m.get("clip", ("", ""))[1] == "krea2"]
+
+
+def names():
+    """The LoRAs a request can name: the files in model storage's loras folder, without the one Backlot loads itself
+    to read reference pictures. Names only, in order."""
+    folder = Path(CFG["models"]) / "loras"
+    found = sorted(f.name for f in folder.glob("*.safetensors") if not f.name.startswith(".")) if folder.is_dir() else []
+    return [n for n in found if n != models.KREA2_EDIT_LORA and comfy.has_file("loras", n)]
 
 
 def check(params):
