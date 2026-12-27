@@ -97,6 +97,68 @@ def run():
                                 capture_output=True, text=True).stdout or 0)
     r.append(check("chain: in test mode the clip runs for every part, and the beats are recorded", 14 <= secs <= 16
                    and J.jobs[job["id"]]["runner_inputs"]["video"]["beats"] == beats, str(secs)))
+    r += film_checks(picture)
+    return r
+
+
+def film_checks(picture):
+    """A Film on a Model that chains: its planner is asked for Shots of several actions, and such a Shot is one Job."""
+    from studio import films, outline
+    r = []
+    r.append(check("film chain: Wan 2.2 and DaSiWa chain, the others do not",
+                   outline.chains("dasiwa") and outline.chains("wan") and not any(outline.chains(m) for m in ("ltx", "h3", "wan5b"))))
+    told = outline.shots_system(True)
+    r.append(check("film chain: the planner's rules change only for a Model that chains, and every changed rule is in",
+                   outline.shots_system(False) == outline.SHOTS_SYSTEM and all(new in told for _, new in outline._CHAIN_RULES)
+                   and all(old in outline.SHOTS_SYSTEM for old, _ in outline._CHAIN_RULES) and "are two shots:" not in told))
+    reply = {"shots": [{"seconds": 8, "size": "wide", "camera": "static frame", "cast": [], "start": "A wide view of the kitchen", "action": "She lifts the cup",
+                        "then": ["She drinks", "She sets it down", "one too many"], "end": "The cup on the table"},
+                       {"seconds": 3, "size": "close-up", "camera": "slow push in", "cast": [], "start": "Close on her face", "action": "She smiles", "then": []}]}
+    shots = outline.clean_shots(reply, 2, 12, [], chain=True)
+    r.append(check("film chain: a Shot keeps up to two further actions, and its length is 2 to 5 seconds for each",
+                   shots[0]["then"] == ["She drinks", "She sets it down"] and "then" not in shots[1]
+                   and [x["seconds"] for x in shots] == [9, 3], str(shots)))
+    three = "She turns off the tap. She walks to the stove. She sets the kettle on the burner."
+    r.append(check("film chain: a long Shot whose actions the planner wrote as one run of sentences is divided into the parts its length needs",
+                   outline.split_actions(three, [], 8) == ("She turns off the tap. She walks to the stove.", ["She sets the kettle on the burner."])
+                   and outline.split_actions(three, [], 14) == ("She turns off the tap.", ["She walks to the stove.", "She sets the kettle on the burner."])
+                   and outline.split_actions(three, [], 5) == (three, []) and outline.split_actions("She turns.", [], 9) == ("She turns.", [])))
+    r.append(check("film chain: what the planner did list is kept, after what its action was divided into, and a list given as one string counts",
+                   outline.split_actions(three, "She carries the mug to the table.", 14) == ("She turns off the tap. She walks to the stove.", ["She sets the kettle on the burner.", "She carries the mug to the table."])
+                   and outline.split_actions("She smiles.", ["She waves."], 4) == ("She smiles.", ["She waves."])))
+    r.append(check("film chain: on another Model the further actions are dropped and Shots stay 2 to 5 seconds",
+                   all("then" not in x and 2 <= x["seconds"] <= 5 for x in outline.clean_shots(reply, 2, 8, []))))
+    r.append(check("film chain: lengths are fitted within each Shot's own range",
+                   outline.fit_seconds([4, 4], 8) == [4, 4] and outline.fit_seconds([20, 2], 14, [3, 1]) == [12, 2] and outline.fit_seconds([3], 12, [2]) == [10]))
+    r.append(check("film chain: a rule broken in a later action is still a fault",
+                   any("stillness" in f for f in outline.shot_faults(dict(shots[0], then=["She holds still"]), []))
+                   and not outline.shot_faults(shots[0], [])))
+
+    film = {"id": "f1", "name": "Test", "settings": {"video_model": "dasiwa", "size": "3:4", "res": "320p", "fps": 16, "quality": "draft"},
+            "outline": {"scenes": [{"shots": shots}]}, "given": {}, "given_places": {},
+            "steps": {"start:0.0": {"file": picture.name}, "end:0.0": {"file": picture.name}, "start:0.1": {"file": picture.name}}}
+    each, beats = films.shot_parts(film, shots[0])
+    r.append(check("film chain: a Shot of three actions is three parts of equal length, each with its own words and the camera's",
+                   each == 3 and [b["prompt"] for b in beats] == ["She drinks. The camera is fixed. One continuous, seamless shot.",
+                                                                  "She sets it down. The camera is fixed. One continuous, seamless shot."]))
+    r.append(check("film chain: a Shot of one action, and any Shot on a Model that does not chain, is one part",
+                   films.shot_parts(film, shots[1]) == (3, []) and films.shot_parts(dict(film, settings=dict(film["settings"], video_model="ltx")), shots[0]) == (9, [])))
+    asked = []
+    keep = films.enqueue, films.image_of
+    films.enqueue = lambda kind, params, seed, **kw: asked.append((kind, params)) or {"id": "j"}
+    films.image_of = lambda f, key: str(picture) if key in f["steps"] else None
+    try:
+        films.queue_step(film, {"key": "video:0.0", "kind": "video", "s": 0, "n": 0}, None)
+        films.queue_step(film, {"key": "video:0.1", "kind": "video", "s": 0, "n": 1}, None)
+    finally:
+        films.enqueue, films.image_of = keep
+    first, second = asked[0][1], asked[1][1]
+    r.append(check("film chain: the Shot is one video Job with its further actions as beats, and its exact ending on the last of them",
+                   asked[0][0] == "video" and first["seconds"] == "3" and len(first["beats"]) == 2 and first["end_image"] is None
+                   and first["beats"][0]["end_image"] is None and first["beats"][1]["end_image"] == str(picture), str(first)[:400]))
+    r.append(check("film chain: a Shot of one action is asked for as before", second["beats"] == [] and second["seconds"] == "3", str(second)[:300]))
+    r.append(check("film chain: the Job's expected time counts every part",
+                   estimates.guess("video", first) > 2.5 * (estimates.guess("video", dict(first, beats=[])) - models.MODELS["dasiwa"]["takes"]["load"])))
     return r
 
 

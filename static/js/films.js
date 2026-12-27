@@ -73,7 +73,7 @@ function shotCard(f, s, n, shot) {
     ${shot.end ? `<div class="fend">${frame(shot.end_url, shot.end_state, 'Last frame')}<span>ends on</span></div>` : ''}
     <div class="fmeta num">Shot ${n + 1} · ${shot.seconds} s · ${esc(shot.size)} · ${esc(shot.camera)}${busy ? ' · rendering' : ''}</div>
     <p>${esc(shot.start)}</p>${faultLines(shot.faults)}${shot.check && shot.check.flag ? `<p class="fwarn">${esc(shot.check.flag)}${shot.check.retaken ? ' It was taken again once and came out the same.' : ''} Change the Shot or take it again.</p>` : ''}
-    ${editing === `${s}.${n}` ? shotForm(f, s, n, shot) : `<p class="muted">${esc(shot.action)}</p>
+    ${editing === `${s}.${n}` ? shotForm(f, s, n, shot) : `<p class="muted">${esc(shot.action)}</p>${(shot.then || []).map(x => `<p class="muted">Then, without a cut: ${esc(x)}</p>`).join('')}
     <div class="row"><button class="btn ghost" onclick="app.adjustShotFrame(this,'${f.id}',${s},${n},'start')" title="Change its words, how much it is redrawn, or keep its layout">${ic('sliders', 'sm')}Adjust frame</button>
       ${f.can_end === false ? '' : `<button class="btn ghost" onclick="app.adjustShotFrame(this,'${f.id}',${s},${n},'end')">${shot.end ? 'Adjust ending' : 'Set an ending'}</button>`}
       ${shot.end ? `<button class="btn ghost" onclick="app.removeFilmEnding('${f.id}',${s},${n})" title="Let the Shot end wherever the motion takes it">No ending</button>` : ''}
@@ -128,7 +128,7 @@ function scriptForm(f) {
       : scriptField(id, `${esc(x.name)} <small class="muted">${kind}</small>`, x.spec)).join('')}</div></div>
     ${f.scenes.map((sc, s) => `<div class="fsec"><h4>Scene ${s + 1}: ${esc(sc.title)} <small>${esc(sc.place)} · ${mins(sc.seconds)}</small></h4><p class="muted">${esc(sc.summary)}</p>
       ${sc.shots.map((shot, n) => `<div class="fedit"><p><b>Shot ${n + 1}</b> <span class="muted">${shot.seconds} s · ${esc(shot.camera)} · ${esc((shot.cast || []).join(', ') || 'no one')}</span></p>
-        ${scriptField(`scStart${s}_${n}`, 'First frame shows', shot.start)}${scriptField(`scAction${s}_${n}`, 'What happens', shot.action, 3)}
+        ${scriptField(`scStart${s}_${n}`, 'First frame shows', shot.start)}${scriptField(`scAction${s}_${n}`, 'What happens', shot.action, 3)}${(shot.then || []).map(x => `<p class="muted">Then, without a cut: ${esc(x)}</p>`).join('')}
         ${f.can_end ? scriptField(`scEnd${s}_${n}`, 'Last frame shows <small class="muted">leave empty for none</small>', shot.end) : ''}${faultLines(shot.faults)}</div>`).join('')}</div>`).join('')}
     <div class="fsec"><div class="row"><button class="btn primary" onclick="app.approveFilmScript('${f.id}')">${ic('play', 'sm')}Approve script and draw</button>
       <button class="btn" onclick="app.saveFilmScript('${f.id}')">Save changes</button></div></div>

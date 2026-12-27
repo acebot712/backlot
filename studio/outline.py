@@ -135,6 +135,47 @@ RULES
 - When the film has a stated CAMERA or PACING, follow it in every shot that allows it, still choosing camera from the list."""
 
 
+CHAIN_ACTIONS = 3  # the most one Shot carries on a Model that chains: its action and two more
+# On a video Model that chains (wan.wan_chain_graph), a Shot can carry on through further actions without a cut: each
+# is made as its own part, starting on the last frame of the part before. So the planner is asked to cut only for a new
+# camera setup, and to keep what follows in the same setup in the same Shot. Built from SHOTS_SYSTEM, rule for rule.
+_CHAIN_RULES = (
+    ('"action": "what moves during the shot, 15 to 40 words", ',
+     '"action": "what moves first, 15 to 40 words", "then": ["what moves next in the same camera setup, written like action"], '),
+    (f"- seconds is one whole number from {SHOT_MIN} to {SHOT_MAX}.",
+     f"- seconds is one whole number for the whole shot: {SHOT_MIN} to {SHOT_MAX} for each of its actions, so a shot with one entry in then "
+     f"lasts {2 * SHOT_MIN} to {2 * SHOT_MAX} and one with two lasts {3 * SHOT_MIN} to {3 * SHOT_MAX}."),
+    ("- ONE action and ONE camera move per shot. If two things happen, they are two shots.",
+     f"- ONE camera setup and ONE camera move per shot, carried through one to {CHAIN_ACTIONS} actions with no cut. The first action is "
+     "\"action\"; each thing that happens next in the same camera setup is one string in \"then\" (none, one or two), in time order. "
+     "then is an empty list when the shot has one action. Start a new shot only when the camera setup changes."),
+    ("- A contact and what it causes are two shots: the shot with the touch, grab or lift ends on the contact, and the next shot shows what follows from it.",
+     "- A contact and what it causes are two actions: the action with the touch, grab or lift ends on the contact, and the next one (in then, "
+     "or the next shot) shows what follows from it."),
+    ("- end: leave it as an empty string,", "- end: the last frame after the shot's final action. Leave it as an empty string,"),
+)
+
+
+def shots_system(chain):
+    """The system prompt for a Scene's Shots: SHOTS_SYSTEM, with the rules a chaining Model changes."""
+    text = SHOTS_SYSTEM
+    for old, new in _CHAIN_RULES if chain else ():
+        text = text.replace(old, new)
+    return text
+
+
+def chains(video_model):
+    """Whether this video Model makes a Shot of several actions as one clip, part by part (Wan 2.2 and its fine-tunes)."""
+    m = models.MODELS.get(video_model or models.DEFAULT["video"], {})
+    can = models.can("video", video_model)
+    return m.get("runner") == "wan" and can.get("start") == "required" and bool(can.get("end"))
+
+
+def actions(shot):
+    """What happens in a Shot, in order: its action, then what follows in the same camera setup."""
+    return [shot["action"], *(shot.get("then") or [])]
+
+
 def parse_json(text):
     """Lenient JSON: drop thinking and fences, take the outermost {...}; None when that is not an object."""
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
@@ -329,17 +370,45 @@ def clean_story(d, n, given, beats, objects=(), empty_cast=False):
             "look": text(d.get("look"), 400), "cast": cast[:8], "parts": parts}
 
 
-def fit_seconds(shots, total):
-    """Shot lengths as whole seconds from SHOT_MIN to SHOT_MAX that add up to total where the count allows it."""
-    secs = [min(SHOT_MAX, max(SHOT_MIN, round(float(s) if str(s).replace(".", "", 1).isdigit() else SHOT_TARGET))) for s in shots]
-    while sum(secs) > total and max(secs) > SHOT_MIN:
-        secs[secs.index(max(secs))] -= 1
-    while sum(secs) < total and min(secs) < SHOT_MAX:
-        secs[secs.index(min(secs))] += 1
+def fit_seconds(shots, total, parts=None):
+    """Shot lengths as whole seconds that add up to total where the count allows it: SHOT_MIN to SHOT_MAX for each
+    action a Shot carries (parts: how many each has; one when not given)."""
+    parts = list(parts or [1] * len(shots))
+    low, high = [SHOT_MIN * k for k in parts], [SHOT_MAX * k for k in parts]
+    secs = [min(high[i], max(low[i], round(float(s) if str(s).replace(".", "", 1).isdigit() else SHOT_TARGET * parts[i]))) for i, s in enumerate(shots)]
+    room = lambda limit, sign: [sign * (secs[i] - limit[i]) for i in range(len(secs))]   # how far each is from its limit
+    while sum(secs) > total and max(room(low, 1)) > 0:
+        secs[room(low, 1).index(max(room(low, 1)))] -= 1
+    while sum(secs) < total and max(room(high, -1)) > 0:
+        secs[room(high, -1).index(max(room(high, -1)))] += 1
     return secs
 
 
-def clean_shots(d, n, seconds, names, action_limit=400):
+def split_actions(action, then, seconds):
+    """A chaining Model's Shot as (its first action, the actions that follow). The planner is asked to list what
+    follows in "then", but asked for a Shot of eight seconds it wrote every action into "action" as sentences and left
+    the list empty (a real run, 2026-12-26). So a Shot longer than one part can hold has its action divided by
+    sentence into the parts its length needs, in order; what the planner did list is kept after them."""
+    listed = [then] if isinstance(then, str) else then if isinstance(then, list) else []
+    listed = [text(x, 400) for x in listed if text(x)][:CHAIN_ACTIONS - 1]
+    try:
+        needed = math.ceil(float(seconds) / SHOT_MAX)
+    except (TypeError, ValueError):
+        needed = 1
+    parts = min(CHAIN_ACTIONS, max(needed, 1 + len(listed))) - len(listed)   # how many the action itself should make
+    sentences = [x.strip() for x in re.split(r"(?<=[.!?])\s+", action) if x.strip()]
+    if parts < 2 or len(sentences) < parts:
+        return action, listed
+    size, extra = divmod(len(sentences), parts)
+    groups, at = [], 0
+    for i in range(parts):   # in order, the earlier parts taking the odd sentence
+        take = size + (1 if i < extra else 0)
+        groups.append(" ".join(sentences[at:at + take]))
+        at += take
+    return groups[0], (groups[1:] + listed)[:CHAIN_ACTIONS - 1]
+
+
+def clean_shots(d, n, seconds, names, action_limit=400, chain=False):
     known = {x.lower(): x for x in names}
     shots = []
     for s in d.get("shots") or []:
@@ -349,16 +418,18 @@ def clean_shots(d, n, seconds, names, action_limit=400):
         size = text(s.get("size"), 40).lower()
         cast = [known[str(x).lower()] for x in s.get("cast") or [] if str(x).lower() in known]
         # a character or prop the Shot names is in the shot, whatever the cast list says
-        said = " ".join(text(s.get(k)) for k in ("start", "action", "end"))
+        action, then = split_actions(text(s.get("action"), action_limit), s.get("then"), s.get("seconds")) if chain else (text(s.get("action"), action_limit), [])
+        said = " ".join([text(s.get(k)) for k in ("start", "action", "end")] + then)
         cast += [x for x in names if x not in cast and re.search(rf"\b{re.escape(x)}\b", said, re.I)]
         shots.append({"seconds": s.get("seconds"), "size": size if size in SIZES else "medium",
                       "camera": camera if camera in CAMERAS else "static frame", "cast": cast[:4],
-                      "start": text(describe_style(text(s.get("start")))), "action": text(s.get("action"), action_limit),
-                      "end": text(describe_style(text(s.get("end"), 400)), 400), "sound": text(s.get("sound"), 160)})
+                      "start": text(describe_style(text(s.get("start")))), "action": action,
+                      "end": text(describe_style(text(s.get("end"), 400)), 400), "sound": text(s.get("sound"), 160),
+                      **({"then": then} if then else {})})
     if not shots:
         return None
     shots = shots[:max(n, 1) + 2]
-    for s, sec in zip(shots, fit_seconds([s["seconds"] for s in shots], seconds)):
+    for s, sec in zip(shots, fit_seconds([s["seconds"] for s in shots], seconds, [len(actions(s)) for s in shots])):
         s["seconds"] = sec
     return shots
 
@@ -401,7 +472,7 @@ CAUSE_FAULT = "The action joins a cause to its effect. Keep only the contact in 
 
 def shot_faults(shot, cast, asked=None):
     """The rules one planned Shot breaks, each as a sentence; [] when it breaks none. asked: see invented()."""
-    faults, action = [], shot["action"]
+    faults, action = [], " ".join(actions(shot))   # every action of the Shot: the rules are about each of them
     word = invented(f"{shot['start']} {action} {shot.get('end') or ''}", asked)
     if word:
         faults.append(invented_fault("The shot", word))
@@ -615,11 +686,14 @@ def run_outline(job):
     for i, sc in enumerate(outline["scenes"]):
         update(job["id"], stage=f"Planning the shots of scene {i + 1} of {total}", progress=0.3 + 0.7 * i / total)
         k = shot_count(sc["seconds"])
+        chain = chains(p.get("video_model"))
+        if chain:  # fewer, longer Shots: each may carry several actions, and a cut is only for a new camera setup
+            k = max(1, math.ceil(k / 2))
         place = outline["places"][sc["place"]]
-        sc["shots"] = kept_rules(job, SHOTS_SYSTEM, f"{film}\nPLACE: {place['name']}. {place['spec']}\nLIGHT: {sc['light']}\n"
+        sc["shots"] = kept_rules(job, shots_system(chain), f"{film}\nPLACE: {place['name']}. {place['spec']}\nLIGHT: {sc['light']}\n"
                                  f"WHAT CAME BEFORE: {before}\nTHIS SCENE: {sc['title']}. {sc['summary']}\n"
                                  f"LENGTH: {sc['seconds']} seconds\nSHOTS: exactly {k}",
-                                 lambda d, k=k, sc=sc: clean_shots(d, k, sc["seconds"], names), "Shots",
+                                 lambda d, k=k, sc=sc: clean_shots(d, k, sc["seconds"], names, chain=chain), "Shots",
                                  lambda shots: plan_faults([], shots, outline["cast"], asked_for(idea, brief)))
         sc["seconds"] = sum(s["seconds"] for s in sc["shots"])
         before = sc["summary"]

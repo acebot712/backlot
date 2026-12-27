@@ -85,6 +85,12 @@ curl -s -X POST http://127.0.0.1:8765/api/video -H 'content-type: application/js
                  {"prompt": "She turns back and blows a kiss.", "end_image": "/path/kiss.png"}]}'
 ```
 
+A Film whose video Model is one of these two plans with this: a Shot can carry up to three actions in one camera
+setup (`action`, then the strings in the Shot's `then`), each made as one part of 2 to 5 seconds, and the planner cuts
+only for a new camera setup. The Shot's exact ending, when it has one, is where its last part arrives. While a Film
+waits at its script, `POST /api/films/{id}/script` takes `then` for a Shot (`{"scene", "shot", "then": ["...", "..."]}`;
+an empty list makes it one action again), and the Shot's length follows.
+
 It is one Job and one video. Its `stage` names the part being made ("Part 2 of 3: Motion, step 1/2"), its `progress`
 runs across all the parts, and its expected time counts every part. Another Model answers 400 with the sentence that
 says which Models chain. A part is made without seeing the parts before it, beyond the frame it starts on, so say in

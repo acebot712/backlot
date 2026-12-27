@@ -31,7 +31,7 @@ from .elements import mentioned
 from .errors import Refused
 from .extend import extend_params, unavailable
 from .jobs import cancel, drop_waiting, enqueue, jobs, on_ended
-from .outline import MAX_SECONDS, MIN_SECONDS, SHOT_MAX, SHOT_MIN, asked_for, shot_faults
+from .outline import CHAIN_ACTIONS, MAX_SECONDS, MIN_SECONDS, SHOT_MAX, SHOT_MIN, actions, asked_for, chains, shot_faults
 from .presets import check_video_settings, pictured
 from .settings import IMAGE_DIR, STATE_FILE, VIDEO_DIR
 from .storage import write_json
@@ -163,9 +163,21 @@ def end_prompt(film, sc, shot):
             f"{film['outline']['look']}")
 
 
-def video_prompt(film, shot):
-    """Motion and camera only: the first frame already carries who, where and the look."""
-    return f"{shot['action'].rstrip(' .')}. {CAMERA_WORDS[shot['camera']]} One continuous, seamless shot."
+def video_prompt(film, shot, action=None):
+    """Motion and camera only: the first frame already carries who, where and the look. action: one of the Shot's
+    further actions, in place of its first."""
+    return f"{(action or shot['action']).rstrip(' .')}. {CAMERA_WORDS[shot['camera']]} One continuous, seamless shot."
+
+
+def shot_parts(film, shot):
+    """How a Shot's video is made: (seconds of each part, the further parts as a video request's beats). A Shot of one
+    action, or on a Model that does not chain, is one part and no beats. The Shot's exact ending, when it has one, is
+    where its last part arrives, not its first."""
+    then = (shot.get("then") or []) if chains(film["settings"]["video_model"]) else []
+    if not then:
+        return shot["seconds"], []
+    each = round(shot["seconds"] / (1 + len(then)) * 4) / 4   # Wan's frames come in quarter seconds
+    return each, [{"prompt": video_prompt(film, shot, a), "end_image": None} for a in then]
 
 
 def takes_end(film):
@@ -488,9 +500,13 @@ def queue_step(film, st, workflow):
                      likeness=cast_images(film, shot["cast"]))
     if kind == "video":
         prompt = video_prompt(film, shot)
+        each, beats = shot_parts(film, shot)
+        ending = image_of(film, f"end:{at}") if shot["end"] and takes_end(film) else None
+        if beats:  # the exact ending belongs to the last action
+            beats[-1]["end_image"], ending = ending, None
         params = {"prompt": prompt, "size": set_["size"], "res": set_["res"], "fps": set_["fps"], "quality": set_["quality"],
-                  "seconds": str(shot["seconds"]), "model": set_["video_model"], "seed": -1, "image": image_of(film, f"start:{at}"),
-                  "end_image": image_of(film, f"end:{at}") if shot["end"] and takes_end(film) else None, "look_image": None, "film": ref}
+                  "seconds": f"{each:g}", "model": set_["video_model"], "seed": -1, "image": image_of(film, f"start:{at}"),
+                  "end_image": ending, "look_image": None, "beats": beats, "film": ref}
         params, changes = models.admit("video", params)  # the same check as a single video (POST /api/video)
         return enqueue("video", params, -1, run={"prompt": prompt, "guides": []}, workflow=workflow, changes=changes)
 
@@ -756,6 +772,13 @@ def edit_script(film, cast=(), places=(), shots=()):
                 shot["action"] = said(item["action"], "What happens in the Shot")
             if item.get("end") is not None:
                 shot["end"] = said(item["end"], "", needed=False) if takes_end(film) else ""
+            if item.get("then") is not None and chains(film["settings"]["video_model"]):  # what follows in the same camera setup
+                more = [said(x, "What happens next in the Shot") for x in item["then"]][:CHAIN_ACTIONS - 1]
+                low, high = SHOT_MIN * (1 + len(more)), SHOT_MAX * (1 + len(more))
+                shot["then"], shot["seconds"] = more, min(high, max(low, shot["seconds"]))
+                if not more:
+                    shot.pop("then")
+                total_seconds(film, item["scene"])
         film["updated"] = time.time()
     save_films()
 
@@ -947,6 +970,8 @@ def revise(film, s, n, action=None, camera=None, seconds=None):
         if camera is not None and camera not in CAMERA_WORDS:
             raise Refused(400, f"The camera move is one of: {', '.join(CAMERA_WORDS)}.")
         low, high = shot_seconds(film)
+        if chains(film["settings"]["video_model"]):  # each of its actions gets the Shot's range
+            low, high = low * len(actions(shot)), high * len(actions(shot))
         high = max(high, shot["seconds"])  # a Shot that was made longer may keep its length
         if seconds is not None and not low <= seconds <= high:
             raise Refused(400, f"A Shot of this Film is from {low} to {high} seconds long.")

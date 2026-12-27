@@ -77,7 +77,7 @@ Making an existing video longer from its last moment, keeping what is already th
 _Avoid_: Continue, outpaint (that is for images)
 
 **Beat**:
-One further part of a video asked for in one request: what happens in it, and optionally a picture it arrives at. Each Beat starts on the last frame of the part before it, and the parts come out as one video from one Job. Extend adds to a video that is finished; Beats are planned before any of it is made.
+One further part of a video asked for in one request: what happens in it, and optionally a picture it arrives at. Each Beat starts on the last frame of the part before it, and the parts come out as one video from one Job. Extend adds to a video that is finished; Beats are planned before any of it is made. In a Film on a Model that makes Beats, a Shot can carry up to three actions without a cut, each made as one part; a cut is then only a change of camera setup.
 _Avoid_: segment, chunk, chapter
 
 **Add sound**:
