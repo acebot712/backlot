@@ -27,7 +27,7 @@ import uuid
 from pathlib import Path
 
 from . import library, media, models, sound
-from .elements import mentioned
+from .elements import mentioned, plain_names
 from .errors import Refused
 from .extend import extend_params, unavailable
 from .jobs import cancel, drop_waiting, enqueue, jobs, on_ended
@@ -463,22 +463,21 @@ def queue_step(film, st, workflow):
         s_, n_ = (int(v) for v in st["at"].split("."))
         told = heard(o["scenes"][s_]["shots"][n_]) if kind == "fx" else ambience(film, o["scenes"][s_])
         source = film["steps"][st["deps"][0]]["job"]
-        return enqueue("sound", dict(sound.sound_params(source, told), film=dict(ref, silent=True)), -1, workflow=workflow)
+        return enqueue("sound", dict(sound.sound_params(source, plain_names(told), said=told), film=dict(ref, silent=True)), -1, workflow=workflow)
     if kind == "part":
         files = [str(VIDEO_DIR / film["steps"][k]["file"]) for k in st["deps"]]
-        return enqueue("assemble", {"prompt": f"Film: {film['name']}, {st['label'].lower()}", "scene_id": None, "film_id": film["id"],
-                                    "files": files, "shots": [film["steps"][k]["job"] for k in st["deps"]], "size": set_["size"],
+        return enqueue("assemble", {"prompt": f"Film: {film['name']}, {st['label'].lower()}", "files": files, "shots": [film["steps"][k]["job"] for k in st["deps"]], "size": set_["size"],
                                     "res": set_["res"], "fps": set_["fps"], "seconds": "auto", "film": dict(ref, silent=True)}, -1,
-                       workflow=workflow)
+                       workflow=workflow, note={"film_id": film["id"]})
     if kind == "join":
         keyed = lambda prefix: [str(VIDEO_DIR / film["steps"][k]["file"]) for k in st["deps"] if k.startswith(prefix)]
         files, layers = keyed("video:"), {"fx": keyed("fx:"), "ambience": keyed("amb:")}
-        params = {"prompt": f"Film: {film['name']}", "scene_id": None, "film_id": film["id"], "files": files,
+        params = {"prompt": f"Film: {film['name']}", "files": files,
                   "shots": [film["steps"][k]["job"] for k in st["deps"] if k.startswith("video:")], "size": set_["size"],
                   "res": set_["res"], "fps": set_["fps"], "seconds": "auto", "film": ref}
         if layers["fx"] or layers["ambience"]:
             params["layers"] = layers
-        return enqueue("assemble", params, -1, workflow=workflow)
+        return enqueue("assemble", params, -1, workflow=workflow, note={"film_id": film["id"]})
     sc = o["scenes"][st["s"]]
     shot = sc["shots"][st["n"]]
     at = f"{st['s']}.{st['n']}"
@@ -1042,7 +1041,7 @@ def extend_shot(film, s, n, seconds, prompt=""):
         if shot["seconds"] + seconds > longest:
             raise Refused(400, f"A Shot of this Film can be {longest} seconds at most, and this one is {shot['seconds']}.")
         key = f"video:{s}.{n}"
-        params = dict(extend_params(st["job"], seconds, prompt), film={"id": film["id"], "key": key})
+        params = dict(extend_params(st["job"], seconds, plain_names(prompt), said=prompt), film={"id": film["id"], "key": key})
         scene = film["outline"]["scenes"][s]
         job = enqueue("extend", params, -1, workflow={"id": film["id"], "name": f"Film: {film['name']}",
                                                       "step": f"Shot {n + 1} longer", "group": f"Scene {s + 1}: {scene['title']}"})

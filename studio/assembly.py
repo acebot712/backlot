@@ -1,4 +1,5 @@
-"""The assembly runner: a Scene's Shot videos joined into one video with ffmpeg."""
+"""The join: clips made one video with ffmpeg, in order, with their sound. What the clips are (a Scene's Shots, a Film's)
+is whoever asked's own business: it is given their files, a size and a frame rate, and optional layers of sound."""
 import subprocess
 from pathlib import Path
 
@@ -15,7 +16,7 @@ def check_files(files):
 
 
 def run_assemble(job, x264_preset="medium"):
-    """Concatenate the Scene's Shot videos in order with their sound, re-encoded to the Scene's size and frame rate.
+    """Concatenate the clips (params["files"]) in order with their sound, re-encoded to the size and frame rate asked for.
 
     Plain ffmpeg in real and test mode alike. Each Shot is letterboxed to the common size, and its sound is padded or trimmed
     to its picture (silence for a Shot without sound), so the result lasts exactly the sum of the Shots."""
@@ -42,7 +43,7 @@ def run_assemble(job, x264_preset="medium"):
                       f"atrim=duration={dur:.6f},asetpts=PTS-STARTPTS[a{i}]")
         pads.append(f"[v{i}][a{i}]")
     graph = ";".join(chains) + ";" + "".join(pads) + f"concat=n={len(files)}:v=1:a=1[v][a]"
-    name = media.stamped("scene", job, "mp4")
+    name = media.stamped("join", job, "mp4")
     out = VIDEO_DIR / name
     cmd = ["ffmpeg", "-v", "error", "-y", *inputs, "-filter_complex", graph, "-map", "[v]", "-map", "[a]",
            "-c:v", "libx264", "-preset", x264_preset, "-crf", "18", "-r", str(fps),
@@ -55,8 +56,8 @@ def run_assemble(job, x264_preset="medium"):
     if proc.returncode != 0 or not out.exists():
         raise RuntimeError(f"Assembling the Scene failed (exit {proc.returncode}).\n{err[-800:]}")
     stems = {}
-    if p.get("layers"):  # a Film whose clips are silent: its sound is mixed from layers, each kept beside it as a stem
-        from . import mix  # only a Film with layers needs it
+    if p.get("layers"):  # clips that are silent: the sound is mixed from layers, each kept beside the join as a stem
+        from . import mix  # only a join with layers needs it
         update(job["id"], progress=0.9, stage="Mixing the sound")
         silent = out.with_name(out.stem + ".picture.mp4")
         out.rename(silent)
@@ -65,4 +66,4 @@ def run_assemble(job, x264_preset="medium"):
         finally:
             silent.unlink(missing_ok=True)
     update(job["id"], progress=1.0, stage="Assembled")
-    return dict(media.video_result(name), scene=p["scene_id"], seconds=round(total, 3), **({"stems": stems} if stems else {}))
+    return dict(media.video_result(name), seconds=round(total, 3), **({"stems": stems} if stems else {}))

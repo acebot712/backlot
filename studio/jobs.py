@@ -13,7 +13,7 @@ import time
 import traceback
 import uuid
 
-from . import estimates, models
+from . import estimates, kinds, models
 from .settings import STATE_FILE, TEST_MODE
 from .storage import write_json
 
@@ -96,7 +96,30 @@ def enqueue(kind, params, seed, run=None, front=False, workflow=None, changes=No
             queue.append(job_id)
         wake.set()
     save_state()
+    told(queued, job)
     return job
+
+
+# ---------------------------------------------------------------- when a Job is queued
+# Whatever keeps facts about Jobs (the Library, and which Collections a Generation made from another belongs in) hears
+# of each new one, without the queue knowing what those facts are.
+queued = []
+
+
+def on_queued(listener):
+    """Register listener(job), called with every Job as it is queued, after it is stored and before the caller has it
+    back, on the thread that asked."""
+    queued.append(listener)
+    return listener
+
+
+def told(listeners, job):
+    """Call each listener with the Job. One that raises is logged and does not stop the rest, or change the Job."""
+    for listener in list(listeners):
+        try:
+            listener(job)
+        except Exception:  # noqa: BLE001 - a listener's fault must not hide the Job's own outcome
+            print(f"A listener failed for {job.get('type')} Job {job.get('id')}:\n{traceback.format_exc()}", file=sys.stderr, flush=True)
 
 
 # ---------------------------------------------------------------- when a Job ends
@@ -115,14 +138,11 @@ def on_ended(listener):
 
 def announce(job):
     """Tell every listener that this Job ended. One that raises is logged and does not stop the rest, or change the Job."""
-    for listener in list(ended):
-        mark = asking.set(app_of(job))  # a Job queued because this one ended (its sound, a Film's next step) is the same App's
-        try:
-            listener(job)
-        except Exception:  # noqa: BLE001 - an owner's fault must not hide the Job's own outcome
-            print(f"A listener failed for {job.get('type')} Job {job.get('id')}:\n{traceback.format_exc()}", file=sys.stderr, flush=True)
-        finally:
-            asking.reset(mark)
+    mark = asking.set(app_of(job))  # a Job queued because this one ended (its sound, a Film's next step) is the same App's
+    try:
+        told(ended, job)
+    finally:
+        asking.reset(mark)
 
 
 interrupt_engine = None  # stops what the image engine is making; pipeline.py sets it (the queue does not know ComfyUI)
@@ -278,16 +298,13 @@ def next_job():
     return queue.pop(pick)
 
 
-KIND_WORDS = {"image": "an image", "video": "a video", "extend": "a longer video", "sound": "sound for a video", "assemble": "a join"}
-
-
 def line():
     """Everything running or waiting, from every App, in the order it will run (call with the lock held): what the
     Queue shows. Each is {"id", "app", "type", "what", "status", "expected", "started", "progress"} and nothing of what
     was asked for: an App sees that another App's Job is ahead of its own, and how long it will take, not what it is."""
     ids = [jid for jid in ([current.get("id")] if current.get("id") else []) if jobs.get(jid, {}).get("status") == "running"] + planned_order()
     seconds = expected(ids)
-    return [{"id": jid, "app": app_of(jobs[jid]), "type": jobs[jid]["type"], "what": KIND_WORDS.get(jobs[jid]["type"], "a step"),
+    return [{"id": jid, "app": app_of(jobs[jid]), "type": jobs[jid]["type"], "what": kinds.get(jobs[jid]["type"]).get("words", "a step"),
              "status": jobs[jid]["status"], "expected": max(1, round(seconds[jid])), "started": jobs[jid].get("started"),
              "progress": jobs[jid].get("progress") or 0.0} for jid in ids]
 
@@ -312,7 +329,8 @@ def planned_order():
 
 
 def worker(runners):
-    """Run queued Jobs one at a time, forever: runners maps a Job type to its runner. Every failure is stored on the Job
+    """Run queued Jobs one at a time, forever: runners maps a Job type to its runner, read afresh for each Job (the
+    kinds this process has added: kinds.runners). Every failure is stored on the Job
     for the Creator to see, and every Job that ends is announced to whatever owns it (on_ended)."""
     while True:
         wake.wait()
@@ -331,6 +349,8 @@ def worker(runners):
         awake = keep_awake()
         mark = asking.set(app_of(job))  # anything this Job queues while it runs is the same App's
         try:
+            if job["type"] not in runners:
+                raise RuntimeError(f"Nothing here runs a Job of the kind \"{job['type']}\".")
             result = runners[job["type"]](job)
             update(job_id, status="done", finished=time.time(), result=result, progress=1.0, stage="Done")
         except Exception as e:  # noqa: BLE001 - every failure is shown to the user

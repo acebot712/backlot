@@ -18,7 +18,7 @@ import re
 from . import models
 from .elements import mentioned, plain_names
 from .flux import comfy_free
-from .jobs import update
+from .jobs import record_inputs, update
 from .llm import ask
 
 SHOT_MIN, SHOT_MAX, SHOT_TARGET = 2, 5, 4  # seconds: both video models hold one action best in this range
@@ -707,4 +707,35 @@ def run_outline(job):
                                  lambda shots: plan_faults([], shots, outline["cast"], asked_for(idea, brief)))
         sc["seconds"] = sum(s["seconds"] for s in sc["shots"])
         before = sc["summary"]
+    return {"kind": "outline", "outline": outline, "brief": brief, "seconds": seconds, "size": size}
+
+
+def stand_in(job):
+    """Test mode: a canned Outline, no LLM at all: one Scene per 30 s (three at most), two Shots each, the second with a last frame."""
+    p = job["params"]
+    said = p["prompt"].lower()  # a canned reading of the prompt: a few words the checks use
+    brief = clean_brief({"look": "storybook" if "storybook" in said else "",
+                         "medium": next((m for m in ("anime", "live action", "stop motion") if m in said), "")}, p["prompt"])
+    seconds, size = settle(p, brief)
+    named = mentioned(p["prompt"])
+    names = [e["name"] for e in named if e["kind"] in ("character", "prop")] or ["Hero"]
+    props = [e["name"] for e in named if e["kind"] == "prop"]
+    own_places = [{"name": e["name"], "spec": "the Creator's own place"} for e in named if e["kind"] == "location"]
+    scenes = [{"title": f"Test scene {i + 1}", "place": i % 2, "light": "noon light", "summary": plain_names(p["prompt"]), "seconds": 4,
+               "shots": [{"seconds": 2, "size": "wide", "camera": "static frame", "cast": names, "start": f"{names[0]} stands at the left.",
+                          "action": f"{names[0]} walks to the right.", "end": ""},
+                         {"seconds": 2, "size": "close-up", "camera": "slow push in", "cast": names[:1], "start": f"{names[0]} looks up.",
+                          "action": f"{names[0]} smiles.", "end": f"{names[0]} is smiling."}]}
+              for i in range(min(3, max(1, round(seconds / 30))))]
+    outline = {"title": "Test film", "logline": "A canned test story.", "look": keep_stated("Flat test colours.", brief),
+               "cast": [{"name": n, "kind": "object" if n in props else "animal" if "fox" in said else "person",
+                         "spec": "" if mentioned("@" + n) else "a small red test fox" if "fox" in said else "a test person in a grey coat"}
+                        for n in names],
+               "places": (own_places + [{"name": "Yard", "spec": "an empty yard"}, {"name": "Hall", "spec": "an empty hall"}])[:max(1, min(2, len(scenes)))],
+               "scenes": scenes}
+    if is_one_shot(brief, seconds, p.get("video_model")):  # one moment: one Shot, as long as the Film
+        scenes[:] = [dict(scenes[0], seconds=seconds, shots=[dict(scenes[0]["shots"][1], seconds=seconds)])]
+        outline["places"] = outline["places"][:1]
+    record_inputs(job, "", {"prompt": p["prompt"], "start_image": None, "end_image": None, "refs": [], "seconds": p["seconds"]})
+    update(job["id"], progress=1.0, stage="Test outline")
     return {"kind": "outline", "outline": outline, "brief": brief, "seconds": seconds, "size": size}

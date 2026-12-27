@@ -18,6 +18,7 @@ from pathlib import Path
 import comfyui
 from model_files import FILES, KREA2_EDIT_LORA, MMAUDIO_FILES, MMAUDIO_HELPERS
 
+from . import kinds
 from .errors import Refused
 from .looks import STYLES
 
@@ -237,7 +238,9 @@ for _id in MODELS:  # files: what must be in model storage for it to be installe
 # These four are the ones setup installs or names, so each has its own sentence (message()).
 SETUP_NAMES = {"flux": "The image model (FLUX Klein)", "flux_base": "The Best detail image model (FLUX Klein base)",
                "ltx": "The video model (LTX-2.5)", "planner": "The planner model"}
-# what a Job that is neither an image nor a video loads; "director" renders two FLUX frames and the LTX video between
+# What a Job that is neither an image nor a video loads. The last four are kinds Backlot's own App adds, named here
+# until the checks of this file (models_test.py) can move with them; a kind added from now on says its own as it is
+# added (kinds.py). "director" renders two FLUX frames and the LTX video between.
 LOADS = {"extend": ("ltx",), "sound": ("mmaudio",), "director": ("flux", "ltx"), "plan": ("planner",), "enhance": ("planner",), "outline": ("planner",)}
 
 
@@ -365,7 +368,7 @@ def loads(kind, params=None):
         return ("flux", "flux_base") if model == "flux" and p.get("quality") == "max" else (model,)
     if kind == "video":
         return (p.get("model") or DEFAULT["video"],)
-    return LOADS.get(kind, ())
+    return LOADS.get(kind) or kinds.loads(kind, p)
 
 
 def missing(kind, params=None):
@@ -394,7 +397,7 @@ def engine(job):
         return "sound"
     if kind in ("plan", "enhance", "outline"):
         return "llm"
-    return None
+    return kinds.get(kind).get("engine")  # a kind added since says its own (kinds.py)
 
 
 # ---------------------------------------------------------------- may this request run

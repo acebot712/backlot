@@ -8,7 +8,8 @@ from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import director, edits, elements, estimates, films, generations, library, llm, media, models, nextsteps, pipeline, recipes, scenes
+from . import director, edits, elements, estimates, films, generations, library, media, models, nextsteps, pipeline, recipes, scenes
+from .enhance import queue_enhance
 from .errors import Refused
 from .extend import extend_estimate, extend_params
 from .sound import sound_params
@@ -136,7 +137,7 @@ def director_render(r: RenderReq):
 @app.post("/api/enhance")
 def enhance(r: EnhanceReq):
     """Queue a prompt rewrite. It runs next (front of the queue); the UI reads result.text and then removes the job."""
-    return llm.queue_enhance(r.prompt, r.kind, r.model, r.seconds)
+    return queue_enhance(r.prompt, r.kind, r.model, r.seconds)
 
 
 # ---------------------------------------------------------------- Recipes
@@ -386,15 +387,16 @@ def redo(job_id: str):
 def extend_estimate_api(job_id: str, r: ExtendReq):
     """Rough time for an Extend, shown before it runs. Same shape as /api/director/estimate."""
     hidden_or_404(job_id)
-    return extend_estimate(extend_params(job_id, r.seconds, r.prompt))
+    return extend_estimate(extend_params(job_id, r.seconds, elements.plain_names(r.prompt), said=r.prompt))
 
 
 @app.post("/api/jobs/{job_id}/extend")
 def extend(job_id: str, r: ExtendReq):
-    """Queue an Extend of a finished video. The result is a new Generation in the source's Collections; the source is
-    not changed."""
+    """Queue an Extend of a finished video. The result is a new Generation in the source's Collections (the Library
+    files it as it is queued); the source is not changed. keep_last_frame also saves the longer video's last frame as a
+    picture, in the result's "final"."""
     hidden_or_404(job_id)
-    return library.filed(enqueue("extend", extend_params(job_id, r.seconds, r.prompt), r.seed), library.facts(job_id)["collections"])
+    return library.filed(enqueue("extend", extend_params(job_id, r.seconds, elements.plain_names(r.prompt), r.keep_last_frame, said=r.prompt), r.seed), [])
 
 
 @app.post("/api/jobs/{job_id}/sound")
@@ -403,7 +405,7 @@ def add_sound(job_id: str, r: SoundReq):
     one is given. The result is a new Generation in the source's Collections with the same picture; the source is not
     changed. Sound effects and ambience only: it does not make speech that can be understood."""
     hidden_or_404(job_id)
-    return library.filed(enqueue("sound", sound_params(job_id, r.prompt), r.seed), library.facts(job_id)["collections"])
+    return library.filed(enqueue("sound", sound_params(job_id, elements.plain_names(r.prompt), said=r.prompt), r.seed), [])
 
 
 # ---------------------------------------------------------------- the Library: Uploads, Elements, likes, Collections

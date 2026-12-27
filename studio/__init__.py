@@ -1,17 +1,33 @@
-"""Backlot's server, split by concern. server.py is the entry point; the layers, lowest first:
+"""Backlot's server, split by concern. server.py is the entry point.
+
+The Kernel (ADR 0005) runs Models and keeps the queue. It loads without any of Backlot's own features, and
+kernel_alone_test.py holds it to that. Lowest first:
 
 settings, errors, storage, media      where things live and small file helpers
-looks, elements, presets               the Looks, Elements, Presets, sizes and the prompt that actually runs
+kinds                                  the kinds of Job the worker runs: the Kernel's five, and any an App adds
 models                                 the Models: what each can do, whether it is on this Mac, what a Job loads
 estimates                              how long a Job is expected to take: the one place a time is worked out
-jobs                                   the Job store, queue and worker loop
-flux, wan, ltx, llm, assembly,         runners (real ones, and the test-mode stand-ins); flux also holds the
-standins                               ComfyUI calls that wan shares
-runners                                which runner each Job type uses, and what says which Models are here, chosen once
-director, extend, edits, library,      domain: Director, Extend, Edits, the Library, Scenes, Recipes, Films, and
-scenes, recipes, films, generations    making the images and videos the Creator asks for (generations)
+jobs                                   the Job store, queue and worker loop; says when a Job is queued and when it ends
+flux, wan, ltx, h3, assembly, mix,     runners (real ones, and the test-mode stand-ins); flux also holds the
+sound, standins                        ComfyUI calls that wan shares
+runners                                which runner each of the Kernel's kinds uses, and what says which Models are here
+extend, sound                          checking an Extend or an Add sound against its source
+llm                                    asking the planner a question
+kernel                                 the Kernel's start: its five kinds, the worker, Quit
+
+Backlot's own App is built on it:
+
+looks, elements, presets               the Looks, Elements, Presets, sizes and the prompt that actually runs (the
+                                       Kernel still reads sizes from presets, and the Looks a Model draws: step 5)
+director, director_time, outline,      the kinds it adds: a Director Shot and its Plan, a Film's Outline, an Improve
+enhance
+edits, library, scenes, recipes,       its features: Edits, the Library, Scenes, Recipes, Films, and making the
+films, generations                     images and videos the Creator asks for (generations)
 nextsteps                              what can be done with a finished Generation, asked of the modules above
-pipeline                               the worker's runner table, what happens after a Job, Cancel and Quit
+pipeline                               the App joins the Kernel: adds its kinds, loads what listens for a Job ending
+
+Still serving both, until step 5 tells them apart:
+
 schemas                                the shape of each request the API takes
-api                                    the FastAPI app and its routes, which parse a request and call the domain
+api, guide, guard                      the FastAPI app and its routes, which parse a request and call the above
 """

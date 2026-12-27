@@ -209,6 +209,7 @@ class ExtendReq(BaseModel):
     seconds: float = 4  # seconds to add, 1 to 20
     prompt: str = ""  # what happens in the added seconds; empty keeps the source's own prompt
     seed: int = -1
+    keep_last_frame: bool = False  # also save the longer video's last frame as a picture (the result's "final")
 
 
 class SoundReq(BaseModel):

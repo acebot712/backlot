@@ -16,7 +16,8 @@ import json
 import time
 import uuid
 
-from . import director, library, media
+from . import director, library
+from .elements import plain_names
 from .errors import Refused
 from .extend import extend_params
 from .extend import unavailable as extend_unavailable
@@ -58,6 +59,12 @@ def scene_settings(p):
     return st
 
 
+def joined_scene(job):
+    """The id of the Scene a join was made for, or None: the Scene's own note on the Job (a join from before the Kernel
+    stopped being told kept it in its settings)."""
+    return (job.get("note") or {}).get("scene_id") or (job.get("params") or {}).get("scene_id")
+
+
 # ---------------------------------------------------------------- after a Shot or an Extend finishes
 
 def link_shot(job):
@@ -84,14 +91,6 @@ def link_extend(job):
         e["shot"] = job["id"]
         sc["updated"] = time.time()
     save_scenes()
-
-
-def run_extend(job, extend_video):
-    """An Extend; for the last Shot of a Scene it also saves the new last frame, so a Continue can follow it."""
-    result = extend_video(job)
-    if job["params"].get("scene_extend"):
-        result["final"] = media.last_frame(VIDEO_DIR / result["file"], job)
-    return result
 
 
 # ---------------------------------------------------------------- reading Scenes
@@ -275,9 +274,9 @@ def queue_assembly(sc):
         files.append(str(f))
         shots.append(j["id"])
     st = sc["settings"]
-    params = {"prompt": f"Scene: {sc['name']}", "scene_id": sc["id"], "shots": shots, "files": files,
+    params = {"prompt": f"Scene: {sc['name']}", "shots": shots, "files": files,
               "size": st["size"], "res": st["res"], "fps": st["fps"], "seconds": "auto"}
-    job = enqueue("assemble", params, -1)
+    job = enqueue("assemble", params, -1, note={"scene_id": sc["id"]})  # the join is told nothing of the Scene: this note is ours
     with lock:
         sc["assemblies"].append(job["id"])
         sc["updated"] = time.time()
@@ -289,7 +288,7 @@ def queue_extend(sc, seconds, prompt, seed):
     """Extend the Scene's last Shot. When it finishes, the longer video takes that Shot's place in the Scene, keeping
     its Join, and its last frame is saved so a Continue can follow. The original Shot stays a Generation."""
     last = sc["entries"][-1]["shot"]
-    params = extend_params(last, seconds, prompt)
+    params = extend_params(last, seconds, plain_names(prompt), keep_last_frame=True, said=prompt)  # a Continue starts on that frame
     prev = shot_previous(last)
     desc = params["description"]
     params["scene_extend"] = {"scene": sc["id"], "shot": last,

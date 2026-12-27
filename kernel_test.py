@@ -160,6 +160,38 @@ def run():
         r.append(check("kernel: a finished Job of another App cannot be cancelled or removed by Backlot's page",
                        call("POST", f"/api/jobs/{held[1]['id']}/cancel", {})[0] == 404 and call("DELETE", f"/api/jobs/{held[1]['id']}")[0] == 404))
         r.append(check("kernel: an App removes its own finished Job", call("DELETE", f"/api/jobs/{held[1]['id']}", app="parlor")[0] == 200))
+
+        # ---- the third step: what the Kernel does itself, and what Backlot's own App adds around it
+        clip = done(call("POST", "/api/video", {"prompt": "a quiet street", "model": "wan5b", "seconds": "2", "res": "720p", "sound": True,
+                                               "collections": ["Clips"]})[1][0]["id"])
+        for _ in range(200):
+            given = [j for j in call("GET", "/api/jobs")[1]["jobs"] if j["params"].get("sound_of") == clip["id"]]
+            if given and given[0]["status"] not in ("queued", "running"):
+                break
+            time.sleep(0.05)
+        r.append(check("kernel: the Kernel gives a silent clip its sound, and the Library files that sound beside the clip",
+                       clip["status"] == "done" and len(given) == 1 and given[0]["status"] == "done" and given[0].get("collections") == ["Clips"],
+                       f"{clip.get('error')} {[(j['status'], j.get('collections')) for j in given]}"))
+        longer = done(call("POST", f"/api/jobs/{clip['id']}/extend", {"seconds": 2, "prompt": "@Mira walks past", "keep_last_frame": True})[1]["id"])
+        plain = done(call("POST", f"/api/jobs/{clip['id']}/extend", {"seconds": 2})[1]["id"])
+        r.append(check("kernel: an Extend keeps its last frame when asked, joins its source's Collections, and Backlot's route makes an @Name a plain name",
+                       longer["status"] == "done" and longer["result"].get("final", {}).get("url", "").startswith("/files/images/")
+                       and longer.get("collections") == ["Clips"] and longer["params"]["prompt"] == "Mira walks past"
+                       and longer["params"]["description"] == "@Mira walks past" and "final" not in plain["result"],
+                       f"{longer.get('error')} {longer.get('result')} {longer.get('collections')} {longer['params'].get('prompt')}"))
+        theirs = done(call("POST", "/api/kernel/video", {"prompt": "a quiet lane", "model": "wan5b", "seconds": "2", "res": "720p", "sound": True}, app="parlor")[1][0]["id"], "parlor")
+        for _ in range(200):
+            sounds = [j for j in call("GET", "/api/jobs", app="parlor")[1]["jobs"] if j["params"].get("sound_of") == theirs["id"]]
+            if sounds and sounds[0]["status"] not in ("queued", "running"):
+                break
+            time.sleep(0.05)
+        r.append(check("kernel: another App's silent clip gets its sound too, as that App's own Job, and Backlot's Library does not file it",
+                       len(sounds) == 1 and sounds[0]["app"] == "parlor" and sounds[0]["status"] == "done" and "collections" not in sounds[0]
+                       and not [j for j in call("GET", "/api/jobs")[1]["jobs"] if j["params"].get("sound_of") == theirs["id"]],
+                       str([(j["app"], j["status"]) for j in sounds])))
+        told = done(call("POST", "/api/enhance", {"prompt": "a fox in snow", "kind": "image"})[1]["id"])
+        r.append(check("kernel: a kind Backlot's own App adds (an Improve) runs on the same queue",
+                       told["status"] == "done" and told["result"]["text"].startswith("a fox in snow"), str(told.get("error"))))
     finally:
         proc.terminate(); proc.wait()
     return r

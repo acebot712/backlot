@@ -1,72 +1,18 @@
-"""What the worker runs for each Job type, and stopping the studio (Quit). What happens when a Job ends is each owner's
-own (jobs.on_ended): Scenes, Edits and Films listen, and so does the still-picture check here."""
-import os
-import signal
-import threading
-import time
+"""Backlot's own App joins the Kernel: the kinds of Job it adds to the Kernel's five, and its features that listen for a
+Job that ended (Scenes, Edits and Films each register their own listener as they load). server.py loads this; the
+Kernel alone is kernel.py."""
 from functools import partial
 
-from . import edits, films, flux, jobs, media, runners, scenes  # noqa: F401 (edits and films listen for ended Jobs)
-from .director import run_director
-from .jobs import current, lock, queue, save_state, update
-from .settings import VIDEO_DIR
+from . import director, director_time, edits, enhance, films, kernel, kinds, llm, outline, runners, scenes  # noqa: F401 (edits, films and scenes listen for ended Jobs)
 
-RUNNERS = {
-    "image": runners.run_image,
-    "video": runners.run_video,
-    "plan": runners.run_plan,
-    "director": partial(run_director, render_image=runners.run_image, render_video=runners.run_video),
-    "enhance": runners.run_enhance,
-    "extend": partial(scenes.run_extend, extend_video=runners.run_extend),
-    "assemble": runners.run_assemble,
-    "sound": runners.run_sound,
-    "outline": runners.run_outline,
-}
+# What each of these loads, and that nothing overtakes the three the planner writes, is still said in models.py (LOADS,
+# engine), where the owner's own checks read it. Their runners, times and stand-ins are said here.
+kinds.add("director", partial(director.run_director, render_image=runners.run_image, render_video=runners.run_video),
+          seconds=director_time.guess, learns=True)
+kinds.add("plan", director.stand_in_plan if llm.CANNED else director.run_plan, seconds=25)
+kinds.add("enhance", enhance.stand_in if llm.CANNED else enhance.run_enhance, seconds=25)
+# measured on real Films: an Outline takes 39 to 51 s (two or three planner calls)
+kinds.add("outline", outline.stand_in if llm.CANNED else outline.run_outline, seconds=45)
 
-
-def note_freeze(job, file):
-    """Keep on a finished video Job how long its picture stands still. ffmpeg only, so it does not hold the queue."""
-    freeze = media.freeze_check(VIDEO_DIR / file)
-    if freeze:
-        update(job["id"], result=dict(job["result"], freeze=freeze))
-
-
-@jobs.on_ended
-def note_frozen(job):
-    """Every finished video: note where its picture stands still, while the next Job starts."""
-    file = str((job.get("result") or {}).get("file", "")) if job["status"] == "done" else ""
-    if file.endswith(".mp4"):
-        threading.Thread(target=note_freeze, args=(job, file), daemon=True).start()
-
-
-jobs.interrupt_engine = flux.interrupt  # how cancel() stops a Job that is in ComfyUI (an image, or a Wan video)
-cancel = jobs.cancel  # the old name
-
-
-def start_worker():
-    threading.Thread(target=jobs.worker, args=(RUNNERS,), daemon=True).start()
-
-
-def shutdown():
-    """Cancel queued and running work, stop Backlot's ComfyUI if Backlot started it, exit. Comfy Desktop is never touched.
-    A test server never reaches the real ComfyUI: its ComfyUI is disabled and refuses every call."""
-    with lock:
-        for j in jobs.jobs.values():
-            if j["status"] in ("queued", "running"):
-                j["cancel"] = True
-        queue.clear()
-    if current["proc"]:
-        try:
-            os.killpg(current["proc"].pid, signal.SIGTERM)
-        except ProcessLookupError:
-            pass
-    flux.interrupt()
-    flux.comfy_free()
-    flux.COMFYUI.stop()  # only if this Backlot started it; Comfy Desktop is never touched
-    time.sleep(1)
-    with lock:
-        for j in jobs.jobs.values():
-            if j["status"] in ("queued", "running"):
-                j["status"], j["stage"] = "cancelled", "Cancelled (studio quit)"
-    save_state()
-    os._exit(0)
+note_frozen = kernel.note_frozen  # the names this module had while it was also the Kernel's start
+start_worker, shutdown, cancel = kernel.start_worker, kernel.shutdown, kernel.cancel

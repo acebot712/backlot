@@ -12,7 +12,6 @@ import threading
 import time
 
 from . import media, models
-from .elements import plain_names
 from .errors import Refused
 from .flux import comfy_free
 from .jobs import check_cancel, current, enqueue, jobs, on_ended, update
@@ -50,8 +49,10 @@ def unavailable(src):
     return (None if models.here("mmaudio") else models.needs_said("mmaudio")) or cannot_add_sound(src)
 
 
-def sound_params(job_id, prompt):
-    """Check an Add sound request against its source and build the new job's params."""
+def sound_params(job_id, prompt, said=None):
+    """Check an Add sound request against its source and build the new job's params. The words are used as written.
+    said: the words as whoever asked first wrote them, kept as the Job's "description", when prompt is those words made
+    ready for the Model."""
     src = jobs.get(job_id)
     if cannot_add_sound(src):
         raise Refused(400, cannot_add_sound(src))
@@ -59,7 +60,7 @@ def sound_params(job_id, prompt):
     if len(desc) > PROMPT_MAX:
         raise Refused(400, "That description is too long.")
     path, sp = VIDEO_DIR / src["result"]["file"], src["params"]
-    return {"prompt": plain_names(desc), "description": desc, "sound_of": job_id, "sound_source": str(path),
+    return {"prompt": desc, "description": desc if said is None else said.strip(), "sound_of": job_id, "sound_source": str(path),
             "seconds": round(media.media_info(path)[0], 2), "size": sp.get("size", "16:9"), "res": sp.get("res") or "720p",
             "fps": models.facts(src)["fps"]}
 
@@ -118,12 +119,12 @@ def run_sound(job):
 @on_ended
 def clip_ended(job):
     """A video asked for with sound (its "sound" setting) from a Model that makes silent clips: once it is done, Add
-    sound is queued for it, in the same Collections. A Film gives its own sound to the joined film (films.sounds), and
-    a clip that cannot be given sound (too long, MMAudio not on this Mac) is left as it is, silent."""
+    sound is queued for it, for the same App. A clip that cannot be given sound (too long, MMAudio not on this Mac) is
+    left as it is, silent. Whatever asked for the clip decides by that setting alone: a Film, which makes its own
+    sound for the joined film, asks for none on its clips."""
     p = job["params"]
-    if job["type"] != "video" or job["status"] != "done" or not p.get("sound") or p.get("film"):
+    if job["type"] != "video" or job["status"] != "done" or not p.get("sound"):
         return
     if models.can("video", p.get("model"))["sound"] or unavailable(job):
         return
-    from . import library  # library reads Films, which read this module
-    library.filed(enqueue("sound", sound_params(job["id"], ""), -1), library.facts(job["id"])["collections"])
+    enqueue("sound", sound_params(job["id"], ""), -1)

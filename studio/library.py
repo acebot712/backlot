@@ -14,7 +14,7 @@ from pathlib import Path
 from . import films, media
 from .director import is_continue
 from .errors import Refused
-from .jobs import OWN, app_of, jobs, lock, save_state
+from .jobs import OWN, app_of, jobs, lock, on_queued, save_state
 from .runners import move_to_trash
 from .settings import IMAGE_DIR, STATE_FILE, UPLOAD_DIR, VIDEO_DIR
 from .storage import write_json
@@ -147,6 +147,20 @@ def save_mask(data_url):
     dest = UPLOAD_DIR / f"mask_{uuid.uuid4().hex[:10]}.png"
     dest.write_bytes(raw)
     return str(dest)
+
+
+@on_queued
+def made_from_another(job):
+    """A Generation made from another (an Extend of it, sound for it) joins that one's Collections as it is queued,
+    whoever queued it: the page, or the Kernel giving a silent clip its sound. One that belongs to a Scene or a Film is
+    left alone, since those are filed as a whole."""
+    p = job.get("params") or {}
+    source = p.get("extend_of") or p.get("sound_of")
+    if not source or app_of(job) != OWN or p.get("film") or p.get("scene_extend"):
+        return
+    names = facts(source)["collections"]
+    if names:
+        note(job["id"], collections=names)
 
 
 def filed(job, names):

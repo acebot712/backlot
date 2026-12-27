@@ -1,15 +1,13 @@
-"""Test mode (STUDIO_TEST=1): instant stand-ins for every runner and for the Trash, so code paths are checked without
+"""Test mode (STUDIO_TEST=1): instant stand-ins for the Kernel's runners and for the Trash, so code paths are checked without
 loading a model or touching anything outside .test/. Each records what the real runner would have received
-(jobs.record_inputs). runners.py picks these instead of the real ones; nothing else knows about them."""
+(jobs.record_inputs). runners.py picks these instead of the real ones; nothing else knows about them. A kind an App
+adds brings a stand-in of its own (a Plan's in director.py, an Outline's in outline.py, an Improve's in enhance.py)."""
 import subprocess
 import uuid
 
 from . import assembly, media
-from .director import anchor_start, director_brief, director_elements, estimate
-from .elements import mentioned, plain_names
 from .errors import Refused
 from .jobs import record_inputs, update
-from .outline import clean_brief, is_one_shot, keep_stated, settle
 from .presets import IMAGE_SIZES, extend_frames, job_run, video_dims, video_fps, video_frames
 from .settings import IMAGE_DIR, TEST_DIR, VIDEO_DIR
 
@@ -102,61 +100,6 @@ def run_sound(job):
                     "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-shortest", str(VIDEO_DIR / name)], check=True)
     update(job["id"], progress=1.0, stage="Test sound")
     return media.video_result(name)
-
-
-def run_plan(job):
-    """A canned Plan, no LLM at all (wiring tests)."""
-    p = job["params"]
-    ents = director_elements(p)
-    who = plain_names(p["who"]).split(",")[0]
-    plan = {"title": "Test plan", "camera_move": "slow push-in",
-            "start_frame": f"Medium shot of {who} before the action. " + plain_names(p["where"]),
-            "final_frame": f"Close-up of {who} after: {plain_names(p['what'])}. " + plain_names(p["where"]),
-            "motion": "SOUND. Room tone. ACTION. 0-1s " + plain_names(p["what"]) + " TALK. No dialogue.",
-            "why": f"Canned test plan ({len(ents)} element(s) mentioned)."}
-    anchor_start(plan, p)
-    record_inputs(job, "", {"prompt": director_brief(p), "start_image": None, "end_image": None, "refs": []})
-    update(job["id"], progress=1.0, stage="Test plan")
-    return {"kind": "plan", "plan": plan, "brief": director_brief(p), "seconds": 0, "estimate": estimate(p)}
-
-
-def run_outline(job):
-    """A canned Outline, no LLM at all: one Scene per 30 s (three at most), two Shots each, the second with a last frame."""
-    p = job["params"]
-    said = p["prompt"].lower()  # a canned reading of the prompt: a few words the checks use
-    brief = clean_brief({"look": "storybook" if "storybook" in said else "",
-                         "medium": next((m for m in ("anime", "live action", "stop motion") if m in said), "")}, p["prompt"])
-    seconds, size = settle(p, brief)
-    named = mentioned(p["prompt"])
-    names = [e["name"] for e in named if e["kind"] in ("character", "prop")] or ["Hero"]
-    props = [e["name"] for e in named if e["kind"] == "prop"]
-    own_places = [{"name": e["name"], "spec": "the Creator's own place"} for e in named if e["kind"] == "location"]
-    scenes = [{"title": f"Test scene {i + 1}", "place": i % 2, "light": "noon light", "summary": plain_names(p["prompt"]), "seconds": 4,
-               "shots": [{"seconds": 2, "size": "wide", "camera": "static frame", "cast": names, "start": f"{names[0]} stands at the left.",
-                          "action": f"{names[0]} walks to the right.", "end": ""},
-                         {"seconds": 2, "size": "close-up", "camera": "slow push in", "cast": names[:1], "start": f"{names[0]} looks up.",
-                          "action": f"{names[0]} smiles.", "end": f"{names[0]} is smiling."}]}
-              for i in range(min(3, max(1, round(seconds / 30))))]
-    outline = {"title": "Test film", "logline": "A canned test story.", "look": keep_stated("Flat test colours.", brief),
-               "cast": [{"name": n, "kind": "object" if n in props else "animal" if "fox" in said else "person",
-                         "spec": "" if mentioned("@" + n) else "a small red test fox" if "fox" in said else "a test person in a grey coat"}
-                        for n in names],
-               "places": (own_places + [{"name": "Yard", "spec": "an empty yard"}, {"name": "Hall", "spec": "an empty hall"}])[:max(1, min(2, len(scenes)))],
-               "scenes": scenes}
-    if is_one_shot(brief, seconds, p.get("video_model")):  # one moment: one Shot, as long as the Film
-        scenes[:] = [dict(scenes[0], seconds=seconds, shots=[dict(scenes[0]["shots"][1], seconds=seconds)])]
-        outline["places"] = outline["places"][:1]
-    record_inputs(job, "", {"prompt": p["prompt"], "start_image": None, "end_image": None, "refs": [], "seconds": p["seconds"]})
-    update(job["id"], progress=1.0, stage="Test outline")
-    return {"kind": "outline", "outline": outline, "brief": brief, "seconds": seconds, "size": size}
-
-
-def run_enhance(job):
-    """The prompt with a fixed phrase added, no LLM at all (wiring tests)."""
-    p = job["params"]
-    record_inputs(job, "", {"prompt": p["prompt"], "start_image": None, "end_image": None, "refs": [], "kind": p["kind"]})
-    update(job["id"], progress=1.0, stage="Test enhance")
-    return {"kind": "text", "text": p["prompt"].strip() + ", enhanced with more detail (test)"}
 
 
 def run_assemble(job):

@@ -77,8 +77,8 @@ def next_steps(job):
     if kind == "director":
         sc = scenes.scene_of(job["id"])
         steps.append(_step("open_scene", scene=sc["id"]) if sc else _step("scene", scenes.cannot_start(job)))
-    if kind == "assemble" and p.get("scene_id"):
-        steps.append(_step("open_scene", scene=p["scene_id"]))
+    if kind == "assemble" and scenes.joined_scene(job):
+        steps.append(_step("open_scene", scene=scenes.joined_scene(job)))
     if kind in ("video", "director"):
         steps.append(_step("reuse"))
     if kind in recipes.RECIPE_KINDS:

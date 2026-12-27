@@ -4,17 +4,19 @@ import json
 import re
 from pathlib import Path
 
-from . import estimates
+from . import director_time
 from .elements import mentioned, plain_names
 from .errors import Refused
-from .jobs import enqueue, jobs, update
+from .flux import comfy_free
+from .jobs import enqueue, jobs, record_inputs, update
+from .llm import ask
 from .presets import CAMERAS, COLORS, GENRES, LANGUAGES, LEGACY_VIDEO, STYLES, TEMPOS, preset_text, pictured
-from .settings import IMAGE_DIR
+from .settings import DIRECTOR_SYSTEM, IMAGE_DIR
 
 PLAN_KEYS = ["title", "camera_move", "start_frame", "final_frame", "motion", "why"]
 
 
-is_continue = estimates.continues  # a Scene Shot joined to the previous Shot by a Continue
+is_continue = director_time.continues  # a Scene Shot joined to the previous Shot by a Continue
 
 
 def director_brief(p):
@@ -70,8 +72,8 @@ def frame_prompt(caption, ents, offset):
 
 
 def estimate(p):
-    """Rough render time of a Director Shot, in seconds: {"frames", "video", "total"} (estimates.py)."""
-    return estimates.director_estimate(p, list(jobs.values()))
+    """Rough render time of a Director Shot, in seconds: {"frames", "video", "total"} (director_time.py)."""
+    return director_time.estimate(p, list(jobs.values()))
 
 
 def anchor_start(plan, p):
@@ -93,6 +95,39 @@ def kept_frames(retry_of):
     if not old or old["type"] != "director" or old["status"] not in ("failed", "cancelled"):
         return None
     return dict(old["partial"]) if old.get("partial") else None
+
+
+def run_plan(job):
+    """Write a Shot's Plan: the planner turns Who / Where / What into the two frames' captions and the motion between."""
+    p = job["params"]
+    comfy_free()  # the planner needs GPU memory too
+    update(job["id"], stage="Planning the shot (Qwen 3.5 9B)", progress=0.1)
+    req = {"system": DIRECTOR_SYSTEM.read_text(), "brief": director_brief(p), "seed": job["seed"]}
+    res = ask(job, req, "Planner")
+    plan = res["plan"]
+    if not plan:  # keep the raw reply so the user can still edit it into a plan
+        plan = {k: "" for k in PLAN_KEYS}
+        plan.update(title="Unparsed plan", motion=res["raw"].strip()[:2000],
+                    why="The planner did not return valid JSON. Edit the fields by hand.")
+    anchor_start(plan, p)
+    return {"kind": "plan", "plan": plan, "brief": req["brief"], "seconds": res["seconds"],
+            "estimate": estimate(p)}
+
+
+def stand_in_plan(job):
+    """Test mode: a canned Plan, no LLM at all (wiring tests)."""
+    p = job["params"]
+    ents = director_elements(p)
+    who = plain_names(p["who"]).split(",")[0]
+    plan = {"title": "Test plan", "camera_move": "slow push-in",
+            "start_frame": f"Medium shot of {who} before the action. " + plain_names(p["where"]),
+            "final_frame": f"Close-up of {who} after: {plain_names(p['what'])}. " + plain_names(p["where"]),
+            "motion": "SOUND. Room tone. ACTION. 0-1s " + plain_names(p["what"]) + " TALK. No dialogue.",
+            "why": f"Canned test plan ({len(ents)} element(s) mentioned)."}
+    anchor_start(plan, p)
+    record_inputs(job, "", {"prompt": director_brief(p), "start_image": None, "end_image": None, "refs": []})
+    update(job["id"], progress=1.0, stage="Test plan")
+    return {"kind": "plan", "plan": plan, "brief": director_brief(p), "seconds": 0, "estimate": estimate(p)}
 
 
 def run_director(job, render_image, render_video):

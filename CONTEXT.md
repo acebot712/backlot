@@ -24,6 +24,10 @@ _Avoid_: Asset, output, render (as a noun), media
 The part of Backlot that runs Models and keeps the queue of Jobs: it takes a request, makes a Job and keeps what the Job made. It knows nothing of Films, the Library or any other feature an App builds on it.
 _Avoid_: engine, backend, core
 
+**Kind**:
+What a Job is a Job of: an image, a video, an Extend, sound for a video or a join, which the Kernel runs itself, or one an App adds, such as a Director Shot. The Kernel runs every kind on its one queue and knows nothing of what an added kind is for.
+_Avoid_: job type, task
+
 **App**:
 A program that asks the Kernel for Jobs: Backlot's own page and features, or another such as Parlor. Every Job says which App asked for it, and an App sees and changes only its own.
 _Avoid_: client, caller, owner (the owner is the Creator)

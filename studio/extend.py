@@ -1,6 +1,5 @@
 """Extend: a finished video made longer from its last moment. The result is a new Generation; the source is unchanged."""
 from . import estimates, models
-from .elements import plain_names
 from .errors import Refused
 from .jobs import jobs
 from .presets import CLIP_SECONDS, PROMPT_MAX, video_dims
@@ -35,8 +34,10 @@ def unavailable(src):
     return (None if models.here("ltx") else models.needs_said("ltx")) or cannot_extend(src)
 
 
-def extend_params(job_id, seconds, prompt):
-    """Check an Extend request against its source and build the new job's params."""
+def extend_params(job_id, seconds, prompt, keep_last_frame=False, said=None):
+    """Check an Extend request against its source and build the new job's params. The words are used as written.
+    keep_last_frame: also save the longer video's last frame as a picture (its result's "final"). said: the words as
+    whoever asked first wrote them, kept as the Job's "description", when prompt is those words made ready for the Model."""
     src = jobs.get(job_id)
     if cannot_extend(src):
         raise Refused(400, cannot_extend(src))
@@ -48,6 +49,6 @@ def extend_params(job_id, seconds, prompt):
         raise Refused(400, "That description is too long.")
     base = (src.get("run") or {}).get("prompt") or sp.get("prompt", "")
     seconds = int(seconds) if float(seconds).is_integer() else seconds
-    return {"prompt": plain_names(desc) if desc else base, "description": desc, "extend_of": job_id,
-            "extend_source": str(path), "extend_seconds": seconds,
+    return {"prompt": desc or base, "description": desc if said is None else said.strip(), "extend_of": job_id,
+            "extend_source": str(path), "extend_seconds": seconds, **({"keep_last_frame": True} if keep_last_frame else {}),
             "size": sp.get("size", "16:9"), "res": sp.get("res") or "720p", "fps": models.facts(src)["fps"], "quality": "draft"}

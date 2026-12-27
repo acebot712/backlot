@@ -23,12 +23,27 @@ It is reached in six steps, in this order: (2) the Job record holds only Kernel 
 - A request can carry a negative prompt. It is added to the Model's own and never replaces it, so what a Model's own negative prompt is there to keep out stays out.
 - The rule that an adults-only Model is given no words that name a child is the Kernel's, checked as every Job is queued (`models.keep_adult` in `jobs.enqueue`): on what was asked, on what that was resolved to, and on every part of a chained clip. No route and no App goes round it, and nothing an App sends turns it off. It was a check on the way in to two routes; a Job queued another way was not read.
 
+## What the third step did (2026-12-27)
+
+- The Kernel starts alone. `kernel.py` is its start: the five kinds of Job it runs itself (an image, a video, an Extend, sound for a video, a join), the one worker, and Quit. Loading it loads none of Backlot's own features, and `kernel_alone_test.py` fails if that stops being true. Before, the table of what runs each kind imported Films, Scenes, Edits and Director, so there was no Kernel to start without them.
+- A kind of Job is added by one call (`kinds.add`): what runs it, what it loads, how long it is expected to take and what the Queue calls it. The Kernel adds its five that way and Backlot's own App adds four more (a Director Shot, and the Plan, Outline and Improve the planner writes), in `pipeline.py`. Only code in this process can add a kind. An App outside it, such as Parlor, builds from the Kernel's five over HTTP: a kind's runner is Python that shares the worker and the Mac's memory, and there is no safe way to take that from another program.
+- The Kernel keeps one thing of the planner: asking it a question (`llm.ask`). What it is asked is each App's own.
+- An Extend can be asked to keep its last frame (`keep_last_frame`). A Scene asks, so its next Shot can continue from it; the Extend runner no longer knows what a Scene is.
+- A join is given clips, a size, a frame rate and optional sound layers. Which Scene or Film it belongs to is that feature's own note on the Job.
+- The Kernel gives a silent clip its sound when the clip was asked for with sound, for whichever App asked. It no longer checks for a Film (a Film asks for no sound on its clips) and no longer files anything.
+- The Kernel says when a Job is queued (`jobs.on_queued`), as it says when one ends. The Library listens: a Generation made from another (an Extend, sound) joins that one's Collections, in one place instead of three.
+- Extend and Add sound use their words as written. Turning an `@Name` into a plain name is done by Backlot's own routes and features before they ask.
+
+Considered and not done: a registry that an App fills over HTTP (see above), and moving the files into two folders now (the owner's own test files import these modules by their present names; step 5 moves them).
+
 ## Left on the Job on purpose
 
 These are App facts still stored on the Kernel's record. Each waits for the step that moves it, and is not an oversight:
 
 - The Preset choices (`style`, `genre`, `color`, `tempo`, `camera`, `language`), on Backlot's own Jobs only: a Kernel request never carries them. They move to the note when the page can read them from there.
-- A Film's and a Scene's links (`params.film`, `scene`, `scene_id` and the rest): they move into the `note` when step 3 needs it.
+- A Film's and a Scene's links (`params.film`, `scene`, `scene_extend`). Step 3 moved the one the Kernel's own code read, a join's Scene, into the `note`. The rest are read only by Films, Scenes and the page, and move with them. One stand-in reads `film`: in test mode a Film's clip is made to move, since a Film checks its clips for a still picture.
+- What Backlot's four kinds load, and that nothing overtakes the three the planner writes, is still said in `models.py` (`LOADS`, `engine`) and not where the kinds are added. The owner's own checks of that file read it there. `models.status` also still answers for "director" and "film".
+- `llm.py` still answers to the old names of what moved out of it (Improve, a Shot's Plan), fetching each from its new home only when asked. The owner's own checks call them there.
 - An Edit's versions on the picture it edits (`versions`, `vidx`): each Edit becomes a Job of its own, and which version is current becomes each App's own fact.
 - Director's own state (`rendered`, `partial`).
 
