@@ -17,7 +17,7 @@ import re
 
 from . import models
 from .elements import mentioned, plain_names
-from .comfy import free as comfy_free
+from .comfy import free_mac as comfy_free
 from .jobs import record_inputs, update
 from .llm import ask
 

@@ -2,14 +2,15 @@
 with them what says which Models are on this Mac: the files on disk, or in test mode everything (the stand-ins need no models)."""
 import os
 
-from . import assembly, comfy, flux, h3, ltx, media, models, sound, standins, wan
+from . import assembly, comfy, flux, h3, ltx, media, models, places, sound, standins, wan
 from .settings import CFG, LTX_MODEL, PLANNER_MODEL, SOUND_DIR, SOUND_MODEL, TEST_MODE
 
 # STUDIO_PLANNER_MODEL points the planner at another model (see llm.py), so the planner then counts as here
-models.use(models.everything if TEST_MODE else
+# and while ComfyUI work runs on the rented machine, what that machine has (places.probe)
+models.use(models.everything if TEST_MODE else places.probe(
            models.on_disk(CFG["models"], LTX_MODEL, PLANNER_MODEL, planner_elsewhere=bool(os.environ.get("STUDIO_PLANNER_MODEL")),
                           sound=SOUND_MODEL, sound_runner=SOUND_DIR,
-                          addons=comfy.COMFYUI.code / "custom_nodes"))
+                          addons=comfy.MAC.code / "custom_nodes")))
 if TEST_MODE:
     run_image, run_video, run_extend = standins.run_image, standins.run_video, standins.run_extend
     run_assemble, move_to_trash, run_sound = standins.run_assemble, standins.move_to_trash, standins.run_sound

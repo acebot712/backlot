@@ -13,7 +13,7 @@ import time
 
 from . import media, models
 from .errors import Refused
-from .comfy import free as comfy_free
+from .comfy import free_mac as comfy_free
 from .jobs import check_cancel, current, enqueue, jobs, on_ended, update
 from .ltx import watch_for_stall
 from .presets import PROMPT_MAX

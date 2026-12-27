@@ -1,6 +1,6 @@
 # A Job's work may run on a machine the Creator rents
 
-Supersedes the "runs entirely on the Creator's machine" part of ADR 0001. The Creator decided this on 2026-12-28.
+Supersedes the "runs entirely on the Creator's machine" part of ADR 0001. The Creator decided this on 2026-12-27.
 
 A Job's work may now run on a machine the Creator rents and controls, running the same open Models, as well as on this Mac. Two things forced it: a 9 second clip at 720p does not fit in this Mac's 48 GB (it thrashed for 90 minutes and was cancelled), and training a model of a Character cannot run here at all. The Creator wants the choice between this Mac and a rented machine to be as simple as a toggle.
 
@@ -22,10 +22,29 @@ What stays from ADR 0001: no hosted model services from other companies, no acco
 - ComfyUI no longer writes into the Library. The one Backlot starts writes to a folder of its own in Backlot's state (`.comfyui/output`); Backlot fetches each file, saves it under a name of its own (`studio_<date>_<time>_<job>.png`), and clears ComfyUI's copy. Pictures made before keep their old names.
 - `comfy_test.py` holds the module to this against a small ComfyUI of the test's own, which keeps its files in memory and can be told to fail: a dropped connection, a finished graph with no file, a file that cannot be fetched or comes back empty, a cancel mid-run.
 
-## Left for the second step
+## The second step: what was decided
 
-- Which Models and add-ons are there is still read from this Mac's disk, so `comfyui_url` is only useful for a ComfyUI that shares this Mac's model storage.
-- A ComfyUI Backlot did not start keeps its own copy of each file it made: there is no call to clear it.
-- The rule that unloads ComfyUI's models between different Models is this Mac's (48 GB, Apple silicon) and still applies to any address.
-- LTX-2.5, every Extend and the planner run on Apple chips only.
-- How a rented machine is reached, secured, paid for and shut down is not decided.
+The Creator agreed to these on 2026-12-27.
+
+- **What moves.** Only what ComfyUI runs: an image, an Edit, a Wan 2.2 or MiniMax H3 video. LTX-2.5, Extend, Add sound and the planner run on Apple's MLX and stay on this Mac. Replacing those off Apple chips is a later step with its own quality check.
+- **One switch.** "This Mac" or "Rented machine", for everything, not a choice per Model or per Job. While it is on the rented machine, every Job ComfyUI runs goes there and the rest run here. Each Job keeps where it ran (`ran_on`).
+- **Backlot starts and stops the machine.** Turning the switch starts it. A provider's adapter says only how its machine is turned on and off and where it is; the first adapter is for one provider.
+- **The provider.** Google Cloud first, if its terms allow the Creator's pictures; otherwise another GPU provider. On 2026-12-27 its acceptable use policy was silent on legal adult content, where three GPU providers each had wording that could be read against it. None says yes in writing.
+- **Reached through an SSH tunnel only.** The far ComfyUI listens on that machine's own localhost; nothing is open to the internet, and Backlot calls it at a 127.0.0.1 address. The folder it writes to is emptied after each Job and whenever the machine starts.
+- **Model files** live on a disk that survives the machine being turned off, filled once by a setup script. Backlot asks the far ComfyUI what it has, and a Job for a Model it lacks fails by name before anything is sent.
+- **Two guards on spending.** Backlot turns the machine off after 15 minutes with no call to it, and two minutes after the switch goes back to this Mac. The machine also turns itself off when nothing has called it for 30 minutes, which covers this Mac sleeping. The page shows that it is on and about what it has cost.
+- **No silent fallback.** When the machine does not answer, the Job fails saying so. It never runs on this Mac instead: the far Model may not fit here, and a fallback would hide a machine that is still being paid for.
+
+## What the second step's first part did
+
+- `studio/places.py` holds the switch and the machine: the tunnel, what the far ComfyUI has, the idle stop, and the sentences for a machine that does not answer. `studio/comfy.py` sends each Job's work to this Mac's ComfyUI or the machine's, and the memory LTX-2.5 and the planner ask for is always this Mac's.
+- `GET /api/kernel/place` says where work runs and what the machine has cost; `POST /api/place`, Backlot's own, sets it. With no machine set up the switch is refused and everything runs here, as before.
+- `places_test.py` holds it to this with a stand-in machine: nothing is rented and no SSH is opened.
+- No path in a Job's settings crosses to the machine. What still names a path (an Extend's source, a sound's source, a join's clips) belongs to kinds that stay on this Mac, and a picture ComfyUI starts from is uploaded to it. So names in place of those paths wait until those kinds move.
+
+## Left
+
+- No provider's adapter, no setup script for the machine and no switch in the page yet: the tunnel and the machine's own idle stop have never run for real.
+- A time estimate is still this Mac's, whichever place the work runs.
+- The rule that unloads ComfyUI's models between different Models is this Mac's (48 GB, Apple silicon) and is applied to the machine too, where it only costs a reload.
+- LTX-2.5, every Extend, Add sound and the planner run on Apple chips only.

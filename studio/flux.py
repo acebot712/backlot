@@ -162,8 +162,8 @@ def over_graph(g, name, strength, size):
 def reads_ready(model):
     """Whether this Model can draw from pictures of a place and a person: it is a Krea 2 model (the family the
     identity-edit LoRA is made for), the LoRA is in model storage and its add-on is in ComfyUI."""
-    return ((SPLIT_MODELS.get(model) or {}).get("clip", ("", ""))[1] == "krea2" and (Path(CFG["models"]) / "loras" / KREA2_EDIT_LORA).is_file()
-            and (comfy.COMFYUI.code / "custom_nodes" / "comfyui-krea2edit").is_dir())
+    return ((SPLIT_MODELS.get(model) or {}).get("clip", ("", ""))[1] == "krea2" and comfy.has_file("loras", KREA2_EDIT_LORA)
+            and comfy.has_addon("comfyui-krea2edit"))
 
 
 # How hard the Model looks at the person's picture (the LoRA's card: 2 to 3 for a person put into a scene), and its
@@ -266,8 +266,8 @@ def likeness_ready(model):
     """Whether this Model's redraws can be held to a layout's outlines and to reference pictures: it is an SDXL
     checkpoint (the only family the ControlNet and the IP-Adapter are made for), their files are in model storage, and
     the IP-Adapter add-on is in ComfyUI (setup/add_likeness.sh puts all of it there)."""
-    return (model in SDXL_FILES and all((Path(CFG["models"]) / folder / name).is_file() for folder, name in LIKENESS_FILES)
-            and any((comfy.COMFYUI.code / "custom_nodes" / a).is_dir() for a in comfyui.ADDONS))
+    return (model in SDXL_FILES and all(comfy.has_file(folder, name) for folder, name in LIKENESS_FILES)
+            and any(comfy.has_addon(a) for a in comfyui.ADDONS))
 
 
 # How firmly a redraw is held: the ControlNet keeps the layout's outlines for the first part of the drawing, then lets

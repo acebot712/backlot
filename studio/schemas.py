@@ -180,6 +180,10 @@ class ShareReq(BaseModel):
     app: str  # the App that may now read this Job
 
 
+class PlaceReq(BaseModel):
+    place: str  # where ComfyUI work runs from now on: "mac" or "rented"
+
+
 class SoundReq(BaseModel):
     prompt: str = ""  # what should be heard ("rain on a tin roof, distant thunder"); empty leaves it to the picture
     seed: int = -1

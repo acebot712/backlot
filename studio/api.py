@@ -7,7 +7,7 @@ from fastapi import File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import director, edits, elements, estimates, films, generations, library, media, models, nextsteps, pictures, pipeline, recipes, scenes
+from . import director, edits, elements, estimates, films, generations, library, media, models, nextsteps, pictures, pipeline, places, recipes, scenes
 from .enhance import queue_enhance
 from .errors import Refused
 from .extend import extend_estimate, extend_params
@@ -20,7 +20,7 @@ from .jobs import enqueue, expected, jobs, lock, planned_order, update, workflow
 from .outline import MAX_SECONDS, MIN_SECONDS
 from .presets import (ASPECTS, CAMERAS, CLIP_SECONDS, COLORS, GENRES, IMAGE_SIZES, LANGUAGES, PROMPT_MAX, STYLES, TEMPOS, VIDEO_SIZES,
                       check_video_settings)
-from .schemas import (CollectionRename, CollectionsReq, DirectorReq, EditReq, ElementChange, ElementReq, EnhanceReq, ExtendReq, ShareReq,
+from .schemas import (CollectionRename, CollectionsReq, DirectorReq, EditReq, ElementChange, ElementReq, EnhanceReq, ExtendReq, PlaceReq, ShareReq,
                       FilmExtendReq, FilmPartReq, FilmRedrawReq, FilmReq, FilmScriptReq, FilmShotReq, FilmTakeReq, ImageReq, KernelImage, KernelVideo, RecipeReq, RenderReq,
                       SceneNameReq, SceneOrderReq, SceneReplaceReq, SceneReq, SceneShotReq, SoundReq, VideoReq, EstimateReq)
 from .settings import IMAGE_DIR, NAME, PORT, STATIC, TEST_MODE, UPLOAD_DIR, VERSION, VIDEO_DIR
@@ -595,6 +595,14 @@ def share(job_id: str, r: ShareReq):
         raise HTTPException(400, "Name the App to share with: lower-case letters, digits, - and _.")
     update(job_id, shared_with=sorted(set(job.get("shared_with") or []) | {r.app}))
     return {"ok": True, "shared_with": jobs[job_id]["shared_with"]}
+
+
+@app.post("/api/place")
+def set_place(r: PlaceReq):
+    """Switch where ComfyUI work runs: {"place": "mac"} or {"place": "rented"}. Turning it to the rented machine starts
+    that machine, which costs money while it is on; Backlot turns it off when nobody has used it for a while. Only
+    Backlot's own page and programs may."""
+    return places.switch(r.place)
 
 
 @app.get("/files/images/{name}")

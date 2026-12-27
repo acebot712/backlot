@@ -12,7 +12,7 @@ import os
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 
-from . import estimates, extend, media, models, pictures, sound, submit
+from . import estimates, extend, media, models, pictures, places, sound, submit
 from . import kernel  # noqa: F401 (the Kernel's five kinds of Job are added as it loads)
 from .errors import Refused
 from .jobs import APP_NAME, NOTE_MAX, OWN, asking, enqueue, expected, jobs, line, lock, mine, readable
@@ -203,6 +203,13 @@ def kernel_options():
     return {"name": NAME, **models.offer(), "aspects": ASPECTS, "image_sizes": {a: IMAGE_SIZES[a] for a in ASPECTS},
             "video_sizes": VIDEO_SIZES, "reads_negative": list(models.READS_NEGATIVE),
             "limits": {"count": list(submit.COUNT), "prompt": PROMPT_MAX, "clip_seconds": list(CLIP_SECONDS), "beats": submit.MAX_BEATS}}
+
+
+@app.get("/api/kernel/place")
+def kernel_place():
+    """Where ComfyUI work runs: "mac" or "rented", whether a rented machine is set up, whether it is on, since when and
+    what that has cost, and what stays on this Mac either way. Any App may read it; only Backlot's own page changes it."""
+    return places.status()
 
 
 @app.get("/api/kernel/health")

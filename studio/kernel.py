@@ -8,7 +8,7 @@ import signal
 import threading
 import time
 
-from . import comfy, jobs, kinds, media, pictures, runners
+from . import comfy, jobs, kinds, media, pictures, places, runners
 from .jobs import app_of, current, lock, queue, save_state, update
 from .errors import Refused
 from .settings import IMAGE_DIR, VIDEO_DIR
@@ -79,6 +79,7 @@ def remove(job, trash=False):
 
 def start_worker():
     threading.Thread(target=jobs.worker, args=(kinds.runners,), daemon=True).start()
+    places.start_watch()  # turns off a rented machine nobody is using
 
 
 def shutdown():
@@ -95,8 +96,9 @@ def shutdown():
         except ProcessLookupError:
             pass
     comfy.interrupt()
-    comfy.free()
+    comfy.free_mac()
     comfy.stop()  # only if this Backlot started it; Comfy Desktop is never touched
+    places.leave()  # a rented machine that is on is turned off
     time.sleep(1)
     with lock:
         for j in jobs.jobs.values():

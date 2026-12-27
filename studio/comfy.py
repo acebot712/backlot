@@ -20,19 +20,28 @@ from websockets.sync.client import connect as ws_connect
 
 import comfyui
 
+from . import places
 from .jobs import check_cancel, update
 from .settings import CFG, LIBRARY_DIR, TEST_MODE
 
 # Backlot's ComfyUI, with its state in the Library. Test mode never starts or calls it.
 COMFYUI = comfyui.ComfyUI(CFG, LIBRARY_DIR / ".comfyui", enabled=not TEST_MODE)
-atexit.register(lambda: COMFYUI.stop())  # also when the server is stopped with a signal rather than Quit
+MAC = COMFYUI  # this Mac's own, whichever one work is going to (places.py)
+atexit.register(lambda: MAC.stop())  # also when the server is stopped with a signal rather than Quit
 
 GONE = ("ComfyUI stopped while making this, most likely because the Mac ran out of memory. "
         "Close other apps, or use a smaller size, and try again.")
 
 
 def use(engine):
-    """Talk to this ComfyUI from now on (a test's own, or one at another address)."""
+    """Take this as this Mac's ComfyUI from now on (a test's own, or one at another address)."""
+    global MAC
+    MAC = engine
+    _go(engine)
+
+
+def _go(engine):
+    """Send ComfyUI work to this one from now on: this Mac's, or the rented machine's."""
     global COMFYUI
     COMFYUI = engine
     _held["model"] = None
@@ -47,19 +56,44 @@ def up():
 
 
 def ensure(job):
-    """Make sure ComfyUI answers, starting Backlot's own if it is not up yet; the Job shows "Starting ComfyUI" meanwhile."""
-    COMFYUI.ensure(on_stage=lambda stage: update(job["id"], stage=stage))
+    """Make sure the ComfyUI this Job's work goes to answers: this Mac's own, started if it is not up yet, or the
+    rented machine's, turned on and connected (places.py). The Job shows what it is waiting for meanwhile, and keeps
+    where it ran."""
+    def say(stage):
+        update(job["id"], stage=stage)
+    engine = places.engine(job, say) or MAC
+    if engine is not COMFYUI:
+        if COMFYUI is MAC:
+            free_mac()  # this Mac's ComfyUI keeps nothing loaded while the work is elsewhere
+        _go(engine)
+    update(job["id"], ran_on=places.MAC if COMFYUI is MAC else places.RENTED)
+    COMFYUI.ensure(on_stage=say)
 
 
 def stop():
-    """Stop ComfyUI, only if this Backlot started it. Comfy Desktop, or one at another address, is never touched."""
-    COMFYUI.stop()
+    """Stop this Mac's ComfyUI, only if this Backlot started it. Comfy Desktop, or one at another address, is never
+    touched; the rented machine is turned off by places.py."""
+    MAC.stop()
 
 
 def free():
-    """Ask ComfyUI to unload its models, so LTX or the planner get the memory; quiet when ComfyUI is not there."""
+    """Ask the ComfyUI in use to unload its models; quiet when it is not there."""
+    _unload(COMFYUI)
+
+
+def free_mac():
+    """Ask this Mac's ComfyUI to unload its models, so LTX or the planner get the memory, wherever ComfyUI work is
+    going; quiet when it is not running."""
+    _unload(MAC)
+    if COMFYUI is MAC:
+        _held["model"] = None
+
+
+def _unload(engine):
     try:
-        call("/free", {"unload_models": True, "free_memory": True})
+        if engine.own and not engine.up():
+            return
+        engine.call("/free", {"unload_models": True, "free_memory": True})
     except Exception:
         pass
 
@@ -99,6 +133,7 @@ def upload(path) -> str:
                                  headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
     with urllib.request.urlopen(req, timeout=60) as r:
         res = json.loads(r.read())
+    _used()
     return f"{res['subfolder']}/{res['name']}" if res.get("subfolder") else res["name"]
 
 
@@ -113,7 +148,7 @@ def run(job, graph, on_progress, label=""):
         if COMFYUI.up():
             raise
         _held["model"] = None  # the next ComfyUI starts with nothing loaded
-        raise RuntimeError(GONE) from e
+        raise RuntimeError(getattr(COMFYUI, "gone", GONE)) from e
 
 
 def _run(job, graph, on_progress, label):
@@ -149,6 +184,12 @@ def _run(job, graph, on_progress, label):
     return h
 
 
+def _used():
+    """A long upload or fetch counts as the rented machine being used, like every call to it."""
+    if hasattr(COMFYUI, "touch"):
+        COMFYUI.touch()
+
+
 def made(history, ext):
     """The first file of this kind (".png", ".mp4") a finished graph saved, as ComfyUI names it, or None."""
     for out in history["outputs"].values():
@@ -169,6 +210,7 @@ def save(history, dest):
         raise RuntimeError(f"ComfyUI finished without {what}.")
     query = urllib.parse.urlencode({"filename": it["filename"], "subfolder": it.get("subfolder", ""), "type": it.get("type", "output")})
     part = dest.with_name(dest.name + ".part")
+    _used()
     try:
         with urllib.request.urlopen(f"{COMFYUI.url}/view?{query}", timeout=600) as r, open(part, "wb") as f:
             shutil.copyfileobj(r, f)
@@ -180,4 +222,18 @@ def save(history, dest):
         raise RuntimeError(f"ComfyUI made {what}, but it could not be fetched from {COMFYUI.url}: {e}") from e
     if COMFYUI.own and it.get("type", "output") == "output":  # its copy, in the folder Backlot gave it
         (COMFYUI.output / it.get("subfolder", "") / it["filename"]).unlink(missing_ok=True)
+    elif hasattr(COMFYUI, "wipe"):  # the rented machine keeps nothing that was made
+        COMFYUI.wipe()
     return dest
+
+
+def has_file(folder, name):
+    """Whether the ComfyUI in use has this file in this model folder: this Mac's model storage, or the rented machine's."""
+    far = places.far_file(folder, name)
+    return (Path(CFG["models"]) / folder / name).is_file() if far is None else far
+
+
+def has_addon(addon):
+    """Whether the ComfyUI in use has this add-on."""
+    far = places.far_addon(addon)
+    return (MAC.code / "custom_nodes" / addon).is_dir() if far is None else far

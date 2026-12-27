@@ -42,6 +42,7 @@ class Fake:
     def __init__(self):
         self.mode, self.kind, self.asked, self.uploads, self.dead, self.done, self.count = "ok", "image", [], {}, False, {}, 0
         self.waiting = {}  # client id: the queue its socket reads prompt ids from
+        self.models, self.nodes = {}, set()  # what it says it has: file names by model folder, and node names
         app = self.app = FastAPI()
 
         @app.get("/system_stats")
@@ -63,6 +64,14 @@ class Fake:
             self.asked.append(("prompt", body["prompt"]))
             await self.waiting[body["client_id"]].put(pid)
             return {"prompt_id": pid}
+
+        @app.get("/models/{folder}")
+        def models(folder: str):
+            return self.models.get(folder, [])
+
+        @app.get("/object_info/{node}")
+        def object_info(node: str):
+            return {node: {}} if node in self.nodes else {}
 
         @app.post("/interrupt")
         def interrupt():

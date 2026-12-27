@@ -51,6 +51,7 @@ curl -s -X POST http://127.0.0.1:8765/api/kernel/image -H 'content-type: applica
 | `POST /api/kernel/estimate` | how long settings would take, before asking |
 | `GET /api/kernel/options` | the Models on this Mac and what each can do, the sizes, the limits |
 | `GET /api/kernel/health` | who is answering |
+| `GET /api/kernel/place` | where ComfyUI work runs (`"mac"` or `"rented"`), whether a rented machine is set up and on, and what it has cost. Only Backlot's own page changes it, with `POST /api/place` |
 
 - No Preset field is read, and an `@Name` is only text.
 - A picture is named by what made it, never by a path: `job:<id>` for one a Job of yours made (an image, or the last
