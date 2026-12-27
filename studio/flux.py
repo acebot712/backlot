@@ -431,6 +431,25 @@ def image_graph(p, seed, ref_names=(), prompt=None, mask_name=None, orig_size=No
 
 
 
+def with_negative(graph, extra):
+    """Add a request's own negative prompt to a graph, after the Model's own and never in its place. It goes wherever
+    a sampler that runs with guidance reads its negative from a text node; a sampler at guidance 1 reads none, so its
+    graph is left as it is. Returns whether anything was added (models.READS_NEGATIVE names the Models where it is)."""
+    extra = " ".join(str(extra or "").split())
+    done = set()
+    for node in graph.values() if extra else ():
+        inputs = node.get("inputs") or {}
+        if node.get("class_type") not in ("KSampler", "KSamplerAdvanced") or float(inputs.get("cfg") or 1) <= 1:
+            continue
+        source = inputs.get("negative")
+        text = graph.get(source[0]) if isinstance(source, list) else None
+        if text and text.get("class_type") == "CLIPTextEncode" and source[0] not in done:
+            own = text["inputs"].get("text") or ""
+            text["inputs"]["text"] = f"{own}, {extra}" if own else extra
+            done.add(source[0])
+    return bool(done)
+
+
 def ensure_comfy(job):
     """Start Backlot's own ComfyUI if it is not answering yet; the job shows "Starting ComfyUI" meanwhile."""
     COMFYUI.ensure(on_stage=lambda stage: update(job["id"], stage=stage))
@@ -507,6 +526,7 @@ def run_image(job, p=None, run=None, label="", span=(0.0, 1.0)):
     # a Model that reads pictures (reads_ready) draws straight from the place's and the person's pictures
     read_names = [comfy_upload(r) for r in (p.get("reads") or [])[:2]] if reads_ready(p.get("model")) else None
     def draw(graph, lo, hi, said=""):
+        with_negative(graph, p.get("negative"))  # a request's own, after the Model's
         h = comfy_wait(job, graph, lambda node, value, top: update(job["id"], progress=lo + (hi - lo) * value / top,
                                                                    stage=f"{label}Generating{said}, step {value}/{top}"), label)
         for out in h["outputs"].values():

@@ -148,11 +148,14 @@ def save_mask(data_url):
 
 
 def filed(job, names):
-    """Put a Job just queued into Collections (none: left as it is); returns the Job."""
+    """Put a Job just queued into Collections (none: left as it is); returns the Job as the Library shows it, with its
+    liked and collections. Another App's Job is returned as it is."""
     names = collection_names(names or [])
-    if names and app_of(job) == OWN:  # another App's Job is not in Backlot's Library
+    if app_of(job) != OWN:  # another App's Job is not in Backlot's Library
+        return job
+    if names:
         note(job["id"], collections=names)
-    return job
+    return dict(job, **facts(job["id"]))  # as the page reads it: with what the Library knows of it
 
 
 def collection_names(raw):

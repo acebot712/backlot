@@ -20,7 +20,7 @@ from .outline import MAX_SECONDS, MIN_SECONDS
 from .presets import (ASPECTS, CAMERAS, CLIP_SECONDS, COLORS, GENRES, IMAGE_SIZES, LANGUAGES, PROMPT_MAX, STYLES, TEMPOS, VIDEO_SIZES,
                       check_video_settings)
 from .schemas import (CollectionRename, CollectionsReq, DirectorReq, EditReq, ElementChange, ElementReq, EnhanceReq, ExtendReq,
-                      FilmExtendReq, FilmPartReq, FilmRedrawReq, FilmReq, FilmScriptReq, FilmShotReq, FilmTakeReq, ImageReq, RecipeReq, RenderReq,
+                      FilmExtendReq, FilmPartReq, FilmRedrawReq, FilmReq, FilmScriptReq, FilmShotReq, FilmTakeReq, ImageReq, KernelImage, KernelVideo, RecipeReq, RenderReq,
                       SceneNameReq, SceneOrderReq, SceneReplaceReq, SceneReq, SceneShotReq, SoundReq, VideoReq, EstimateReq)
 from .settings import IMAGE_DIR, NAME, PORT, STATIC, TEST_MODE, UPLOAD_DIR, VERSION, VIDEO_DIR
 
@@ -49,7 +49,10 @@ async def name_the_app(request, call_next):
 
 def settings_of(r):
     """The settings of one image or video request, as a Job keeps them."""
-    return r.model_dump(exclude={"count", "workflow", "collections", "note"})
+    kept = r.model_dump(exclude={"count", "workflow", "collections", "note"})
+    if not kept.get("beats"):  # a clip of one part says nothing of parts: its settings are as they always were
+        kept.pop("beats", None)
+    return kept
 
 
 def note_of(r):
@@ -68,6 +71,14 @@ def job_or_404(job_id, own=False):
     return job
 
 
+def hidden_or_404(job_id):
+    """Another App's Job answers as if it were not there. A Job that is truly unknown is left to the caller, which says
+    in its own words why it cannot be used (an Extend or Add sound of nothing is a 400 with a sentence)."""
+    job = jobs.get(job_id)
+    if job and not readable(job):
+        raise HTTPException(404, "No such Job.")
+
+
 # ---------------------------------------------------------------- making images, videos and Director Shots
 
 @app.post("/api/image")
@@ -78,6 +89,20 @@ def new_image(r: ImageReq):
 @app.post("/api/video")
 def new_video(r: VideoReq):
     return generations.make("video", settings_of(r), r.count, r.workflow.model_dump() if r.workflow else None, r.collections, note_of(r))
+
+
+# ---------------------------------------------------------------- the Kernel's own way in (ADR 0005)
+# A request used exactly as written, for an App that has already worked out its words and pictures. Backlot's own
+# routes above apply its Presets and Elements first and then queue the same kind of Job.
+
+@app.post("/api/kernel/image")
+def kernel_image(r: KernelImage):
+    return generations.submit("image", r.model_dump(exclude={"count", "note"}), r.count, note_of(r))
+
+
+@app.post("/api/kernel/video")
+def kernel_video(r: KernelVideo):
+    return generations.submit("video", r.model_dump(exclude={"count", "note"}), r.count, note_of(r))
 
 
 @app.post("/api/director/plan", deprecated=True)  # the old way to plan one Shot: POST /api/films does it now (ADR 0004)
@@ -360,7 +385,7 @@ def redo(job_id: str):
 @app.post("/api/jobs/{job_id}/extend/estimate")
 def extend_estimate_api(job_id: str, r: ExtendReq):
     """Rough time for an Extend, shown before it runs. Same shape as /api/director/estimate."""
-    job_or_404(job_id)
+    hidden_or_404(job_id)
     return extend_estimate(extend_params(job_id, r.seconds, r.prompt))
 
 
@@ -368,7 +393,7 @@ def extend_estimate_api(job_id: str, r: ExtendReq):
 def extend(job_id: str, r: ExtendReq):
     """Queue an Extend of a finished video. The result is a new Generation in the source's Collections; the source is
     not changed."""
-    job_or_404(job_id)
+    hidden_or_404(job_id)
     return library.filed(enqueue("extend", extend_params(job_id, r.seconds, r.prompt), r.seed), library.facts(job_id)["collections"])
 
 
@@ -377,7 +402,7 @@ def add_sound(job_id: str, r: SoundReq):
     """Queue Add sound for a finished video clip: MMAudio makes a soundtrack from the picture, steered by the prompt when
     one is given. The result is a new Generation in the source's Collections with the same picture; the source is not
     changed. Sound effects and ambience only: it does not make speech that can be understood."""
-    job_or_404(job_id)
+    hidden_or_404(job_id)
     return library.filed(enqueue("sound", sound_params(job_id, r.prompt), r.seed), library.facts(job_id)["collections"])
 
 
@@ -504,6 +529,7 @@ def options():
             # the image Models that draw a Film's Shots straight from its place and cast pictures (no layout, no redraw)
             "film_reads": [k for k in models.names("image") if films.reader(k)],  # styles whose Shots are drawn from the cast and place pictures
             "recipe_kinds": list(recipes.RECIPE_KINDS),  # the kinds of Generation that have a Recipe
+            "reads_negative": list(models.READS_NEGATIVE),  # the image Models that read a request's negative prompt
             "limits": {"count": list(generations.COUNT), "prompt": PROMPT_MAX, "clip_seconds": list(CLIP_SECONDS),
                        "film_seconds": [MIN_SECONDS, MAX_SECONDS]}}
 

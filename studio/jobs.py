@@ -76,6 +76,7 @@ def enqueue(kind, params, seed, run=None, front=False, workflow=None, changes=No
     """Queue a Job. workflow ({"id", "name", "step", "group", "total", "plan"}) marks it as one step of a workflow (see
     workflows). changes: sentences saying what was changed to make the request runnable. A Job whose Model is not on this Mac is refused here, before it is queued (models.py)."""
     models.require(kind, params)
+    models.keep_adult(kind, params, run)  # the words as they will reach the Model, whoever asked and by whichever way in
     job_id = uuid.uuid4().hex
     job = {"id": job_id, "app": asking.get(), "type": kind, "params": params, "status": "queued", "created": time.time(),
            "seed": seed if seed >= 0 else random.randint(0, 2**31 - 1), "progress": 0.0, "stage": "Queued"}

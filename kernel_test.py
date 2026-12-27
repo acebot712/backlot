@@ -115,6 +115,31 @@ def run():
                        and call("GET", f"/api/jobs/{b['id']}")[1]["collections"] == ["Gates"]
                        and call("DELETE", f"/api/jobs/{b['id']}")[0] == 200 and b["id"] not in json.loads((store.parent / "library.json").read_text())))
 
+        # ---- a request used exactly as written
+        k = call("POST", "/api/kernel/image", {"prompt": "  @Mika by a red door  ", "model": "flux", "size": "3:4", "style": "cinematic",
+                                               "genre": "action", "collections": ["X"], "note": {"n": 1}}, app="parlor")
+        kj = done(k[1][0]["id"], "parlor") if k[0] == 200 else {}
+        r.append(check("kernel: a Kernel request runs with its own words: an @Name stays text and no Preset is applied or kept",
+                       k[0] == 200 and kj.get("run", {}).get("prompt") == "@Mika by a red door" and kj["run"].get("refs") == []
+                       and not any(x in kj["params"] for x in ("style", "genre", "color", "tempo", "camera", "language", "collections"))
+                       and kj.get("note") == {"n": 1} and kj["app"] == "parlor", json.dumps(k)[:300]))
+        own = call("POST", "/api/image", {"prompt": "a red door", "model": "flux", "size": "3:4", "style": "cinematic"})[1][0]
+        r.append(check("kernel: Backlot's own route still applies its Presets", done(own["id"])["run"]["prompt"] != "a red door"))
+        neg = call("POST", "/api/kernel/image", {"prompt": "a woman", "model": "wai", "size": "3:4", "negative": "  hat,   gloves "}, app="parlor")[1][0]
+        off = call("POST", "/api/kernel/image", {"prompt": "a woman", "model": "flux", "size": "3:4", "negative": "hat"}, app="parlor")[1][0]
+        r.append(check("kernel: a negative prompt is kept for a Model that reads one, and left out with a sentence for one that does not",
+                       neg["params"]["negative"] == "hat, gloves" and not neg.get("changes")
+                       and off["params"]["negative"] == "" and "does not read a negative prompt" in " ".join(off.get("changes") or [])))
+        no = [call("POST", "/api/kernel/image", {"prompt": "a child in a park", "model": "fineporn", "size": "3:4"}, app="parlor"),
+              call("POST", "/api/kernel/video", {"prompt": "she waves", "model": "dasiwa", "res": "320p", "size": "3:4", "seconds": "4",
+                                                 "image": str(next(store.parent.rglob("*.png"), store)), "beats": [{"prompt": "a child runs in"}]}, app="parlor")]
+        r.append(check("kernel: an adults-only Model is refused words that name a child by the Kernel's own routes too, in any part",
+                       [x[0] for x in no] == [400, 400] and all("adult characters only" in x[1]["detail"] for x in no), json.dumps(no)[:300]))
+        r.append(check("kernel: an empty prompt, an unknown Model and a missing picture are each refused in plain words",
+                       call("POST", "/api/kernel/image", {"prompt": " "}, app="parlor")[1]["detail"] == "Prompt is empty."
+                       and call("POST", "/api/kernel/image", {"prompt": "x", "model": "nope"}, app="parlor")[0] == 400
+                       and "not found" in call("POST", "/api/kernel/image", {"prompt": "x", "refs": ["/nowhere.png"]}, app="parlor")[1]["detail"]))
+
         # ---- the queue every App sees
         held = [call("POST", "/api/video", {"prompt": "waves", "seconds": "4"}, app=a)[1][0] for a in ("parlor", "parlor", None)]
         line = call("GET", "/api/queue", app="other")[1]["line"]

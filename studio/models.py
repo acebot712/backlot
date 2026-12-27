@@ -106,6 +106,10 @@ REFUSED_WORDS = ("loli", "lolicon", "shota", "shotacon", "child", "children", "t
                  "underage", "preteen", "young girl", "young boy", "little girl", "little boy", "schoolgirl", "schoolboy",
                  "elementary school", "middle school", "kindergarten", "infant")
 DEFAULT = {"image": "flux", "video": "ltx"}  # the Model a request gets when it names none
+# The image Models whose graph reads a negative prompt (they run with guidance). The others run at guidance 1, where
+# ComfyUI does not read one, or take none at all. What a request adds is added to the Model's own, never in its place.
+READS_NEGATIVE = ("noobai", "realvis", "wai", "obsession")
+NEGATIVE_MAX = 600
 
 # How to get the best from each model: "how" is a few plain tips the page shows beside the model, "examples" are prompts
 # written the way that model reads them (Surprise me uses them, so a surprise always suits the chosen model).
@@ -452,6 +456,39 @@ def refused_word(prompt):
     """The word in a prompt that an adults-only Model is not given, or None. Characters are always adults."""
     text = " " + re.sub(r"[^a-z0-9]+", " ", prompt.lower()) + " "
     return next((w for w in REFUSED_WORDS if f" {w} " in text), None)
+
+
+def keep_adult(kind, params, run=None):
+    """Refuse a Job whose words, as they will reach an adults-only Model, name a child. Called for every Job as it is
+    queued (jobs.enqueue), whatever asked for it and by whichever way in: the page, another App, a Film, a retry. It
+    reads what was asked for, what that was resolved to (run), and every part of a chained clip, so nothing added on
+    the way to the Model goes unread. admit() says the same to a request sooner; this is the one no caller can go round."""
+    if kind not in ("image", "video"):
+        return
+    params, run = params or {}, run or {}
+    model = params.get("model") or DEFAULT[kind]
+    rec = MODELS.get(model) or {}
+    by = reader_for(model) if kind == "image" and (params.get("refs") or run.get("refs")) else None
+    if not (rec.get("adults_only") or (by and MODELS[by].get("adults_only"))):
+        return
+    said = " . ".join([str(params.get("prompt") or ""), str(run.get("prompt") or "")]
+                      + [str((b or {}).get("prompt") or "") for b in params.get("beats") or []])
+    word = refused_word(said)
+    if word:
+        shows = "draws" if kind == "image" else "shows"
+        raise Refused(400, f"{rec.get('name', model)} {shows} adult characters only, so it is not given the word \"{word}\". Take it out of the prompt.")
+
+
+def negative_for(kind, params):
+    """A request's own negative prompt as it will be used: (the text, a sentence when it is left out). It is added to
+    the Model's own negative prompt and never replaces it. A Model that reads none is not given it, and says so."""
+    text = " ".join(str(params.get("negative") or "").split())[:NEGATIVE_MAX]
+    if not text:
+        return "", None
+    model = params.get("model") or DEFAULT[kind]
+    if kind == "image" and model in READS_NEGATIVE:
+        return text, None
+    return "", f"{MODELS[model]['name']} does not read a negative prompt, so yours was left out: say it in the prompt instead."
 
 
 def rates_said(rates):

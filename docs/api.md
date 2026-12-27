@@ -24,6 +24,30 @@ you make appears there. Nothing checks the name.
   from another App is ignored.
 - A Job made before Jobs said who asked is Backlot's own, and any App can read it by id.
 
+## Asking the Kernel directly
+
+`POST /api/image` and `POST /api/video` are Backlot's own: they add the Preset you choose to your words and turn an
+`@Name` into one of the Creator's Elements. An App that has already worked out its own words and pictures asks the
+Kernel instead, and they are used exactly as written:
+
+```bash
+curl -s -X POST http://127.0.0.1:8765/api/kernel/image -H 'content-type: application/json' -H 'X-Backlot-App: yourname' \
+  -d '{"prompt": "a red door in a white wall", "model": "wai", "size": "3:4", "negative": "people, text"}'
+```
+
+| Route | Fields |
+|---|---|
+| `POST /api/kernel/image` | `prompt`, `model`, `size`, `quality`, `seed`, `refs`, `negative`, `count`, `note` |
+| `POST /api/kernel/video` | `prompt`, `model`, `size`, `res`, `fps`, `quality`, `seconds`, `seed`, `image`, `end_image`, `look_image`, `sound`, `beats`, `negative`, `count`, `note` |
+
+- No Preset field is read, and an `@Name` is only text.
+- `negative` is added to the Model's own negative prompt and never replaces it. `GET /api/options` lists the Models
+  that read one (`reads_negative`); for any other it is left out, and the Job's `changes` says so.
+- Everything else is as for any Job: what the Model can take and make, whether it is on this Mac, and the answer, a
+  list of Jobs.
+- A Model that draws adult characters only is never given words that name a child, by any route, in any part of a
+  request. That is checked as every Job is queued and cannot be switched off.
+
 ## The shape of every request
 
 1. `POST` what you want. The answer is the Job (or a list of Jobs, one per copy) with an `id`.

@@ -17,11 +17,17 @@ It is reached in six steps, in this order: (2) the Job record holds only Kernel 
 - A Job can carry one `note`: the asking App's own data, kept and given back, never read by the Kernel.
 - Jobs from before say nothing of who asked. They are Backlot's own and stay in its Library, and any App may read one by id (`shared`), because Parlor still draws from pictures it made then.
 
+## What the second step did (2026-12-27)
+
+- The Kernel has its own way in: `POST /api/kernel/image` and `POST /api/kernel/video` take a request and use it exactly as written. Backlot's own routes still apply its Presets and Elements, and then queue the same kind of Job. Parlor asks the Kernel.
+- A request can carry a negative prompt. It is added to the Model's own and never replaces it, so what a Model's own negative prompt is there to keep out stays out.
+- The rule that an adults-only Model is given no words that name a child is the Kernel's, checked as every Job is queued (`models.keep_adult` in `jobs.enqueue`): on what was asked, on what that was resolved to, and on every part of a chained clip. No route and no App goes round it, and nothing an App sends turns it off. It was a check on the way in to two routes; a Job queued another way was not read.
+
 ## Left on the Job on purpose
 
 These are App facts still stored on the Kernel's record. Each waits for the step that moves it, and is not an oversight:
 
-- The Preset choices (`style`, `genre`, `color`, `tempo`, `camera`, `language`): step 1.
+- The Preset choices (`style`, `genre`, `color`, `tempo`, `camera`, `language`), on Backlot's own Jobs only: a Kernel request never carries them. They move to the note when the page can read them from there.
 - A Film's and a Scene's links (`params.film`, `scene`, `scene_id` and the rest): they move into the `note` when step 3 needs it.
 - An Edit's versions on the picture it edits (`versions`, `vidx`): each Edit becomes a Job of its own, and which version is current becomes each App's own fact.
 - Director's own state (`rendered`, `partial`).
