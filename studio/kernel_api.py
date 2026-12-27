@@ -15,12 +15,12 @@ import time
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
-from . import estimates, extend, lora, media, models, pictures, places, sound, submit
-from . import kernel  # noqa: F401 (the Kernel's five kinds of Job are added as it loads)
+from . import animate, estimates, extend, lora, media, models, pictures, places, sound, submit
+from . import kernel  # noqa: F401 (the Kernel's six kinds of Job are added as it loads)
 from .errors import Refused
 from .jobs import APP_NAME, NOTE_MAX, OWN, asking, enqueue, expected, jobs, line, lock, mine, on_changed, readable
 from .jobs import cancel as cancel_job
-from .kernel_schemas import EstimateReq, KernelExtend, KernelImage, KernelSound, KernelVideo
+from .kernel_schemas import EstimateReq, KernelAnimate, KernelExtend, KernelImage, KernelSound, KernelVideo
 from .presets import ASPECTS, CLIP_SECONDS, IMAGE_SIZES, PROMPT_MAX, VIDEO_SIZES
 from .settings import IMAGE_DIR, NAME, PORT, TEST_MODE, VERSION, VIDEO_DIR
 
@@ -114,18 +114,31 @@ def kernel_sound(job_id: str, r: KernelSound):
     return enqueue("sound", sound.sound_params(job_id, r.prompt), r.seed, note=note_of(r))
 
 
+@app.post("/api/kernel/animate")
+def kernel_animate(r: KernelAnimate):
+    """Move the character in a picture the way a video moves (a motion transfer). Only the movement is taken from the
+    video; who is in the clip comes from the picture, the place from the words. Answers the Job it queued."""
+    return enqueue("animate", animate.animate_params(r.model_dump(exclude={"seed", "note"})), r.seed, note=note_of(r))
+
+
 @app.post("/api/kernel/upload")
-async def kernel_upload(file: UploadFile = File(...)):
-    """Keep a picture to start from. Answers its name, {"id": "upload:..."}, for any picture field of a request."""
-    return {"id": pictures.name_of(pictures.save_upload(file.filename, file.file))}
+def kernel_upload(file: UploadFile = File(...)):
+    """Keep a picture to start from, or a video of movement for a motion transfer. Answers its name, {"id":
+    "upload:...", "kind": "image" or "video"}: a picture for any picture field of a request, a video for the video
+    field of POST /api/kernel/animate."""
+    video = os.path.splitext(file.filename or "")[1].lower() in media.VIDEO_EXTS
+    saved = (pictures.save_video if video else pictures.save_upload)(file.filename, file.file)
+    return {"id": pictures.name_of(saved), "kind": "video" if video else "image"}
 
 
 @app.get("/api/kernel/uploads")
 def kernel_uploads():
-    """The asking App's own uploads by name, newest first."""
+    """The asking App's own uploads by name, newest first, each a picture ("image") or a video."""
     folder = pictures.uploads_of(asking.get())
-    files = [f for f in folder.iterdir() if f.is_file() and f.suffix.lower() in media.IMAGE_EXTS and not f.name.startswith(("mask_", "element_"))] if folder.is_dir() else []
-    return [{"id": pictures.name_of(f)} for f in sorted(files, key=lambda f: f.stat().st_mtime, reverse=True)]
+    kept = media.IMAGE_EXTS + media.VIDEO_EXTS
+    files = [f for f in folder.iterdir() if f.is_file() and f.suffix.lower() in kept and not f.name.startswith(("mask_", "element_"))] if folder.is_dir() else []
+    return [{"id": pictures.name_of(f), "kind": "video" if f.suffix.lower() in media.VIDEO_EXTS else "image"}
+            for f in sorted(files, key=lambda f: f.stat().st_mtime, reverse=True)]
 
 
 # ---------------------------------------------------------------- following Jobs
@@ -291,6 +304,8 @@ def kernel_options():
     and how to write for it; the sizes; which image Models read a negative prompt; and the limits a request must keep."""
     return {"name": NAME, **models.offer(), "aspects": ASPECTS, "image_sizes": {a: IMAGE_SIZES[a] for a in ASPECTS},
             "video_sizes": VIDEO_SIZES, "reads_negative": list(models.READS_NEGATIVE), "takes_lora": lora.takers(), "loras": lora.names(),
+            "animate": {"name": animate.NAME, "installed": models.here(animate.KEY), "sizes": list(animate.SIZES), "fps": animate.FPS,
+                        "seconds": [1, animate.MAX_SECONDS], "video_mb": pictures.VIDEO_MAX_MB, "video_seconds": pictures.VIDEO_MAX_SECONDS},
             "limits": {"count": list(submit.COUNT), "prompt": PROMPT_MAX, "clip_seconds": list(CLIP_SECONDS), "beats": submit.MAX_BEATS}}
 
 

@@ -8,7 +8,7 @@ kinds: dict[str, dict] = {}
 runners: dict = {}  # kind -> what runs it: the table the worker reads (jobs.worker)
 
 
-def add(name, run, loads=(), engine=None, seconds=None, learns=False, words="a step"):
+def add(name, run, loads=(), engine=None, seconds=None, learns=False, words="a step", adults_only=None):
     """Say how a kind of Job is run.
 
     run(job) returns the Job's result, or raises with a sentence the Creator can read.
@@ -19,8 +19,12 @@ def add(name, run, loads=(), engine=None, seconds=None, learns=False, words="a s
       together.
     seconds: how long one takes before this Mac has finished any, as a number or a function of the Job's params.
     learns: whether that guess is then scaled by how this Mac's finished ones compared with it.
-    words: what the Queue calls it to another App, which is told nothing else about it ("a video")."""
-    kinds[name] = {"run": run, "loads": loads, "engine": engine, "seconds": seconds, "learns": learns, "words": words}
+    words: what the Queue calls it to another App, which is told nothing else about it ("a video").
+    adults_only: for a kind whose model shows people and is held to the adults-only rule (models.keep_adult):
+      {"name": the model's name, "words": the settings that hold words}. Every Job of the kind is then refused, as it
+      is queued, when those words name a child."""
+    kinds[name] = {"run": run, "loads": loads, "engine": engine, "seconds": seconds, "learns": learns, "words": words,
+                   "adults_only": adults_only}
     runners[name] = run
 
 

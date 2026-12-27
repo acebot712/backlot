@@ -9,6 +9,7 @@ from .errors import Refused
 from .settings import IMAGE_DIR, TEST_MODE
 
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")  # what can be uploaded and used as a reference
+VIDEO_EXTS = (".mp4", ".mov", ".m4v", ".webm")  # a video of movement for a motion transfer (animate.py)
 
 
 def image_result(name):

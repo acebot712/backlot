@@ -112,7 +112,7 @@ function greaseLoop(id) {
 }
 
 // ---------- tiles
-const KIND_TAG = { director: 'SHOT', assemble: 'SCENE', extend: 'LONGER', sound: 'SOUND' };
+const KIND_TAG = { director: 'SHOT', assemble: 'SCENE', extend: 'LONGER', sound: 'SOUND', animate: 'MOTION' };
 function tile(job, ej) {
   const ar = aspectOf(job), style = ar ? `style="--ar:${ar}"` : '', weight = `style="--g:${job.type === 'plan' ? 1.6 : arWeight(job)}"`;
   if (isMedia(job)) return frameTile(job, ej, style, weight);

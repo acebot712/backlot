@@ -5,7 +5,7 @@ adds brings a stand-in of its own (a Plan's in director.py, an Outline's in outl
 import subprocess
 import uuid
 
-from . import assembly, media
+from . import animate, assembly, media
 from .errors import Refused
 from .jobs import record_inputs, update
 from .presets import IMAGE_SIZES, extend_frames, job_run, video_dims, video_fps, video_frames
@@ -100,6 +100,22 @@ def run_sound(job):
                     "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-shortest", str(VIDEO_DIR / name)], check=True)
     update(job["id"], progress=1.0, stage="Test sound")
     return media.video_result(name)
+
+
+def run_animate(job):
+    """The real fitting and saving of a motion transfer (plain ffmpeg), with the fitted video of the movement standing
+    in for the clip the model would make."""
+    def render(job, p, ref, drive, frames):
+        if FAIL_VIDEO in p["prompt"]:  # lets a test fail a motion transfer after its files are fitted
+            raise RuntimeError("Test video failure.")
+        W, H = video_dims(p)
+        record_inputs(job, "", {"prompt": p["prompt"], "motion": p.get("motion", ""), "start_image": p["image"], "end_image": None, "refs": [],
+                                "video": p["video"], "start": p.get("start"), "seconds": p["seconds"], "frames": frames, "fps": p["fps"], "width": W, "height": H,
+                                "graph": sorted(animate.animate_graph(p, job["seed"], ref.name, drive.name, frames))})
+        raw = VIDEO_DIR / f".comfy_{job['id'][:6]}.mp4"
+        raw.write_bytes(drive.read_bytes())
+        return raw
+    return animate.run_animate(job, render)
 
 
 def run_assemble(job):

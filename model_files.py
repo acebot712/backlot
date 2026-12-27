@@ -54,6 +54,15 @@ H3_FILES = {
     "vae": ("vae", "minimax_h3_video_vae_int8_convrot.safetensors"),
     "audio_vae": ("vae", "minimax_h3_audio_vae_fp32.safetensors"),
 }
+# Wan Animate 2 (Comfy-Org/Wan-Animate-2 on Hugging Face, Apache 2.0), the distilled few-step version: a picture of a
+# character and a video of movement give a clip of the character making that movement. It shares Wan 2.2's text
+# encoder and VAE, and reads both the picture and the video's first frame through a CLIP vision model.
+ANIMATE_FILES = {
+    "model": ("diffusion_models", "wan_animate_2_distill_int8_convrot.safetensors"),
+    "vision": ("clip_vision", "clip_vision_h.safetensors"),
+    "text": WAN_FILES["text"],
+    "vae": WAN_FILES["vae"],
+}
 WAN5B_FILES = {
     "model": ("diffusion_models", "wan2.2_ti2v_5B_fp16.safetensors"),
     "lora": ("loras", "Wan2_2_5B_FastWanFullAttn_lora_rank_128_bf16.safetensors"),
@@ -75,6 +84,7 @@ FILES = {
     "wan5b": list(WAN5B_FILES.values()),
     "dasiwa": list(DASIWA_FILES.values()),
     "h3": list(H3_FILES.values()),
+    "animate": list(ANIMATE_FILES.values()),  # not a Model a request picks: what the animate kind of Job loads (studio/animate.py)
 }
 
 

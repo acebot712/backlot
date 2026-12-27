@@ -36,7 +36,7 @@ export function editWholePicture() { if (vid && store.byId[vid].type === 'image'
 
 // ---------- drawing
 let viewerKey = '';
-const KIND_LABEL = { image: 'Image', video: 'Video', director: 'Director shot', extend: 'Longer video', sound: 'Video with sound', assemble: 'Scene film' };
+const KIND_LABEL = { image: 'Image', video: 'Video', director: 'Director shot', extend: 'Longer video', sound: 'Video with sound', assemble: 'Scene film', animate: 'Motion transfer' };
 const nx = (icon, t, d, on, cls = '') => `<button class="nextstep ${cls}" onclick="${on}">${ic(icon)}<span><b>${t}</b><small>${d}</small></span></button>`;
 const editingOverlay = ej => `<div class="editing">${ej.status === 'queued' ? 'Edit waiting in queue' : esc(ej.stage || 'Editing')}<div class="bar"><div style="width:${Math.round((ej.progress || 0) * 100)}%"></div></div></div>`;
 

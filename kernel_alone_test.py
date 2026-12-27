@@ -1,5 +1,5 @@
 """Tests that the Kernel starts and works with no App: loading it brings none of Backlot's own features with it, its
-worker runs each of its five kinds of Job, and a kind nobody added fails with a sentence. A kind added from outside runs
+worker runs each of its six kinds of Job, and a kind nobody added fails with a sentence. A kind added from outside runs
 on the same queue. Test mode in this Python (stand-ins, a state folder of its own): no server, nothing real is read or
 rendered. Must run in a Python of its own: it checks which modules were loaded.
 
@@ -82,9 +82,9 @@ def run():
     r = []
     came = sorted(m.split(".", 1)[1] for m in sys.modules if m.startswith("studio.") and m.split(".", 1)[1] in APPS)
     r.append(check("kernel alone: loading the Kernel loads none of Backlot's own features", came == [], str(came)))
-    r.append(check("kernel alone: it runs five kinds of Job, each with its words for the Queue",
+    r.append(check("kernel alone: it runs six kinds of Job, each with its words for the Queue",
                    {k: v["words"] for k, v in kinds.kinds.items()} == {"image": "an image", "video": "a video", "extend": "a longer video",
-                                                                       "sound": "sound for a video", "assemble": "a join"}, str(sorted(kinds.kinds))))
+                                                                       "sound": "sound for a video", "assemble": "a join", "animate": "a motion transfer"}, str(sorted(kinds.kinds))))
     kernel.start_worker()
     image = wait(enqueue("image", {"prompt": "a red door", "size": "1:1", "quality": "fast", "model": "flux"}, 1))
     video = wait(enqueue("video", dict(CLIP, prompt="waves on a shore"), 1))

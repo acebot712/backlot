@@ -60,6 +60,21 @@ class KernelExtend(BaseModel):
     note: dict | None = None  # the asking App's own data for this Job: kept and given back, never read
 
 
+class KernelAnimate(BaseModel):
+    """A motion transfer: the character in a picture, moving the way a video moves. Used exactly as written."""
+    prompt: str  # what the character looks like and where they are: the looks and the place, not the movement
+    motion: str = ""  # the movement in a few words ("a person dancing"); empty lets the prompt stand for it
+    image: str  # the picture of the character: job:<id> or upload:<id>
+    video: str  # the video of the movement: upload:<id>, or job:<id> for the video a Job made
+    size: str = "9:16"
+    res: str = "480p"
+    seconds: str = "auto"  # 1 to 5; auto is as much of the video as there is, up to 5
+    start: float = 0  # seconds into the video where the movement to follow begins
+    sound: bool = True  # the clip keeps the sound of the part of the video it followed; false leaves it silent
+    seed: int = -1
+    note: dict | None = None
+
+
 class KernelSound(BaseModel):
     prompt: str = ""  # what should be heard, used as written; empty lets the picture decide
     seed: int = -1

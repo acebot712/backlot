@@ -324,7 +324,7 @@ def here(key):
 
 def needs_said(key):
     """A missing Model in a few words, for a step that cannot be taken: Needs FLUX Klein, not installed yet."""
-    name = MODELS[key]["name"] if key in MODELS else {"flux_base": "FLUX Klein's Best detail model", "planner": "the planner", "mmaudio": "MMAudio"}.get(key, key)
+    name = MODELS[key]["name"] if key in MODELS else {"flux_base": "FLUX Klein's Best detail model", "planner": "the planner", "mmaudio": "MMAudio", "animate": "Wan Animate 2"}.get(key, key)
     return f"Needs {name}, not installed yet"
 
 
@@ -344,6 +344,9 @@ def message(key):
     if key == "mmaudio":
         return ("MMAudio, which makes sound for a silent video, is not installed on this Mac, and setup does not install it. "
                 "HANDOFF.md says how to add it.")
+    if key == "animate":
+        return ("Wan Animate 2, which moves a character the way a video moves, is not installed on this Mac, and setup does not "
+                "install it. docs/api.md says which files it needs.")
     return f"{MODELS[key]['name'] if key in MODELS else key} is not installed on this Mac."
 
 
@@ -466,9 +469,13 @@ def keep_adult(kind, params, run=None):
     queued (jobs.enqueue), whatever asked for it and by whichever way in: the page, another App, a Film, a retry. It
     reads what was asked for, what that was resolved to (run), and every part of a chained clip, so nothing added on
     the way to the Model goes unread. admit() says the same to a request sooner; this is the one no caller can go round."""
-    if kind not in ("image", "video"):
-        return
     params, run = params or {}, run or {}
+    if kind not in ("image", "video"):  # a kind that says its own model is held to the rule (kinds.add), by the settings that hold its words
+        own = kinds.get(kind).get("adults_only")
+        word = refused_word(" . ".join(str(params.get(k) or "") for k in own["words"])) if own else None
+        if word:
+            raise Refused(400, f"{own['name']} shows adult characters only, so it is not given the word \"{word}\". Take it out of the prompt.")
+        return
     model = params.get("model") or DEFAULT[kind]
     rec = MODELS.get(model) or {}
     by = reader_for(model) if kind == "image" and (params.get("refs") or run.get("refs")) else None

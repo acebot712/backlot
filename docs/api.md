@@ -43,7 +43,8 @@ curl -s -X POST http://127.0.0.1:8765/api/kernel/image -H 'content-type: applica
 | `POST /api/kernel/video` | `prompt`, `model`, `size`, `res`, `fps`, `quality`, `seconds`, `seed`, `image`, `end_image`, `look_image`, `sound`, `beats`, `negative`, `count`, `note` |
 | `POST /api/kernel/jobs/{id}/extend` | `seconds`, `prompt`, `seed`, `keep_last_frame`, `note`: a finished video made longer |
 | `POST /api/kernel/jobs/{id}/sound` | `prompt`, `seed`, `note`: a soundtrack for a finished video |
-| `POST /api/kernel/upload` | a picture as form field `file`; answers `{"id": "upload:..."}` |
+| `POST /api/kernel/animate` | `prompt`, `motion`, `image`, `video`, `size`, `res`, `seconds`, `start`, `sound`, `seed`, `note`: a motion transfer (see below) |
+| `POST /api/kernel/upload` | a picture, or a video of movement for a motion transfer, as form field `file`; answers `{"id": "upload:...", "kind": "image"}` or `"video"` |
 | `GET /api/kernel/jobs` and `/api/kernel/jobs/{id}` | your own Jobs, and one of them: poll it until `status` is `done`, `failed` or `cancelled` |
 | `GET /api/kernel/jobs/{id}/file` | what the Job made (`?name=` for another of its files, such as a kept last frame) |
 | `POST /api/kernel/jobs/{id}/cancel`, `DELETE /api/kernel/jobs/{id}` | stop one of your Jobs; remove a finished one (`?trash=true` also trashes its files) |
@@ -166,6 +167,35 @@ each beat what the clip should hold on to (who, where, the light) if it matters.
 `POST /api/jobs/{id}/sound` `{"prompt"}` queues Add sound for a finished video of up to 30 seconds (a clip, or a Film's joined video): MMAudio makes a soundtrack from the picture, and the answer is a Job of type `sound`. Its result is a new video with the same picture, frame for frame, and the new sound as its only track; the source is not changed. `prompt` is optional and says what should be heard ("rain on a tin roof, distant thunder"). It makes effects and ambience, not speech that can be understood.
 
 It is for clips from a Model that makes no sound (Wan 2.2 and its fine-tunes). `GET /api/jobs/{id}` lists it among a clip's `next` steps as `sound`, with `ok` false and the reason when it cannot be done. MMAudio is not part of setup: `setup/add_sound.sh` adds it (about 10.4 GB).
+
+## A motion transfer
+
+`POST /api/kernel/animate` makes a clip of the character in a picture moving the way a video moves (Wan Animate 2). It is asked of the Kernel, by an App or by a script with no App name, and the answer is one Job of type `animate`.
+
+```bash
+curl -s -F file=@dance.mp4 http://127.0.0.1:8765/api/kernel/upload   # {"id": "upload:1a2b3c4d5e.mp4", "kind": "video"}
+curl -s -X POST http://127.0.0.1:8765/api/kernel/animate -H 'content-type: application/json' \
+  -d '{"prompt": "a woman with long dark hair in a grey tracksuit, in a bright dance studio with a mirror wall",
+       "motion": "a person dancing", "image": "job:<id>", "video": "upload:1a2b3c4d5e.mp4"}'
+```
+
+| Field | Meaning |
+|---|---|
+| `prompt` | what the character looks like and where they are. The place and the light come from these words, not from the picture or the video. Leave the movement out of it |
+| `motion` | the movement in a few words, optional |
+| `image` | the picture of the character: `job:<id>` or `upload:<id>` |
+| `video` | the video of the movement: `upload:<id>` for one you uploaded (MP4, MOV, M4V or WebM, up to 200 MB and 120 seconds), or `job:<id>` for the video a Job made |
+| `size`, `res` | the clip's shape and size: `9:16` at `480p` unless told; `320p`, `480p` or `720p` |
+| `seconds` | 1 to 5; `auto`, the default, is as much of the video as there is, up to 5 |
+| `start` | seconds into the video where the movement to follow begins |
+| `sound` | `true`, the default, keeps the sound of the part of the video the clip followed, so a dance stays on its beat; `false` leaves the clip silent |
+
+- Only the movement is taken from the video. Who is in the clip comes from the picture. There is no way to ask for the character's face on the video's own footage.
+- The picture and the video are each filled to the clip's shape and cut at the centre, and the video is read at 16 frames a second, so frame the character in the picture as the person is framed in the video (full body to full body).
+- One Job makes at most 5 seconds. Following a longer video part by part is not built yet.
+- The words are held to the adults-only rule like any Job's. Words cannot say who is in a video: that the person in it is an adult, and that you may use it, is yours to know before you upload it.
+- Wan Animate 2 is not part of setup. It needs `wan_animate_2_distill_int8_convrot.safetensors` in model storage's `diffusion_models` folder and `clip_vision_h.safetensors` in `clip_vision` (both from Comfy-Org/Wan-Animate-2 on Hugging Face), beside Wan 2.2's text encoder and VAE. `GET /api/kernel/options` says under `animate` whether it is installed, its sizes and its limits.
+- Not yet run on the real model: how long it takes and how much memory it needs on this Mac are not known.
 
 ## An edit of a finished image
 

@@ -1,4 +1,4 @@
-"""The Kernel as it starts: the five kinds of Job it runs itself, the one worker that runs every kind one at a time, and
+"""The Kernel as it starts: the six kinds of Job it runs itself, the one worker that runs every kind one at a time, and
 stopping it all (Quit). Nothing here, or in anything this module loads, knows of an App: not Backlot's own (its Films,
 Scenes, Edits, Director, Elements and Library) nor any other. An App in this process adds its own kinds beside these
 (kinds.add; Backlot's does in pipeline.py) and listens for what it cares about (jobs.on_queued, jobs.on_ended). An App
@@ -8,7 +8,7 @@ import signal
 import threading
 import time
 
-from . import comfy, jobs, kinds, media, pictures, places, runners
+from . import animate, comfy, jobs, kinds, media, pictures, places, runners
 from .jobs import app_of, current, lock, queue, save_state, update
 from .errors import Refused
 from .settings import IMAGE_DIR, VIDEO_DIR
@@ -39,6 +39,8 @@ kinds.add("video", with_pictures(runners.run_video), words="a video")
 kinds.add("extend", run_extend, words="a longer video")
 kinds.add("sound", runners.run_sound, words="sound for a video")
 kinds.add("assemble", runners.run_assemble, words="a join")
+kinds.add("animate", runners.run_animate, loads=(animate.KEY,), engine="video:animate", seconds=animate.guess, learns=True,
+          words="a motion transfer", adults_only=animate.ADULTS_ONLY)
 
 
 def note_freeze(job, file):

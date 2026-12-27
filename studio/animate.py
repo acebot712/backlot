@@ -1,0 +1,208 @@
+"""Animate: motion transfer. A picture of a character and a video of movement give a clip of the character making that
+movement (Wan Animate 2, through Backlot's own headless ComfyUI). The result is a new clip; the picture and the video
+are not changed.
+
+Only the movement is taken from the video: its face, body and hands as they move. Who is in the clip comes from the
+picture, and the place and the light from the words. The model has no way to put a face onto the video's own footage,
+and the older node that could is not wired here.
+
+It works at 16 frames a second on a 4k+1 frame grid, up to 81 frames (5 s) a run. The video is cut to the part asked
+for, fitted to the clip's size and set to 16 frames a second with ffmpeg before ComfyUI sees it, so a frame of the
+clip answers a frame of the movement. The clip itself is silent: it is given the sound of the part of the video it
+followed, so a dance stays on its beat, or a silent track when that is not wanted.
+
+Never run on a real model yet (2026-12-27): the graph follows Comfy-Org's own distilled workflow, and the time it takes
+is a guess.
+"""
+import subprocess
+
+from model_files import ANIMATE_FILES
+
+from . import comfy, media, models, pictures
+from .errors import Refused
+from .jobs import app_of, update
+from .presets import PROMPT_MAX, VIDEO_SIZES, video_dims
+from .settings import VIDEO_DIR
+from .wan import WAN_NEGATIVE, saved_video
+
+KEY = "animate"  # its files in model storage (model_files.FILES) and what the queue compares
+NAME = "Wan Animate 2"
+ADULTS_ONLY = {"name": NAME, "words": ("prompt", "motion")}  # every Job's words are held to the adults-only rule (kinds.add)
+FPS = 16
+MAX_SECONDS = 5  # one run: 81 frames
+SIZES = ("320p", "480p", "720p")
+STEPS = 10  # the distilled model's own count, without guidance
+
+
+def frames_for(seconds):
+    """Frame count on the 4k+1 grid at 16 frames a second, at most one run's 81."""
+    return min(max(round(float(seconds) * FPS / 4), 1), MAX_SECONDS * FPS // 4) * 4 + 1
+
+
+def guess(p):
+    """A starting guess in seconds, until this Mac has finished one: loading, then ten steps over the frames. Never
+    timed; MiniMax H3's figures at the same size stand in, and finished runs correct it (learns)."""
+    try:
+        w, h = video_dims(p)
+        n = frames_for(p.get("seconds") or MAX_SECONDS)
+    except (KeyError, TypeError, ValueError):
+        w, h, n = 480, 864, 81
+    return 280 + 900 * (w * h * n) / (480 * 864 * 81)
+
+
+def unavailable():
+    """Why a motion transfer cannot be asked for on this Mac, in a few words, or None when it can."""
+    return None if models.here(KEY) else models.needs_said(KEY)
+
+
+def animate_params(r):
+    """Check a motion transfer request and build its Job's settings. The picture and the video are named by what made
+    them (pictures.py) and stay names in the Job; the words are used as written."""
+    prompt, motion = (r.get("prompt") or "").strip(), (r.get("motion") or "").strip()
+    if not prompt:
+        raise Refused(400, "Prompt is empty: say what the character looks like and where they are.")
+    if len(prompt) > PROMPT_MAX or len(motion) > PROMPT_MAX:
+        raise Refused(400, "That description is too long.")
+    for key, label, find in (("image", "The picture of the character", pictures.find), ("video", "The video of the movement", pictures.find_video)):
+        if not pictures.is_name(r.get(key)):
+            raise Refused(400, pictures.HOW if r.get(key) else f"{label} is missing.")
+        if not find(r[key]):
+            raise Refused(400, f"{label} was not found.")
+    res, size = r.get("res") or "480p", r.get("size") or "9:16"
+    if res not in SIZES or size not in VIDEO_SIZES[res]:
+        raise Refused(400, f"Unknown size. A motion transfer is made at {', '.join(SIZES[:-1])} or {SIZES[-1]}.")
+    try:
+        start = float(r.get("start") or 0)
+        asked = None if r.get("seconds") in (None, "", "auto") else float(r["seconds"])
+    except (TypeError, ValueError):
+        raise Refused(400, "Seconds and start are numbers.")
+    try:
+        length = media.media_info(pictures.find_video(r["video"]))[0]
+    except (subprocess.CalledProcessError, ValueError):
+        raise Refused(400, "The video of the movement cannot be read.")
+    left = length - start
+    if start < 0 or left < 1:
+        raise Refused(400, f"The video of the movement is {length:.1f} s long, so there is not a second of it from {start:g} s on.")
+    if asked is None:
+        asked = min(MAX_SECONDS, left)
+    if not 1 <= asked <= MAX_SECONDS:
+        raise Refused(400, f"A motion transfer is 1 to {MAX_SECONDS} seconds long.")
+    if asked > left + 0.05:
+        raise Refused(400, f"The video of the movement has {left:.1f} s from {start:g} s on: ask for that or less.")
+    seconds = (frames_for(asked) - 1) / FPS
+    return {"prompt": prompt, "motion": motion, "image": r["image"], "video": r["video"], "size": size, "res": res, "fps": FPS,
+            "seconds": int(seconds) if float(seconds).is_integer() else seconds, "start": start, "sound": bool(r.get("sound", True))}
+
+
+def animate_graph(p, seed, ref_name, drive_name, frames, prefix="animate/studio"):
+    """Comfy-Org's distilled Wan Animate 2 workflow as one graph: the picture and the video's frames go to
+    WanAnimate2ToVideo, with a CLIP vision reading of the picture and of the video's first frame, and the model runs
+    ten steps without guidance. The video's own run of the model is kept between steps (WanAnimate2Cache), in memory
+    rather than on the graphics card, as its authors advise where the two are tight."""
+    W, H = video_dims(p)
+    f = {k: name for k, (_, name) in ANIMATE_FILES.items()}
+    g = {
+        "u": {"class_type": "UNETLoader", "inputs": {"unet_name": f["model"], "weight_dtype": "default"}},
+        "cache": {"class_type": "WanAnimate2Cache", "inputs": {"model": ["u", 0], "device": "cpu", "dtype": "int8"}},
+        "s": {"class_type": "ModelSamplingSD3", "inputs": {"model": ["cache", 0], "shift": 5.0}},
+        "clip": {"class_type": "CLIPLoader", "inputs": {"clip_name": f["text"], "type": "wan", "device": "default"}},
+        "vae": {"class_type": "VAELoader", "inputs": {"vae_name": f["vae"]}},
+        "cv": {"class_type": "CLIPVisionLoader", "inputs": {"clip_name": f["vision"]}},
+        "pos": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["clip", 0], "text": p["prompt"]}},
+        "neg": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["clip", 0], "text": WAN_NEGATIVE}},
+        "ref": {"class_type": "LoadImage", "inputs": {"image": ref_name}},
+        "drive": {"class_type": "LoadVideo", "inputs": {"file": drive_name}},
+        "moves": {"class_type": "GetVideoComponents", "inputs": {"video": ["drive", 0]}},
+        "first": {"class_type": "ImageFromBatch", "inputs": {"image": ["moves", 0], "batch_index": 0, "length": 1}},
+        "cvref": {"class_type": "CLIPVisionEncode", "inputs": {"clip_vision": ["cv", 0], "image": ["ref", 0], "crop": "none"}},
+        "cvpose": {"class_type": "CLIPVisionEncode", "inputs": {"clip_vision": ["cv", 0], "image": ["first", 0], "crop": "none"}},
+        "a2v": {"class_type": "WanAnimate2ToVideo", "inputs": {
+            "positive": ["pos", 0], "negative": ["neg", 0], "vae": ["vae", 0], "width": W, "height": H, "length": frames,
+            "batch_size": 1, "reference_image": ["ref", 0], "pose_video": ["moves", 0], "clip_vision_output": ["cvref", 0],
+            "clip_vision_output_pose": ["cvpose", 0], "video_frame_offset": 0, "pose_strength": 1.0,
+            "pose_start_percent": 0.0, "pose_end_percent": 1.0, "reference_image_strength": 1.0}},
+        "sampler": {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "lcm"}},
+        "sigmas": {"class_type": "BasicScheduler", "inputs": {"model": ["cache", 0], "scheduler": "simple", "steps": STEPS, "denoise": 1.0}},
+        "k": {"class_type": "SamplerCustom", "inputs": {
+            "model": ["s", 0], "add_noise": True, "noise_seed": seed, "cfg": 1.0, "positive": ["a2v", 0], "negative": ["a2v", 1],
+            "sampler": ["sampler", 0], "sigmas": ["sigmas", 0], "latent_image": ["a2v", 2]}},
+        "trim": {"class_type": "TrimVideoLatent", "inputs": {"samples": ["k", 0], "trim_amount": ["a2v", 3]}},
+        "dec": {"class_type": "VAEDecode", "inputs": {"samples": ["trim", 0], "vae": ["vae", 0]}},
+        "vid": {"class_type": "CreateVideo", "inputs": {"images": ["dec", 0], "fps": float(FPS)}},
+        "save": {"class_type": "SaveVideo", "inputs": {"video": ["vid", 0], "filename_prefix": prefix, "format": "mp4", "format.codec": "h264"}},
+    }
+    if p.get("motion"):  # the movement in words, for the video's own run of the model; without it the main prompt is read there too
+        g["posm"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["clip", 0], "text": p["motion"]}}
+        g["a2v"]["inputs"]["positive_pose"] = ["posm", 0]
+    return g
+
+
+def prepare(job, p, picture, video, frames):
+    """The picture and the part of the video asked for, each fitted to the clip's size (filled and cut at the centre),
+    the video at 16 frames a second and exactly as many frames as the clip: (the picture, the video), beside the videos,
+    for the caller to remove."""
+    W, H = video_dims(p)
+    fit = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},setsar=1"
+    ref, drive = VIDEO_DIR / f".animate_{job['id'][:6]}_ref.png", VIDEO_DIR / f".animate_{job['id'][:6]}_moves.mp4"
+    try:
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(picture), "-vf", fit, "-frames:v", "1", "-update", "1", str(ref)], check=True)
+        # a video that ends a frame short holds its last frame, so the count is always the clip's
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{p.get('start') or 0:g}", "-i", str(video), "-an",
+                        "-vf", f"fps={FPS},{fit},tpad=stop_mode=clone:stop_duration=1", "-frames:v", str(frames),
+                        "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", str(drive)], check=True)
+    except subprocess.CalledProcessError as e:
+        ref.unlink(missing_ok=True)
+        drive.unlink(missing_ok=True)
+        raise RuntimeError("The picture or the video of the movement could not be read.") from e
+    return ref, drive
+
+
+def finish(job, p, raw, video, frames):
+    """The clip as ComfyUI made it, under a name of Backlot's own, with the sound of the part of the video it followed
+    (when asked for and the video has sound) or a silent track, so it joins with any other clip."""
+    name, seconds = media.stamped("studio", job, "mp4"), frames / FPS
+    if p.get("sound") and media.media_info(video)[1]:
+        sound = ["-ss", f"{p.get('start') or 0:g}", "-t", f"{seconds:.3f}", "-i", str(video)]
+        track = ["-map", "0:v:0", "-map", "1:a:0", "-af", f"apad=whole_dur={seconds:.3f}"]
+    else:
+        sound, track = ["-f", "lavfi", "-t", f"{seconds:.3f}", "-i", "anullsrc=r=48000:cl=stereo"], ["-map", "0:v:0", "-map", "1:a:0"]
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(raw), *sound, *track, "-c:v", "copy", "-c:a", "aac",
+                    "-t", f"{seconds:.3f}", "-movflags", "+faststart", str(VIDEO_DIR / name)], check=True)
+    return name
+
+
+def render(job, p, ref, drive, frames):
+    """The real run: both files go to ComfyUI over HTTP, the graph runs, and the clip comes back."""
+    comfy.ensure(job)
+    comfy.make_room(KEY)
+    update(job["id"], stage="Uploading the picture and the movement")
+    graph = animate_graph(p, job["seed"], comfy.upload(ref), comfy.upload(drive), frames, f"animate/studio_{job['id'][:6]}")
+
+    def progress(node, value, top):
+        if node == "k":  # one pass, then decoding
+            update(job["id"], progress=0.9 * value / top, stage=f"Generating, step {value}/{top}")
+
+    return saved_video(job, comfy.run(job, graph, progress))
+
+
+def run_animate(job, render=render):
+    """Run one motion transfer. render: what makes the clip from the fitted picture and video (the real run, or test
+    mode's stand-in: runners.py)."""
+    p, app = job["params"], app_of(job)
+    picture, video = pictures.find(p["image"], app), pictures.find_video(p["video"], app)
+    if not picture or not video:
+        raise RuntimeError(f"{'The picture' if not picture else 'The video'} this was to start from is no longer there: {p['image' if not picture else 'video']}")
+    frames = frames_for(p["seconds"])
+    update(job["id"], stage="Fitting the picture and the movement")
+    ref, drive = prepare(job, p, picture, video, frames)
+    raw = None
+    try:
+        raw = render(job, p, ref, drive, frames)
+        update(job["id"], stage="Saving")
+        name = finish(job, p, raw, video, frames)
+    finally:
+        for f in (ref, drive, raw):
+            if f:
+                f.unlink(missing_ok=True)
+    update(job["id"], progress=1.0, stage="Saved")
+    return media.video_result(name)

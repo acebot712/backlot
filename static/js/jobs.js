@@ -2,7 +2,7 @@
 import { store } from './store.js';
 import { cap, lab, camLabel, aspectName } from './catalog.js';
 
-const VIDEO_KINDS = ['video', 'director', 'extend', 'sound', 'assemble'];
+const VIDEO_KINDS = ['video', 'director', 'extend', 'sound', 'assemble', 'animate'];  // animate: a motion transfer, asked of the Kernel
 const ACTIVE = ['queued', 'running'];
 export const isActive = j => ACTIVE.includes(j.status);
 // A Film's layout picture: a step towards a cast picture or a Shot frame, which another pass then draws over or adds to.

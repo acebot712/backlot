@@ -5,18 +5,22 @@ on this Mac (ADR 0005, fourth step): it names a picture by what made it.
                "final": an Extend asked to keep it, a Director Shot)
   upload:<id>  a picture the App uploaded (POST /api/upload answers with this name)
 
+A video is named the same way where a request takes one (the movement a motion transfer follows, animate.py):
+upload:<id> for a video the App uploaded, job:<id> for the video a Job made (find_video).
+
 An App can name only what it may read: its own Jobs and uploads, a Job from before Jobs said who asked, and a Job
 shared with it. Anything else is as if it were not there. A Job keeps the names as they were asked for; the files are
 found when it runs (found), so a picture removed in between fails the Job with a sentence that says which."""
 import re
 import shutil
+import subprocess
 import uuid
 from pathlib import Path
 
 from . import media
 from .errors import Refused
 from .jobs import OWN, app_of, asking, jobs, lock, readable
-from .settings import IMAGE_DIR, UPLOAD_DIR
+from .settings import IMAGE_DIR, UPLOAD_DIR, VIDEO_DIR
 
 NAME = re.compile(r"(job|upload):([A-Za-z0-9][A-Za-z0-9._-]{0,79})")
 ONE = ("image", "end_image", "look_image")  # the settings that name one picture
@@ -47,6 +51,60 @@ def save_upload(filename, stream, app=None):
     return dest
 
 
+VIDEO_MAX_MB = 200  # an uploaded video's size
+VIDEO_MAX_SECONDS = 120  # and its length
+
+
+def save_video(filename, stream, app=None):
+    """Store an uploaded video for the App (the asking one when none is named) and return its file. One that is too
+    large, too long or not a video ffmpeg can read is refused and not kept."""
+    ext = Path(filename or "").suffix.lower()
+    if ext not in media.VIDEO_EXTS:
+        raise Refused(400, "Use an MP4, MOV, M4V or WebM video.")
+    folder = uploads_of(app or asking.get())
+    folder.mkdir(parents=True, exist_ok=True)
+    dest = folder / f"{uuid.uuid4().hex[:10]}{ext}"
+    size, why = 0, None
+    with dest.open("wb") as f:
+        while chunk := stream.read(1 << 20):
+            size += len(chunk)
+            if size > VIDEO_MAX_MB << 20:
+                why = f"That video is too large: {VIDEO_MAX_MB} MB or less."
+                break
+            f.write(chunk)
+    if not why:
+        try:
+            data = media.probe(dest, "format=duration:stream=codec_type")
+            seconds = float(data.get("format", {}).get("duration") or 0)
+            if not any(s.get("codec_type") == "video" for s in data.get("streams", [])) or seconds <= 0:
+                why = "That file has no picture that can be read as a video."
+            elif seconds > VIDEO_MAX_SECONDS:
+                why = f"That video is {round(seconds)} s long: {VIDEO_MAX_SECONDS} s or less."
+        except (OSError, ValueError, subprocess.CalledProcessError):
+            why = "That file cannot be read as a video."
+    if why:
+        dest.unlink(missing_ok=True)
+        raise Refused(400, why)
+    return dest
+
+
+def find_video(name, app=None):
+    """The video file a name stands for, for this App (the asking one when none is named), or None: one it uploaded,
+    or the video one of the Jobs it may read made."""
+    m = NAME.fullmatch(name) if isinstance(name, str) else None
+    if not m:
+        return None
+    app = app or asking.get()
+    if m.group(1) == "upload":
+        f = media.file_in(uploads_of(app) / m.group(2), uploads_of(app))
+        return f if f and f.suffix.lower() in media.VIDEO_EXTS else None
+    job = jobs.get(m.group(2))
+    result = (job or {}).get("result") or {}
+    if not job or not readable(job, app) or job.get("status") != "done" or result.get("kind") != "video":
+        return None
+    return media.file_in(VIDEO_DIR / result["file"], VIDEO_DIR) if result.get("file") else None
+
+
 def name_of(upload):
     return f"upload:{Path(upload).name}"
 
@@ -60,7 +118,7 @@ def find(name, app=None):
     app = app or asking.get()
     if m.group(1) == "upload":
         f = media.file_in(uploads_of(app) / m.group(2), uploads_of(app))
-        return f if f and not f.name.startswith(("mask_", "element_")) else None
+        return f if f and f.suffix.lower() in media.IMAGE_EXTS and not f.name.startswith(("mask_", "element_")) else None
     job = jobs.get(m.group(2))
     result = (job or {}).get("result") or {}
     if not job or not readable(job, app) or job.get("status") != "done":

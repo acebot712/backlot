@@ -9,7 +9,7 @@ import { aspectName, lab, SIZE_NAME } from './catalog.js';
 import { took, remaining, queuePos, friendlyStage, isActive } from './jobs.js';
 import { onRefresh } from './poll.js';
 
-const KIND = { image: 'Image', video: 'Video', director: 'Director shot', plan: 'Shot plan', extend: 'Longer video', sound: 'Video with sound', assemble: 'Scene film', enhance: 'Improve' };
+const KIND = { image: 'Image', video: 'Video', director: 'Director shot', plan: 'Shot plan', extend: 'Longer video', sound: 'Video with sound', assemble: 'Scene film', enhance: 'Improve', animate: 'Motion transfer' };
 const IMG_QUALITY = { draft: 'Draft', fast: 'Quick', max: 'Best detail' };
 const when = t => t ? new Date(t * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit' }) : '';
 const pics = paths => `<span class="spics">${paths.map(p => `<img src="${esc(fileUrl(p))}" alt="" loading="lazy" onclick="app.zoom('${esc(fileUrl(p))}')">`).join('')}</span>`;

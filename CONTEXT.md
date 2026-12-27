@@ -29,7 +29,7 @@ The part of Backlot that runs Models and keeps the queue of Jobs: it takes a req
 _Avoid_: engine, backend, core
 
 **Kind**:
-What a Job is a Job of: an image, a video, an Extend, sound for a video or a join, which the Kernel runs itself, or one an App adds, such as a Director Shot. The Kernel runs every kind on its one queue and knows nothing of what an added kind is for.
+What a Job is a Job of: an image, a video, an Extend, sound for a video, a join or a Motion transfer, which the Kernel runs itself, or one an App adds, such as a Director Shot. The Kernel runs every kind on its one queue and knows nothing of what an added kind is for.
 _Avoid_: job type, task
 
 **App**:
@@ -91,6 +91,10 @@ _Avoid_: Inpaint, mask edit, point edit
 **Extend**:
 Making an existing video longer from its last moment, keeping what is already there.
 _Avoid_: Continue, outpaint (that is for images)
+
+**Motion transfer**:
+A clip of the character in a picture moving the way a video moves. Only the movement is taken from the video: who is in the clip comes from the picture, and the place from the words. It never puts a face onto the video's own footage.
+_Avoid_: Face swap, deepfake, pose transfer, animate (as a noun)
 
 **Beat**:
 One further part of a video asked for in one request: what happens in it, and optionally a picture it arrives at. Each Beat starts on the last frame of the part before it, and the parts come out as one video from one Job. Extend adds to a video that is finished; Beats are planned before any of it is made. In a Film on a Model that makes Beats, a Shot can carry up to three actions without a cut, each made as one part; a cut is then only a change of camera setup.
