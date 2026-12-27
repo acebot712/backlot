@@ -21,7 +21,17 @@ from checks import check, main  # noqa: E402
 PORT = 8771
 
 
-def call(method, path, body=None, app=None, port=PORT):
+def kernel(path):
+    """The Kernel's route for what Backlot's own page asks at this path: an App asks under /api/kernel/."""
+    for own in ("/api/jobs", "/api/queue", "/api/uploads", "/api/upload", "/api/estimate", "/api/options", "/api/image", "/api/video"):
+        if path == own or path.startswith(own + "/") or path.startswith(own + "?"):
+            return "/api/kernel" + path[4:]
+    return path
+
+
+def call(method, path, body=None, app=None, port=PORT, own_route=False):
+    """own_route: ask Backlot's own route even as a named App (to see it refused); otherwise an App asks the Kernel's."""
+    path = kernel(path) if app and not own_route else path
     headers = {"content-type": "application/json", **({"X-Backlot-App": app} if app else {})}
     r = urllib.request.Request(f"http://127.0.0.1:{port}{path}", json.dumps(body).encode() if body is not None else None, headers, method=method)
     try:
@@ -100,7 +110,7 @@ def run():
                        [call(m, f"/api/jobs/{p['id']}{tail}", body)[0] for m, tail, body in (
                            ("GET", "", None), ("POST", "/edit", {"instruction": "x"}), ("POST", "/like", {}), ("POST", "/collections", {"names": ["A"]}),
                            ("DELETE", "", None))] == [404] * 5 and call("GET", f"/api/image-path/{p['id']}")[0] == 404
-                       and call("GET", f"/api/image-path/{p['id']}", app="parlor")[0] == 200))
+                       and call("GET", f"/api/image-path/{p['id']}", app="parlor")[0] == 403))  # a path is Backlot's own page's: an App names a picture
         r.append(check("kernel: another App's Job is not in Backlot's Library, whatever Collections it asked for",
                        "collections" not in call("GET", f"/api/jobs/{p['id']}", app="parlor")[1]))
 
@@ -144,7 +154,7 @@ def run():
         def upload(app=None):
             body = (b"--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"face.png\"\r\nContent-Type: image/png\r\n\r\n"
                     + (IMAGES / kj["result"]["file"]).read_bytes() + b"\r\n--b--\r\n")
-            req = urllib.request.Request(f"http://127.0.0.1:{PORT}/api/upload", body, {"content-type": "multipart/form-data; boundary=b",
+            req = urllib.request.Request(f"http://127.0.0.1:{PORT}{kernel('/api/upload') if app else '/api/upload'}", body, {"content-type": "multipart/form-data; boundary=b",
                                                                                          **({"X-Backlot-App": app} if app else {})}, method="POST")
             with urllib.request.urlopen(req, timeout=30) as f:
                 return json.load(f)
@@ -183,7 +193,7 @@ def run():
 
         def fetch(path, app=None):
             try:
-                with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{PORT}{path}", headers={"X-Backlot-App": app} if app else {}), timeout=30) as f:
+                with urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{PORT}{kernel(path) if app else path}", headers={"X-Backlot-App": app} if app else {}), timeout=30) as f:
                     return f.status, len(f.read())
             except urllib.error.HTTPError as e:
                 return e.code, 0
@@ -250,6 +260,36 @@ def run():
                        len(sounds) == 1 and sounds[0]["app"] == "parlor" and sounds[0]["status"] == "done" and "collections" not in sounds[0]
                        and not [j for j in call("GET", "/api/jobs")[1]["jobs"] if j["params"].get("sound_of") == theirs["id"]],
                        str([(j["app"], j["status"]) for j in sounds])))
+
+        # ---- the fifth step: an App asks the Kernel's routes, and Backlot's own answer its own page
+        as_app = lambda method, path, body=None: call(method, path, body, app="parlor", own_route=True)
+        refused = [as_app("GET", "/api/jobs"), as_app("POST", "/api/image", {"prompt": "x"}), as_app("GET", "/api/films"), as_app("GET", "/api/options"),
+                   as_app("POST", f"/api/jobs/{kj['id']}/extend", {"seconds": 2}), as_app("DELETE", f"/api/jobs/{kj['id']}"), as_app("GET", "/api/elements")]
+        r.append(check("kernel: Backlot's own routes refuse a named App with a sentence that points to the Kernel's",
+                       [x[0] for x in refused] == [403] * 7 and all("/api/kernel/" in x[1]["detail"] for x in refused)
+                       and call("GET", "/api/jobs")[0] == 200 and call("GET", "/api/options")[0] == 200, json.dumps(refused)[:300]))
+        r.append(check("kernel: what is still shared answers an App: an Edit and its undo and redo, read by its Job, and the guide",
+                       as_app("GET", f"/api/jobs/{kj['id']}")[0] == 200 and as_app("POST", f"/api/jobs/{kj['id']}/undo", {})[0] in (200, 400)
+                       and as_app("GET", "/openapi.json")[0] == 200))
+        seen = call("GET", f"/api/jobs/{cj['id']}", app="parlor")[1]
+        opts = call("GET", "/api/options", app="parlor")[1]
+        r.append(check("kernel: the Kernel shows a Job as Kernel facts and what can be done to it, and its options name no Preset or Film",
+                       "next" not in seen and "made_by" not in seen and "liked" not in seen and set(seen["can"]) == {"extend", "sound"}
+                       and all(set(v) == {"ok", "why"} for v in seen["can"].values())
+                       and {"image_models", "video_models", "reads_negative", "limits"} <= set(opts) and not {"styles", "genres", "film_reads", "setup"} & set(opts),
+                       f"{sorted(seen)} {sorted(opts)}"))
+        sounded = done(call("POST", f"/api/jobs/{cj['id']}/sound", {"prompt": "@Mira humming", "note": {"k": 1}}, app="parlor")[1]["id"], "parlor")
+        own_clip = longer["params"]["extend_of"]  # Backlot's own clip from the third step: one that can be made longer
+        grown = done(call("POST", f"/api/jobs/{own_clip}/extend", {"seconds": 2, "prompt": "@Mira walks on", "keep_last_frame": True})[1]["id"])
+        theirs_grown = call("POST", f"/api/jobs/{own_clip}/extend", {"seconds": 2, "prompt": "@Mira walks on"}, app="parlor")
+        r.append(check("kernel: the Kernel's Extend and Add sound use the words as written and keep the App's note; another App's Job is not there",
+                       sounded["status"] == "done" and sounded["params"]["prompt"] == "@Mira humming" and sounded.get("note") == {"k": 1}
+                       and sounded["app"] == "parlor" and grown["params"]["prompt"] == "Mira walks on" and theirs_grown[0] == 404,
+                       f"{sounded.get('error')} {sounded.get('params', {}).get('prompt')} {theirs_grown}"))
+        gone = call("DELETE", f"/api/jobs/{sounded['id']}?trash=true", app="parlor")
+        r.append(check("kernel: an App removes its own finished Job through the Kernel, and its file goes with it when asked",
+                       gone[0] == 200 and call("GET", f"/api/jobs/{sounded['id']}", app="parlor")[0] == 404
+                       and fetch(f"/files/videos/{sounded['result']['file']}")[0] == 404, json.dumps(gone)))
         told = done(call("POST", "/api/enhance", {"prompt": "a fox in snow", "kind": "image"})[1]["id"])
         r.append(check("kernel: a kind Backlot's own App adds (an Improve) runs on the same queue",
                        told["status"] == "done" and told["result"]["text"].startswith("a fox in snow"), str(told.get("error"))))

@@ -47,6 +47,21 @@ Considered and not done: a registry that an App fills over HTTP (see above), and
 
 Considered and not done: refusing a named App every file by name. Parlor remembers each of its pictures by that name, and an edited picture has several files under one Job, so every picture it already holds would have stopped loading. A Share button in Backlot's page waits until something other than a pasted link needs it.
 
+## What the fifth step did (2026-12-27)
+
+- The Kernel has its own routes, all under `/api/kernel/`, in a module of their own (`kernel_api.py`) that loads none of Backlot's App: make an image or a video, make a video longer, give it sound, upload a picture, list and read your Jobs, fetch a Job's file, cancel, remove, the queue, an estimate, the options and health. Backlot's own routes are added to the same app by `api.py`.
+- Before, an App borrowed Backlot's own routes for everything but making an image or a video, and got Backlot's App mixed in: a Job read carried the Library's facts and the "what next" list, the options carried Presets and Film settings, and Extend and Add sound turned an `@Name` into a plain name.
+- A Job as the Kernel shows it is Kernel facts only. A finished one says whether it can be made longer or given sound (`can`), which is all Parlor read from the "what next" list.
+- Backlot's own routes answer Backlot's own page and commands. A request that names another App is refused with a sentence that points to the Kernel's routes. Still answered for an App: a finished file by its name (step 4), the schema and the guide, and an Edit.
+- The Kernel can be served alone (`server.py --kernel`): only its routes, no page. `kernel_alone_test.py` starts it that way and makes a picture through it as an App would.
+- Parlor asks only the Kernel's routes, but for an Edit.
+
+Considered and not done:
+
+- An Edit as a Kernel route. In Backlot an Edit becomes the next version of its picture, with undo and redo kept on that picture; Parlor leans on all of it, and its pictures are made every night. Making each Edit a Job of its own, with each App keeping its own version history, is a step of its own.
+- Moving the files into two folders. The owner's own test files import these modules by their present names; a test already holds the Kernel's modules to loading no App. A step of its own if those import lines may be changed.
+- Moving Backlot's page from paths to picture names. Its own routes take both, so nothing is broken.
+
 ## Left on the Job on purpose
 
 These are App facts still stored on the Kernel's record. Each waits for the step that moves it, and is not an oversight:

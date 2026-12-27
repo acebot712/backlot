@@ -1,10 +1,9 @@
 """The HTTP API and the page: thin routes that take a request (its shape is in schemas.py) and call the domain modules."""
-import json
-import os
+import re
 import subprocess
 import threading
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -14,7 +13,8 @@ from .errors import Refused
 from .extend import extend_estimate, extend_params
 from .sound import sound_params
 from .flux import comfy_up
-from .jobs import APP_NAME, NOTE_MAX, OWN, asking, line, mine, readable
+from .jobs import APP_NAME, OWN, asking, line, mine, readable
+from .kernel_api import app, hidden_or_404, job_or_404, note_of  # the Kernel's routes come first: Backlot's own are added to the same app
 from .jobs import cancel as cancel_job
 from .jobs import enqueue, expected, jobs, lock, planned_order, update, workflows
 from .outline import MAX_SECONDS, MIN_SECONDS
@@ -25,27 +25,24 @@ from .schemas import (CollectionRename, CollectionsReq, DirectorReq, EditReq, El
                       SceneNameReq, SceneOrderReq, SceneReplaceReq, SceneReq, SceneShotReq, SoundReq, VideoReq, EstimateReq)
 from .settings import IMAGE_DIR, NAME, PORT, STATIC, TEST_MODE, UPLOAD_DIR, VERSION, VIDEO_DIR
 
-app = FastAPI(title=NAME, version=VERSION)
-
-
-@app.exception_handler(Refused)
-async def refused(_request, e: Refused):
-    """A request a domain module refused: answered exactly like an HTTPException with that status and detail."""
-    return JSONResponse({"detail": e.detail}, status_code=e.status)
+OWN_ROUTES = "That is one of Backlot's own routes, for its own page. An App asks the Kernel: its routes are under /api/kernel/ (GET /api/help says how)."
+# What an App may still ask of Backlot's own routes: a finished file by its name (given only for a Job it may read),
+# the schema and the guide, and an Edit with its undo and redo, read by its Job. An Edit is not yet a Job of its own in
+# the Kernel (ADR 0005), so those four are shared until it is.
+FOR_APPS = re.compile(r"/files/.*|/openapi\.json|/docs.*|/api/help|/llms\.txt|/api/health|/api/jobs/[^/]+(/(edit|undo|redo))?")
 
 
 @app.middleware("http")
-async def name_the_app(request, call_next):
-    """Which App is asking: the X-Backlot-App header, a short name the App gives itself. None means Backlot's own page
-    and commands. The name is not checked against anything (Backlot has no accounts): it keeps each App's Jobs apart."""
-    name = (request.headers.get("x-backlot-app") or OWN).strip().lower()
-    if not APP_NAME.fullmatch(name):
-        return JSONResponse({"detail": "X-Backlot-App is a short name for the app that is asking: lower-case letters, digits, - and _, up to 40."}, status_code=400)
-    mark = asking.set(name)
-    try:
-        return await call_next(request)
-    finally:
-        asking.reset(mark)
+async def own_routes_for_the_page(request, call_next):
+    """Backlot's own routes answer Backlot's own page and commands. A request that names another App is sent to the
+    Kernel's routes, which take it exactly as written, with a sentence saying so."""
+    path = request.url.path
+    named = (request.headers.get("x-backlot-app") or OWN).strip().lower() != OWN
+    if named and path.startswith("/api/") and not path.startswith("/api/kernel/") and not FOR_APPS.fullmatch(path):
+        return JSONResponse({"detail": OWN_ROUTES}, status_code=403)
+    if named and FOR_APPS.fullmatch(path) and path.startswith("/api/jobs/") and path.count("/") == 3 and request.method != "GET":
+        return JSONResponse({"detail": OWN_ROUTES}, status_code=403)
+    return await call_next(request)
 
 
 def settings_of(r):
@@ -54,30 +51,6 @@ def settings_of(r):
     if not kept.get("beats"):  # a clip of one part says nothing of parts: its settings are as they always were
         kept.pop("beats", None)
     return kept
-
-
-def note_of(r):
-    """The asking App's own note for the Jobs of a request, or None. Kept on each Job and given back; never read here."""
-    if r.note is not None and len(json.dumps(r.note)) > NOTE_MAX:
-        raise HTTPException(400, f"The note is too long: keep it under {NOTE_MAX} characters as JSON.")
-    return r.note
-
-
-def job_or_404(job_id, own=False):
-    """A Job the asking App may read by id (its own, or one from before Jobs said who asked). own: only its own, for
-    what changes or removes it. Another App's Job answers as if it were not there."""
-    job = jobs.get(job_id)
-    if not job or not (mine(job) if own else readable(job)):
-        raise HTTPException(404, "No such Job.")
-    return job
-
-
-def hidden_or_404(job_id):
-    """Another App's Job answers as if it were not there. A Job that is truly unknown is left to the caller, which says
-    in its own words why it cannot be used (an Extend or Add sound of nothing is a 400 with a sentence)."""
-    job = jobs.get(job_id)
-    if job and not readable(job):
-        raise HTTPException(404, "No such Job.")
 
 
 # ---------------------------------------------------------------- making images, videos and Director Shots
@@ -90,20 +63,6 @@ def new_image(r: ImageReq):
 @app.post("/api/video")
 def new_video(r: VideoReq):
     return generations.make("video", settings_of(r), r.count, r.workflow.model_dump() if r.workflow else None, r.collections, note_of(r))
-
-
-# ---------------------------------------------------------------- the Kernel's own way in (ADR 0005)
-# A request used exactly as written, for an App that has already worked out its words and pictures. Backlot's own
-# routes above apply its Presets and Elements first and then queue the same kind of Job.
-
-@app.post("/api/kernel/image")
-def kernel_image(r: KernelImage):
-    return generations.submit("image", r.model_dump(exclude={"count", "note"}), r.count, note_of(r))
-
-
-@app.post("/api/kernel/video")
-def kernel_video(r: KernelVideo):
-    return generations.submit("video", r.model_dump(exclude={"count", "note"}), r.count, note_of(r))
 
 
 @app.post("/api/director/plan", deprecated=True)  # the old way to plan one Shot: POST /api/films does it now (ADR 0004)
@@ -521,12 +480,6 @@ def remove_collection(name: str):
 
 
 # ---------------------------------------------------------------- the job list, files, and the studio itself
-
-@app.get("/api/health")
-def health():
-    """Who is answering: the backlot command uses this to tell a running Backlot apart and to find its process."""
-    return {"name": NAME, "pid": os.getpid(), "port": PORT, "test": TEST_MODE}
-
 
 @app.get("/api/options")
 def options():

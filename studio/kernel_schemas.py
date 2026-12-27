@@ -1,0 +1,64 @@
+"""The shape of each request the Kernel's own routes take (kernel_api.py). Nothing here is an App's: no Preset, no
+Collection, no Element."""
+from pydantic import BaseModel
+
+
+class KernelImage(BaseModel):
+    """An image asked of the Kernel: used exactly as written. No Preset is applied and an @Name is only text."""
+    prompt: str
+    model: str = "flux"
+    size: str = "1:1"  # an aspect ratio
+    quality: str = "fast"
+    seed: int = -1
+    refs: list[str] = []  # reference images, each named by what made it: job:<id> or upload:<id> (pictures.py)
+    negative: str = ""  # added to the Model's own negative prompt, never in its place; left out where the Model reads none
+    count: int = 1
+    note: dict | None = None  # the asking App's own data for these Jobs: kept and given back, never read
+
+
+class Beat(BaseModel):
+    prompt: str  # what happens in this part of the clip
+    end_image: str | None = None  # a picture this part should arrive at (an anchor): job:<id>, upload:<id>, or for Backlot's own page a path
+
+
+class KernelVideo(BaseModel):
+    """A video asked of the Kernel: used exactly as written. No Preset is applied and an @Name is only text."""
+    prompt: str
+    model: str = "ltx"
+    size: str = "16:9"
+    res: str = "720p"
+    fps: int = 24
+    quality: str = "draft"
+    seconds: str = "4"
+    seed: int = -1
+    image: str | None = None  # a start frame, named by what made it: job:<id> or upload:<id> (pictures.py)
+    end_image: str | None = None  # named the same way, as is a beat's end_image
+    look_image: str | None = None
+    sound: bool = False  # a clip from a Model with no sound is given a soundtrack once it is done
+    beats: list[Beat] = []
+    negative: str = ""  # as for an image; no video Model reads one yet, so it is left out with a sentence
+    count: int = 1
+    note: dict | None = None
+
+
+class EstimateOne(BaseModel):
+    kind: str  # image, video, director, extend, sound or any other kind of Job
+    settings: dict = {}  # the settings it would be asked with (quality, model, res, seconds, fps and the like)
+
+
+class EstimateReq(BaseModel):
+    requests: list[EstimateOne]  # one or several; the answer has their seconds in the same order
+
+
+class KernelExtend(BaseModel):
+    seconds: float = 4  # seconds to add, 1 to 20
+    prompt: str = ""  # what happens in the added seconds, used as written; empty keeps the source's own prompt
+    seed: int = -1
+    keep_last_frame: bool = False  # also save the longer video's last frame as a picture (the result's "final")
+    note: dict | None = None  # the asking App's own data for this Job: kept and given back, never read
+
+
+class KernelSound(BaseModel):
+    prompt: str = ""  # what should be heard, used as written; empty lets the picture decide
+    seed: int = -1
+    note: dict | None = None

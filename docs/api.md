@@ -26,9 +26,11 @@ you make appears there. Nothing checks the name.
 
 ## Asking the Kernel directly
 
-`POST /api/image` and `POST /api/video` are Backlot's own: they add the Preset you choose to your words and turn an
-`@Name` into one of the Creator's Elements. An App that has already worked out its own words and pictures asks the
-Kernel instead, and they are used exactly as written:
+An App (any program that sends `X-Backlot-App`) asks the Kernel: every route it needs is under `/api/kernel/`. The
+routes in the rest of this guide are Backlot's own, for its own page and for a script that asks with no App name. They
+add the Preset you choose to your words and turn an `@Name` into one of the Creator's Elements. Asked by a named App,
+Backlot's own routes answer 403 with a sentence that points here. The Kernel takes an App's own words and pictures
+exactly as written:
 
 ```bash
 curl -s -X POST http://127.0.0.1:8765/api/kernel/image -H 'content-type: application/json' -H 'X-Backlot-App: yourname' \
@@ -39,14 +41,28 @@ curl -s -X POST http://127.0.0.1:8765/api/kernel/image -H 'content-type: applica
 |---|---|
 | `POST /api/kernel/image` | `prompt`, `model`, `size`, `quality`, `seed`, `refs`, `negative`, `count`, `note` |
 | `POST /api/kernel/video` | `prompt`, `model`, `size`, `res`, `fps`, `quality`, `seconds`, `seed`, `image`, `end_image`, `look_image`, `sound`, `beats`, `negative`, `count`, `note` |
+| `POST /api/kernel/jobs/{id}/extend` | `seconds`, `prompt`, `seed`, `keep_last_frame`, `note`: a finished video made longer |
+| `POST /api/kernel/jobs/{id}/sound` | `prompt`, `seed`, `note`: a soundtrack for a finished video |
+| `POST /api/kernel/upload` | a picture as form field `file`; answers `{"id": "upload:..."}` |
+| `GET /api/kernel/jobs` and `/api/kernel/jobs/{id}` | your own Jobs, and one of them: poll it until `status` is `done`, `failed` or `cancelled` |
+| `GET /api/kernel/jobs/{id}/file` | what the Job made (`?name=` for another of its files, such as a kept last frame) |
+| `POST /api/kernel/jobs/{id}/cancel`, `DELETE /api/kernel/jobs/{id}` | stop one of your Jobs; remove a finished one (`?trash=true` also trashes its files) |
+| `GET /api/kernel/queue` | every App's running and waiting Jobs in order: which App, what kind, how long |
+| `POST /api/kernel/estimate` | how long settings would take, before asking |
+| `GET /api/kernel/options` | the Models on this Mac and what each can do, the sizes, the limits |
+| `GET /api/kernel/health` | who is answering |
 
 - No Preset field is read, and an `@Name` is only text.
 - A picture is named by what made it, never by a path: `job:<id>` for one a Job of yours made (an image, or the last
   frame of a video that kept it), `upload:<id>` for one you uploaded (`POST /api/upload` answers `{"id": "upload:..."}`).
   `refs`, `image`, `end_image`, `look_image` and a beat's `end_image` all take these. You can name only your own, and
   a Job that Backlot's page shared with you.
-- Fetch what a Job made with `GET /api/jobs/{id}/file` (add `?name=` for another of its files, such as an earlier
-  version of an edited picture).
+- A Job is shown as Kernel facts: what was asked, where it stands, what it made. A finished one says in `can`
+  whether it can be made longer or given sound, each with `ok` and, when not, `why`.
+- An Edit of a picture is the one thing an App still asks of Backlot's own routes (`POST /api/jobs/{id}/edit`, `undo`,
+  `redo`, and `GET /api/jobs/{id}` to follow it): in Backlot an Edit becomes a version of its picture, not a Job.
+- `python server.py --kernel` serves the Kernel alone: only these routes, with no page and none of Backlot's own
+  features loaded.
 - `negative` is added to the Model's own negative prompt and never replaces it. `GET /api/options` lists the Models
   that read one (`reads_negative`); for any other it is left out, and the Job's `changes` says so.
 - Everything else is as for any Job: what the Model can take and make, whether it is on this Mac, and the answer, a

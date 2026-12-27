@@ -10,7 +10,8 @@ import time
 
 from . import flux, jobs, kinds, media, pictures, runners
 from .jobs import app_of, current, lock, queue, save_state, update
-from .settings import VIDEO_DIR
+from .errors import Refused
+from .settings import IMAGE_DIR, VIDEO_DIR
 
 
 def run_extend(job):
@@ -57,6 +58,23 @@ def note_frozen(job):
 
 jobs.interrupt_engine = flux.interrupt  # how cancel() stops a Job that is in ComfyUI (an image, or a Wan video)
 cancel = jobs.cancel  # the old name
+
+
+def remove(job, trash=False):
+    """Take a finished Job off the list. With trash, what it made goes to the Trash: its picture or video and the
+    video's log, earlier versions of a picture, and a last frame it kept."""
+    if trash:
+        result = job.get("result") or {}
+        if any(pictures.waiting_on(IMAGE_DIR / f) for f in pictures.files_of(job)):
+            raise Refused(400, "Something in the queue starts from this picture. Delete it once that has finished.")
+        made = {result.get("file"), (result.get("final") or {}).get("file")} | {v.get("file") for v in job.get("versions") or []}
+        for name in (n for n in made if n):
+            for folder in (IMAGE_DIR, VIDEO_DIR):
+                runners.move_to_trash(folder / name)
+            runners.move_to_trash(VIDEO_DIR / (name + ".log"))
+    with lock:
+        jobs.jobs.pop(job["id"], None)
+    save_state()
 
 
 def start_worker():

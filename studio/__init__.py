@@ -15,6 +15,8 @@ runners                                which runner each of the Kernel's kinds u
 extend, sound                          checking an Extend or an Add sound against its source
 llm                                    asking the planner a question
 kernel                                 the Kernel's start: its five kinds, the worker, Quit
+submit                                 the Kernel's way in for an image or a video: a request used exactly as written
+kernel_schemas, kernel_api, guard      the Kernel's own routes, all under /api/kernel/, and who may reach the server
 
 Backlot's own App is built on it:
 
@@ -27,8 +29,7 @@ films, generations                     images and videos the Creator asks for (g
 nextsteps                              what can be done with a finished Generation, asked of the modules above
 pipeline                               the App joins the Kernel: adds its kinds, loads what listens for a Job ending
 
-Still serving both, until step 5 tells them apart:
-
-schemas                                the shape of each request the API takes
-api, guide, guard                      the FastAPI app and its routes, which parse a request and call the above
+schemas                                the shape of each request Backlot's own routes take
+api, guide                             Backlot's own routes and the page, added to the Kernel's app. They answer its own
+                                       page; an App is sent to the Kernel's (an Edit is still shared: ADR 0005)
 """

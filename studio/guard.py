@@ -11,13 +11,14 @@ A script, curl or the backlot command sends none of the browser headers and the 
 BACKLOT_ALLOWED_HOSTS adds names, comma separated, for a Creator who reaches Backlot another way on purpose (a
 forwarded port, a reverse proxy): "studio.lan:8765,studio.lan".
 
-api.py imports this module last, so the check joins the same app.
+The check joins the Kernel's app (kernel_api.py), which Backlot's own routes are added to: api.py imports this module
+last, and so does a server of the Kernel alone.
 """
 import os
 
 from fastapi.responses import JSONResponse
 
-from .api import app
+from .kernel_api import app
 from .settings import PORT
 
 LOCAL_NAMES = ("127.0.0.1", "localhost", "[::1]")
