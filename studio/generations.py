@@ -44,7 +44,7 @@ def check_beats(params):
     return out
 
 
-def make(kind, settings, count=1, workflow=None, collections=None):
+def make(kind, settings, count=1, workflow=None, collections=None, note=None):
     """Queue count Generations of one image or video request and return their Jobs. settings: the request's own fields
     (prompt, size, quality, model, seed and the rest of ImageReq or VideoReq). A fixed seed counts up from the given one.
     Raises Refused (HTTP 400) with a plain sentence for a request that cannot run; a Job that was changed to make it
@@ -70,5 +70,5 @@ def make(kind, settings, count=1, workflow=None, collections=None):
     if kind == "video":
         params["beats"] = check_beats(params)
     run, seed = resolve(kind, params), params.get("seed", -1)
-    return [library.filed(enqueue(kind, params, seed + i if seed >= 0 else -1, run, workflow=workflow, changes=changes), collections)
+    return [library.filed(enqueue(kind, params, seed + i if seed >= 0 else -1, run, workflow=workflow, changes=changes, note=note), collections)
             for i in range(count)]

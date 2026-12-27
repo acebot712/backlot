@@ -1,8 +1,10 @@
 """The Job store: every Job by id, the queue, saving to jobs.json, and the worker loop that runs Jobs one at a time.
 The worker keeps Jobs for the model that is already loaded together (next_job), so models are loaded less often."""
+import contextvars
 import json
 import os
 import random
+import re
 import signal
 import subprocess
 import sys
@@ -14,6 +16,30 @@ import uuid
 from . import estimates, models
 from .settings import STATE_FILE, TEST_MODE
 from .storage import write_json
+
+# An App is a program that asks for Jobs: Backlot's own page and features, or another such as Parlor (CONTEXT.md).
+# Every Job says which App asked for it. Nothing checks the name: Backlot has no accounts (ADR 0001), so it only keeps
+# each App's Jobs apart. `asking` is the App of the request being answered; work Backlot starts for itself is its own.
+OWN = "backlot"
+APP_NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
+NOTE_MAX = 2000  # characters of an App's own note on a Job, as JSON
+asking = contextvars.ContextVar("asking", default=OWN)
+
+
+def app_of(job):
+    return job.get("app") or OWN
+
+
+def mine(job, app=None):
+    """Whether this Job is the App's own (the asking App's when none is named)."""
+    return app_of(job) == (app or asking.get())
+
+
+def readable(job, app=None):
+    """Whether the App may read this Job by its id: its own, or one made before Jobs said who asked ("shared": any App
+    may read those, since nothing recorded whose they were, and an App that made them still needs them)."""
+    return mine(job, app) or bool(job.get("shared"))
+
 
 lock = threading.Lock()
 jobs: dict[str, dict] = {}
@@ -35,6 +61,8 @@ def load_state():
         if j["status"] in ("queued", "running"):
             j["status"] = "failed"
             j["error"] = "Interrupted: the studio was restarted."
+        if "app" not in j:  # from before Jobs said who asked: kept as Backlot's own, and readable by any App
+            j["app"], j["shared"] = OWN, True
         jobs[j["id"]] = j
 
 
@@ -44,13 +72,15 @@ def update(job_id, **kw):
     save_state()
 
 
-def enqueue(kind, params, seed, run=None, front=False, workflow=None, changes=None):
+def enqueue(kind, params, seed, run=None, front=False, workflow=None, changes=None, note=None):
     """Queue a Job. workflow ({"id", "name", "step", "group", "total", "plan"}) marks it as one step of a workflow (see
     workflows). changes: sentences saying what was changed to make the request runnable. A Job whose Model is not on this Mac is refused here, before it is queued (models.py)."""
     models.require(kind, params)
     job_id = uuid.uuid4().hex
-    job = {"id": job_id, "type": kind, "params": params, "status": "queued", "created": time.time(),
+    job = {"id": job_id, "app": asking.get(), "type": kind, "params": params, "status": "queued", "created": time.time(),
            "seed": seed if seed >= 0 else random.randint(0, 2**31 - 1), "progress": 0.0, "stage": "Queued"}
+    if note is not None:  # the asking App's own data: kept and given back, never read here
+        job["note"] = note
     if run:
         job["run"] = run
     if workflow:
@@ -85,10 +115,13 @@ def on_ended(listener):
 def announce(job):
     """Tell every listener that this Job ended. One that raises is logged and does not stop the rest, or change the Job."""
     for listener in list(ended):
+        mark = asking.set(app_of(job))  # a Job queued because this one ended (its sound, a Film's next step) is the same App's
         try:
             listener(job)
         except Exception:  # noqa: BLE001 - an owner's fault must not hide the Job's own outcome
             print(f"A listener failed for {job.get('type')} Job {job.get('id')}:\n{traceback.format_exc()}", file=sys.stderr, flush=True)
+        finally:
+            asking.reset(mark)
 
 
 interrupt_engine = None  # stops what the image engine is making; pipeline.py sets it (the queue does not know ComfyUI)
@@ -132,7 +165,7 @@ def workflows():
     "running", "queued", "failed", "cancelled"} in the order they first appear."""
     statuses = ("done", "running", "queued", "failed", "cancelled")
     with lock:
-        marked = sorted((j for j in jobs.values() if j.get("workflow")), key=lambda j: j["created"])
+        marked = sorted((j for j in jobs.values() if j.get("workflow") and mine(j)), key=lambda j: j["created"])  # the asking App's own
         found = {}
         for j in marked:
             w = j["workflow"]
@@ -244,6 +277,20 @@ def next_job():
     return queue.pop(pick)
 
 
+KIND_WORDS = {"image": "an image", "video": "a video", "extend": "a longer video", "sound": "sound for a video", "assemble": "a join"}
+
+
+def line():
+    """Everything running or waiting, from every App, in the order it will run (call with the lock held): what the
+    Queue shows. Each is {"id", "app", "type", "what", "status", "expected", "started", "progress"} and nothing of what
+    was asked for: an App sees that another App's Job is ahead of its own, and how long it will take, not what it is."""
+    ids = [jid for jid in ([current.get("id")] if current.get("id") else []) if jobs.get(jid, {}).get("status") == "running"] + planned_order()
+    seconds = expected(ids)
+    return [{"id": jid, "app": app_of(jobs[jid]), "type": jobs[jid]["type"], "what": KIND_WORDS.get(jobs[jid]["type"], "a step"),
+             "status": jobs[jid]["status"], "expected": max(1, round(seconds[jid])), "started": jobs[jid].get("started"),
+             "progress": jobs[jid].get("progress") or 0.0} for jid in ids]
+
+
 def planned_order():
     """The waiting Jobs' ids in the order they are expected to run, if nothing else is asked for: next_job played
     forward without changing anything (call with the lock held). The page shows places and waits from it."""
@@ -281,6 +328,7 @@ def worker(runners):
         last_engine["name"] = engine(job)
         update(job_id, status="running", started=time.time(), stage="Starting", progress=0.0)
         awake = keep_awake()
+        mark = asking.set(app_of(job))  # anything this Job queues while it runs is the same App's
         try:
             result = runners[job["type"]](job)
             update(job_id, status="done", finished=time.time(), result=result, progress=1.0, stage="Done")
@@ -288,6 +336,7 @@ def worker(runners):
             update(job_id, status="cancelled" if job.get("cancel") else "failed",
                    finished=time.time(), error=str(e)[:2000])
         finally:
+            asking.reset(mark)
             current["id"] = None
             if awake:
                 awake.terminate()

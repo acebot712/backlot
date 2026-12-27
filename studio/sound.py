@@ -126,4 +126,4 @@ def clip_ended(job):
     if models.can("video", p.get("model"))["sound"] or unavailable(job):
         return
     from . import library  # library reads Films, which read this module
-    library.filed(enqueue("sound", sound_params(job["id"], ""), -1), job.get("collections"))
+    library.filed(enqueue("sound", sound_params(job["id"], ""), -1), library.facts(job["id"])["collections"])

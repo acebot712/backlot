@@ -39,6 +39,7 @@ class ImageReq(Presets):
     edit_of: str | None = None  # job id of the image being edited (its current version is ref 0)
     workflow: Workflow | None = None
     collections: list[str] = []  # Collections the new Generation goes into as it is queued
+    note: dict | None = None  # the asking App's own data for this Job: kept and given back, never read by Backlot
 
 
 class Beat(BaseModel):
@@ -63,6 +64,7 @@ class VideoReq(Presets):
     beats: list[Beat] = []  # more parts, each `seconds` long and starting on the last frame of the part before (Wan 2.2 and DaSiWa)
     workflow: Workflow | None = None
     collections: list[str] = []  # Collections the new Generation goes into as it is queued
+    note: dict | None = None  # the asking App's own data for this Job: kept and given back, never read by Backlot
 
 
 class DirectorReq(Presets):
@@ -82,6 +84,7 @@ class RenderReq(DirectorReq):
     plan: dict
     workflow: Workflow | None = None
     collections: list[str] = []  # Collections the new Generation goes into as it is queued
+    note: dict | None = None  # the asking App's own data for this Job: kept and given back, never read by Backlot
     retry_of: str | None = None  # a failed or cancelled director job: frames it finished are reused when still valid
 
 

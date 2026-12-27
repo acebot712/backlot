@@ -1,4 +1,5 @@
 """The HTTP API and the page: thin routes that take a request (its shape is in schemas.py) and call the domain modules."""
+import json
 import os
 import subprocess
 import threading
@@ -12,6 +13,7 @@ from .errors import Refused
 from .extend import extend_estimate, extend_params
 from .sound import sound_params
 from .flux import comfy_up
+from .jobs import APP_NAME, NOTE_MAX, OWN, asking, line, mine, readable
 from .jobs import cancel as cancel_job
 from .jobs import enqueue, expected, jobs, lock, planned_order, update, workflows
 from .outline import MAX_SECONDS, MIN_SECONDS
@@ -31,15 +33,38 @@ async def refused(_request, e: Refused):
     return JSONResponse({"detail": e.detail}, status_code=e.status)
 
 
+@app.middleware("http")
+async def name_the_app(request, call_next):
+    """Which App is asking: the X-Backlot-App header, a short name the App gives itself. None means Backlot's own page
+    and commands. The name is not checked against anything (Backlot has no accounts): it keeps each App's Jobs apart."""
+    name = (request.headers.get("x-backlot-app") or OWN).strip().lower()
+    if not APP_NAME.fullmatch(name):
+        return JSONResponse({"detail": "X-Backlot-App is a short name for the app that is asking: lower-case letters, digits, - and _, up to 40."}, status_code=400)
+    mark = asking.set(name)
+    try:
+        return await call_next(request)
+    finally:
+        asking.reset(mark)
+
+
 def settings_of(r):
     """The settings of one image or video request, as a Job keeps them."""
-    return r.model_dump(exclude={"count", "workflow", "collections"})
+    return r.model_dump(exclude={"count", "workflow", "collections", "note"})
 
 
-def job_or_404(job_id):
+def note_of(r):
+    """The asking App's own note for the Jobs of a request, or None. Kept on each Job and given back; never read here."""
+    if r.note is not None and len(json.dumps(r.note)) > NOTE_MAX:
+        raise HTTPException(400, f"The note is too long: keep it under {NOTE_MAX} characters as JSON.")
+    return r.note
+
+
+def job_or_404(job_id, own=False):
+    """A Job the asking App may read by id (its own, or one from before Jobs said who asked). own: only its own, for
+    what changes or removes it. Another App's Job answers as if it were not there."""
     job = jobs.get(job_id)
-    if not job:
-        raise HTTPException(404)
+    if not job or not (mine(job) if own else readable(job)):
+        raise HTTPException(404, "No such Job.")
     return job
 
 
@@ -47,12 +72,12 @@ def job_or_404(job_id):
 
 @app.post("/api/image")
 def new_image(r: ImageReq):
-    return generations.make("image", settings_of(r), r.count, r.workflow.model_dump() if r.workflow else None, r.collections)
+    return generations.make("image", settings_of(r), r.count, r.workflow.model_dump() if r.workflow else None, r.collections, note_of(r))
 
 
 @app.post("/api/video")
 def new_video(r: VideoReq):
-    return generations.make("video", settings_of(r), r.count, r.workflow.model_dump() if r.workflow else None, r.collections)
+    return generations.make("video", settings_of(r), r.count, r.workflow.model_dump() if r.workflow else None, r.collections, note_of(r))
 
 
 @app.post("/api/director/plan", deprecated=True)  # the old way to plan one Shot: POST /api/films does it now (ADR 0004)
@@ -94,7 +119,7 @@ def enhance(r: EnhanceReq):
 @app.get("/api/jobs/{job_id}/recipe")
 def get_recipe(job_id: str):
     """The Recipe of a finished image, video or Director Shot, as plain text."""
-    job = jobs.get(job_id)
+    job = jobs.get(job_id) if jobs.get(job_id) and readable(jobs[job_id]) else None
     if not job:
         raise HTTPException(404, "No such Generation.")
     if recipes.cannot_copy(job):
@@ -314,17 +339,20 @@ def delete_scene(scene_id: str, trash_shots: bool = False, trash_assemblies: boo
 @app.post("/api/jobs/{job_id}/edit")
 def edit(job_id: str, r: EditReq):
     """Queue an AI edit of an image result. The result becomes the next version of the same card."""
+    job_or_404(job_id)
     return edits.queue_edit(job_id, r.instruction, r.quality, r.mask, r.model, r.strength)
 
 
 @app.post("/api/jobs/{job_id}/undo")
 def undo(job_id: str):
+    job_or_404(job_id)
     edits.undo(job_id)
     return {"ok": True}
 
 
 @app.post("/api/jobs/{job_id}/redo")
 def redo(job_id: str):
+    job_or_404(job_id)
     edits.redo(job_id)
     return {"ok": True}
 
@@ -332,6 +360,7 @@ def redo(job_id: str):
 @app.post("/api/jobs/{job_id}/extend/estimate")
 def extend_estimate_api(job_id: str, r: ExtendReq):
     """Rough time for an Extend, shown before it runs. Same shape as /api/director/estimate."""
+    job_or_404(job_id)
     return extend_estimate(extend_params(job_id, r.seconds, r.prompt))
 
 
@@ -339,7 +368,8 @@ def extend_estimate_api(job_id: str, r: ExtendReq):
 def extend(job_id: str, r: ExtendReq):
     """Queue an Extend of a finished video. The result is a new Generation in the source's Collections; the source is
     not changed."""
-    return library.filed(enqueue("extend", extend_params(job_id, r.seconds, r.prompt), r.seed), (jobs.get(job_id) or {}).get("collections"))
+    job_or_404(job_id)
+    return library.filed(enqueue("extend", extend_params(job_id, r.seconds, r.prompt), r.seed), library.facts(job_id)["collections"])
 
 
 @app.post("/api/jobs/{job_id}/sound")
@@ -347,7 +377,8 @@ def add_sound(job_id: str, r: SoundReq):
     """Queue Add sound for a finished video clip: MMAudio makes a soundtrack from the picture, steered by the prompt when
     one is given. The result is a new Generation in the source's Collections with the same picture; the source is not
     changed. Sound effects and ambience only: it does not make speech that can be understood."""
-    return library.filed(enqueue("sound", sound_params(job_id, r.prompt), r.seed), (jobs.get(job_id) or {}).get("collections"))
+    job_or_404(job_id)
+    return library.filed(enqueue("sound", sound_params(job_id, r.prompt), r.seed), library.facts(job_id)["collections"])
 
 
 # ---------------------------------------------------------------- the Library: Uploads, Elements, likes, Collections
@@ -412,18 +443,15 @@ def delete_element(eid: str):
 
 @app.post("/api/jobs/{job_id}/like")
 def like(job_id: str):
-    job = job_or_404(job_id)
-    update(job_id, liked=not job.get("liked"))
-    return {"liked": jobs[job_id]["liked"]}
+    job_or_404(job_id, own=True)  # only what is in this App's Library
+    return {"liked": library.note(job_id, liked=not library.facts(job_id)["liked"])["liked"]}
 
 
 @app.post("/api/jobs/{job_id}/collections")
 def set_collections(job_id: str, r: CollectionsReq):
     """Set the collections (folders) a result belongs to. Collections exist while any result is in them."""
-    job_or_404(job_id)
-    names = library.collection_names(r.names)
-    update(job_id, collections=names)
-    return {"collections": names}
+    job_or_404(job_id, own=True)
+    return {"collections": library.note(job_id, collections=library.collection_names(r.names))["collections"]}
 
 
 def _collection(name):
@@ -493,27 +521,43 @@ def estimate(r: EstimateReq):
 
 @app.get("/api/jobs")
 def list_jobs():
-    with lock:
-        data = [dict(j, made_by=nextsteps.made_by(j)) for j in sorted(jobs.values(), key=lambda j: j["created"], reverse=True)]
+    with lock:  # the asking App's own Jobs, each with what the Library knows of it
+        data = [dict(j, made_by=nextsteps.made_by(j), **library.facts(j["id"]))
+                for j in sorted((j for j in jobs.values() if mine(j)), key=lambda j: j["created"], reverse=True)]
         # how long each waiting or running Job is expected to take: the figures the queue orders by, for the page to show
         for j, seconds in zip([j for j in data if j["status"] in ("queued", "running")],
                               expected([j["id"] for j in data if j["status"] in ("queued", "running")]).values()):
             j["expected"] = max(1, round(seconds))
         order = planned_order()  # the waiting Jobs in the order they will run: the shortest first (jobs._pick)
-    return {"jobs": data, "queue": order, "workflows": workflows(), "comfy": comfy_up(), "memory": media.memory_tight()}
+        whole = line()  # every App's running and waiting Jobs, in order: the Queue shows the others' as a line each
+    return {"jobs": data, "queue": order, "line": whole, "workflows": workflows(), "comfy": comfy_up(), "memory": media.memory_tight()}
+
+
+@app.get("/api/queue")
+def queue_line():
+    """Everything running or waiting, from every App, in the order it will run: {"line": [{"id", "app", "type", "what",
+    "status", "expected", "started", "progress"}]}. It says which App each Job is and how long it should take, and
+    nothing of what was asked for."""
+    with lock:
+        return {"line": line()}
 
 
 @app.post("/api/jobs/{job_id}/cancel")
 def cancel(job_id: str):
-    cancel_job(job_or_404(job_id))
+    """Cancel one of the asking App's own Jobs. Backlot's own page can also cancel another App's Job that is still
+    waiting, since the Queue is the Creator's; it cannot stop one that is running, or remove what another App made."""
+    job = jobs.get(job_id)
+    if not job or not (mine(job) or (asking.get() == OWN and job["status"] == "queued")):
+        raise HTTPException(404, "No such Job.")
+    cancel_job(job)
     return {"ok": True}
 
 
 @app.delete("/api/jobs/{job_id}")
 def remove(job_id: str, trash: bool = False):
     """Remove a finished job from the list; with trash=true also move its file(s) to the Trash."""
-    job = jobs.get(job_id)
-    if not job or job["status"] in ("queued", "running"):
+    job = job_or_404(job_id, own=True)
+    if job["status"] in ("queued", "running"):
         raise HTTPException(400, "Only finished jobs can be deleted.")
     library.delete_job(job_id, trash)
     return {"ok": True}
@@ -539,7 +583,7 @@ def video_file(name: str, download: bool = False):
 @app.post("/api/reveal/{job_id}")
 def reveal(job_id: str):
     job = jobs.get(job_id)
-    if not job or not job.get("result") or job["type"] == "plan":
+    if not job or not mine(job) or not job.get("result") or job["type"] == "plan":
         raise HTTPException(404)
     folder = IMAGE_DIR if job["type"] == "image" else VIDEO_DIR
     subprocess.Popen(["open", "-R", str(folder / job["result"]["file"])])
@@ -549,7 +593,7 @@ def reveal(job_id: str):
 @app.get("/api/image-path/{job_id}")
 def image_path(job_id: str):
     job = jobs.get(job_id)
-    if not job or job["type"] != "image" or not job.get("result"):
+    if not job or not readable(job) or job["type"] != "image" or not job.get("result"):
         raise HTTPException(404)
     return {"path": str(IMAGE_DIR / job["result"]["file"])}
 

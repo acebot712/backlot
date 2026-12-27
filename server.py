@@ -6,12 +6,13 @@ worker and serves the API.
 """
 import uvicorn
 
-from studio import elements, films, jobs, pipeline, scenes
+from studio import elements, films, jobs, library, pipeline, scenes
 from studio.api import app
 from studio.settings import PORT
 
 if __name__ == "__main__":
     jobs.load_state()
+    library.load_shelf()  # after the Jobs: the first time, their likes and Collections move to the Library's own file
     elements.load_elements()
     scenes.load_scenes()
     films.load_films()

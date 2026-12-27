@@ -1,0 +1,144 @@
+"""Tests for the Kernel's HTTP interface as an App sees it: which App a Job is, what each App can list, read, cancel and
+remove, the queue every App sees, the Library's own facts, and the one-time move of those facts off the Jobs.
+A test-mode server of its own (stand-ins, its own state folder and port): nothing real is read or rendered.
+
+Run on its own: uv run python kernel_test.py
+"""
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+APP = Path(__file__).resolve().parent
+sys.path.insert(0, str(APP))
+from checks import check, main  # noqa: E402
+
+PORT = 8771
+
+
+def call(method, path, body=None, app=None, port=PORT):
+    headers = {"content-type": "application/json", **({"X-Backlot-App": app} if app else {})}
+    r = urllib.request.Request(f"http://127.0.0.1:{port}{path}", json.dumps(body).encode() if body is not None else None, headers, method=method)
+    try:
+        with urllib.request.urlopen(r, timeout=30) as f:
+            return f.status, json.load(f)
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"{}")
+
+
+def serve(state):
+    env = dict(os.environ, STUDIO_TEST="1", STUDIO_TEST_DIR=str(state), STUDIO_TEST_PORT=str(PORT))
+    proc = subprocess.Popen([sys.executable, str(APP / "server.py")], cwd=APP, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    for _ in range(100):
+        try:
+            if call("GET", "/api/health")[0] == 200:
+                return proc
+        except (urllib.error.URLError, OSError):
+            time.sleep(0.1)
+    proc.kill()
+    raise RuntimeError("the test server did not start: " + proc.stderr.read().decode()[-400:])
+
+
+def done(job_id, app=None):
+    for _ in range(200):
+        status, job = call("GET", f"/api/jobs/{job_id}", app=app)
+        if status != 200 or job["status"] not in ("queued", "running"):
+            return job
+        time.sleep(0.05)
+    return job
+
+
+def run():
+    r = []
+    state = Path(tempfile.mkdtemp(prefix="backlot-kernel-"))
+    # a Job store from before Jobs said who asked: one liked and filed, one plain
+    old = [{"id": "old1", "type": "image", "status": "done", "created": 1, "seed": 1, "progress": 1.0, "stage": "Done", "liked": True,
+            "collections": ["Trips"], "params": {"prompt": "a", "model": "flux", "size": "1:1", "quality": "fast"}, "result": {"kind": "image", "file": "x.png", "url": "/files/images/x.png"}},
+           {"id": "old2", "type": "image", "status": "done", "created": 2, "seed": 1, "progress": 1.0, "stage": "Done",
+            "params": {"prompt": "b", "model": "flux", "size": "1:1", "quality": "fast"}, "result": {"kind": "image", "file": "y.png", "url": "/files/images/y.png"}}]
+    proc = serve(state)   # the first start writes the test config and its folders
+    proc.terminate(); proc.wait()
+    store = next(state.rglob("jobs.json"), None) or state / "library" / "jobs.json"
+    store.parent.mkdir(parents=True, exist_ok=True)
+    store.write_text(json.dumps(old))
+    (store.parent / "library.json").unlink(missing_ok=True)
+    proc = serve(state)
+    try:
+        # ---- the one-time move
+        mine = call("GET", "/api/jobs")[1]["jobs"]
+        by = {j["id"]: j for j in mine}
+        kept = json.loads(store.read_text())
+        r.append(check("kernel: Jobs from before are Backlot's own, and their likes and Collections are still shown",
+                       by["old1"]["app"] == "backlot" and by["old1"]["liked"] is True and by["old1"]["collections"] == ["Trips"]
+                       and by["old2"]["liked"] is False and by["old2"]["collections"] == []))
+        r.append(check("kernel: those facts moved to the Library's own file, off the Job store, and the store as it was is kept beside it",
+                       all("liked" not in j and "collections" not in j for j in kept)
+                       and json.loads((store.parent / "library.json").read_text()) == {"old1": {"liked": True, "collections": ["Trips"]}}
+                       and json.loads((store.parent / "jobs.json.before-apps").read_text()) == old))
+        r.append(check("kernel: a Job from before can be read by id by any App, since nothing recorded whose it was",
+                       call("GET", "/api/jobs/old2", app="parlor")[0] == 200 and "old2" not in [j["id"] for j in call("GET", "/api/jobs", app="parlor")[1]["jobs"]]))
+
+        # ---- whose a new Job is
+        ask = {"prompt": "a red door", "model": "flux", "size": "1:1", "quality": "fast"}
+        b = call("POST", "/api/image", ask)[1][0]
+        p = call("POST", "/api/image", dict(ask, note={"media": 41}, collections=["Mira"]), app="parlor")[1][0]
+        r.append(check("kernel: a Job says which App asked, and a request that names none is Backlot's own",
+                       b["app"] == "backlot" and p["app"] == "parlor"))
+        r.append(check("kernel: an App's note is kept on its Job and given back untouched", done(p["id"], "parlor").get("note") == {"media": 41}))
+        r.append(check("kernel: a name that is not a short plain word is refused with what it should be",
+                       call("GET", "/api/jobs", app="Not A Name!")[0] == 400 and "short name" in call("GET", "/api/jobs", app="Not A Name!")[1]["detail"]))
+        done(b["id"])
+        seen = lambda app: [j["id"] for j in call("GET", "/api/jobs", app=app)[1]["jobs"]]
+        r.append(check("kernel: each App lists only its own Jobs",
+                       b["id"] in seen(None) and p["id"] not in seen(None) and seen("parlor") == [p["id"]] and seen("other") == []))
+        r.append(check("kernel: another App's Job cannot be read, edited, liked, filed, removed or found by path: it is not there",
+                       [call(m, f"/api/jobs/{p['id']}{tail}", body)[0] for m, tail, body in (
+                           ("GET", "", None), ("POST", "/edit", {"instruction": "x"}), ("POST", "/like", {}), ("POST", "/collections", {"names": ["A"]}),
+                           ("DELETE", "", None))] == [404] * 5 and call("GET", f"/api/image-path/{p['id']}")[0] == 404
+                       and call("GET", f"/api/image-path/{p['id']}", app="parlor")[0] == 200))
+        r.append(check("kernel: another App's Job is not in Backlot's Library, whatever Collections it asked for",
+                       call("GET", f"/api/jobs/{p['id']}", app="parlor")[1]["collections"] == []))
+
+        # ---- the Library's own facts
+        r.append(check("kernel: liking and filing a Job are the Library's, and show on the Job when it is read",
+                       call("POST", f"/api/jobs/{b['id']}/like", {})[1] == {"liked": True}
+                       and call("POST", f"/api/jobs/{b['id']}/collections", {"names": ["Doors", "doors", " "]})[1] == {"collections": ["Doors"]}
+                       and call("GET", f"/api/jobs/{b['id']}")[1]["collections"] == ["Doors"] and call("GET", f"/api/jobs/{b['id']}")[1]["liked"] is True
+                       and "liked" not in next(j for j in json.loads(store.read_text()) if j["id"] == b["id"])))
+        r.append(check("kernel: renaming a Collection renames it in the Library's file, and removing a Job forgets its facts",
+                       call("POST", "/api/collections/rename", {"name": "Doors", "to": "Gates"})[1]["changed"] == 1
+                       and call("GET", f"/api/jobs/{b['id']}")[1]["collections"] == ["Gates"]
+                       and call("DELETE", f"/api/jobs/{b['id']}")[0] == 200 and b["id"] not in json.loads((store.parent / "library.json").read_text())))
+
+        # ---- the queue every App sees
+        held = [call("POST", "/api/video", {"prompt": "waves", "seconds": "4"}, app=a)[1][0] for a in ("parlor", "parlor", None)]
+        line = call("GET", "/api/queue", app="other")[1]["line"]
+        ours = [x for x in line if x["id"] in [h["id"] for h in held]]
+        r.append(check("kernel: the queue shows every App's running and waiting Jobs in order, as which App, what kind and how long",
+                       all(set(x) == {"id", "app", "type", "what", "status", "expected", "started", "progress"} for x in line)
+                       and {x["app"] for x in ours} <= {"parlor", "backlot"} and all(x["what"] == "a video" and x["expected"] >= 1 for x in ours)))
+        r.append(check("kernel: and nothing of what was asked for", "waves" not in json.dumps(line)))
+        r.append(check("kernel: Backlot's own Job list carries the same line for its page", "line" in call("GET", "/api/jobs")[1]))
+        waiting = next((h for h in held[:2] if call("GET", f"/api/jobs/{h['id']}", app="parlor")[1]["status"] == "queued"), None)
+        if waiting:
+            r.append(check("kernel: another App cannot cancel a Job that is not its own, but Backlot's own page can while it waits",
+                           call("POST", f"/api/jobs/{waiting['id']}/cancel", {}, app="other")[0] == 404
+                           and call("POST", f"/api/jobs/{waiting['id']}/cancel", {})[0] == 200
+                           and call("GET", f"/api/jobs/{waiting['id']}", app="parlor")[1]["status"] == "cancelled"))
+        for h in held:
+            done(h["id"], h["app"])
+        r.append(check("kernel: a finished Job of another App cannot be cancelled or removed by Backlot's page",
+                       call("POST", f"/api/jobs/{held[1]['id']}/cancel", {})[0] == 404 and call("DELETE", f"/api/jobs/{held[1]['id']}")[0] == 404))
+        r.append(check("kernel: an App removes its own finished Job", call("DELETE", f"/api/jobs/{held[1]['id']}", app="parlor")[0] == 200))
+    finally:
+        proc.terminate(); proc.wait()
+    return r
+
+
+if __name__ == "__main__":
+    main(run)

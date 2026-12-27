@@ -16,6 +16,9 @@ export async function refresh() {
   try { data = await api('/api/jobs'); } catch { return; }
   store.comfy = data.comfy;
   store.queueOrder = data.queue || null;   // the waiting Jobs in the order they will run (shortest first)
+  // other Apps' running and waiting Jobs (Parlor's, say): which App, what kind and how long, never what was asked for.
+  // They are shaped like Jobs so the Queue can place them and count their time, and they are kept out of store.jobs.
+  store.others = (data.line || []).filter(x => x.app !== 'backlot').map(x => ({ ...x, other: true, params: {}, created: 0 }));
   store.memory = data.memory || null;
   setJobs(data.jobs);
   store.workflows = data.workflows || [];

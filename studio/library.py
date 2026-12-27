@@ -1,5 +1,11 @@
-"""The Library's files: Uploads, painted masks, Collections and removing Generations (optionally to the Trash)."""
+"""The Library's files: Uploads, painted masks, Collections and removing Generations (optionally to the Trash).
+
+What the Library knows of a Generation is its own: whether the Creator liked it and which Collections it is in, kept by
+Job id in library.json beside the Job store. They were fields on the Job itself until Jobs said which App asked for
+them (ADR 0005): a Job is the Kernel's record, and these are Backlot's. Only Backlot's own Jobs are in its Library.
+"""
 import base64
+import json
 import shutil
 import urllib.parse
 import uuid
@@ -8,9 +14,59 @@ from pathlib import Path
 from . import films, media
 from .director import is_continue
 from .errors import Refused
-from .jobs import jobs, lock, save_state
+from .jobs import OWN, app_of, jobs, lock, save_state
 from .runners import move_to_trash
-from .settings import IMAGE_DIR, UPLOAD_DIR, VIDEO_DIR
+from .settings import IMAGE_DIR, STATE_FILE, UPLOAD_DIR, VIDEO_DIR
+from .storage import write_json
+
+SHELF_FILE = STATE_FILE.with_name("library.json")
+BEFORE_APPS = STATE_FILE.with_name(STATE_FILE.name + ".before-apps")  # the Job store as it was, kept once, before the facts moved
+shelf: dict[str, dict] = {}  # Job id -> {"liked": bool, "collections": [names]}; a Job with neither is not in it
+
+
+def save_shelf():
+    with lock:
+        data = json.dumps(shelf, indent=1)
+    write_json(SHELF_FILE, data)
+
+
+def load_shelf():
+    """Read the Library's own facts. The first time, they are still on the Jobs: each Job's liked and collections move
+    here, and the Job store is copied aside first, as it was. Call after jobs.load_state()."""
+    shelf.clear()
+    if SHELF_FILE.exists():
+        shelf.update(json.loads(SHELF_FILE.read_text()))
+    carried = [j for j in jobs.values() if "liked" in j or "collections" in j]
+    if not carried:
+        return 0
+    if STATE_FILE.exists() and not BEFORE_APPS.exists():
+        shutil.copyfile(STATE_FILE, BEFORE_APPS)
+    with lock:
+        for j in carried:
+            liked, names = bool(j.pop("liked", False)), collection_names(j.pop("collections", None) or [])
+            if liked or names:
+                shelf[j["id"]] = {"liked": liked, "collections": names}
+    save_shelf()
+    save_state()
+    return len(carried)
+
+
+def facts(job_id):
+    """What the Library knows of a Generation: {"liked", "collections"}."""
+    got = shelf.get(job_id) or {}
+    return {"liked": bool(got.get("liked")), "collections": list(got.get("collections") or [])}
+
+
+def note(job_id, **change):
+    """Change what the Library knows of a Generation (liked, collections) and save; one with nothing left is forgotten."""
+    with lock:
+        got = dict(facts(job_id), **change)
+        if got["liked"] or got["collections"]:
+            shelf[job_id] = got
+        else:
+            shelf.pop(job_id, None)
+    save_shelf()
+    return got
 
 
 def local_url(path):
@@ -94,10 +150,8 @@ def save_mask(data_url):
 def filed(job, names):
     """Put a Job just queued into Collections (none: left as it is); returns the Job."""
     names = collection_names(names or [])
-    if names:
-        with lock:
-            job["collections"] = names
-        save_state()
+    if names and app_of(job) == OWN:  # another App's Job is not in Backlot's Library
+        note(job["id"], collections=names)
     return job
 
 
@@ -126,13 +180,15 @@ def rename_collection(old, new=""):
     Scenes carry Collections too: scenes.rename_collection does the same for them."""
     changed = 0
     with lock:
-        for j in jobs.values():
-            names = j.get("collections") or []
+        for jid, got in list(shelf.items()):
+            names = got.get("collections") or []
             if any(n.lower() == old.lower() for n in names):
-                j["collections"] = retitled(names, old, new)
+                got["collections"] = retitled(names, old, new)
+                if not got["collections"] and not got.get("liked"):
+                    shelf.pop(jid)
                 changed += 1
     if changed:
-        save_state()
+        save_shelf()
     return changed
 
 
@@ -159,4 +215,7 @@ def delete_job(job_id, trash):
             move_to_trash(VIDEO_DIR / (job["result"]["file"] + ".log"))
     with lock:
         jobs.pop(job_id, None)
+        forgot = shelf.pop(job_id, None)
     save_state()
+    if forgot:
+        save_shelf()

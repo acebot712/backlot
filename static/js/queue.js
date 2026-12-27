@@ -19,18 +19,19 @@ function thumb(j) {
 export function drawQueue() {
   const d = $(DRAWER); if (!d) return;
   const wf = app.queueWorkflows(), loose = j => !wf.ids.has(j.id);   // a workflow's jobs show as steps on its card instead
-  const active = store.jobs.filter(isActive).length;
-  const run = store.jobs.filter(j => j.status === 'running' && loose(j));
+  const others = store.others || [];   // other Apps' Jobs: a line each, in the order they run
+  const active = store.jobs.filter(isActive).length + others.length;
+  const run = [...store.jobs, ...others].filter(j => j.status === 'running' && loose(j));
   const wait = waitingInOrder().map((j, i) => ({ j, place: i + 1 })).filter(x => loose(x.j));
   const recent = store.jobs.filter(j => !isActive(j) && j.finished && j.type !== 'enhance' && j.type !== 'outline' && loose(j)).sort((a, b) => b.finished - a.finished).slice(0, 8);
-  const name = j => esc(j.type === 'enhance' ? 'Enhance prompt' : promptOf(j) || 'Untitled');
+  const name = j => esc(j.other ? `${cap(j.app)}: ${j.what}` : j.type === 'enhance' ? 'Enhance prompt' : promptOf(j) || 'Untitled');
   let h = `<div class="dh"><b>Queue</b><span class="muted">${active ? `${active} active` : 'idle'}</span>
     <button class="btn icon ghost" onclick="app.closeQueue()" aria-label="Close">${ic('x')}</button></div><div class="db">`;
   if (!active) h += `<div class="qempty">Nothing developing. Backlot makes one thing at a time so your Mac stays responsive; new ideas wait their turn here.</div>`;
   h += wf.active;
   if (run.length) h += '<h4>Running</h4>' + run.map(j => `<div class="qi run"><div class="thumb">${thumb(j)}</div><div class="t"><p>${name(j)}</p>
       <small class="num">${esc(j.stage || 'Working')} · ${approx(remaining(j))} left</small><div class="bar"><div style="width:${Math.round((j.progress || 0) * 100)}%"></div></div></div>
-      <button class="btn" onclick="app.cancelJob('${j.id}')">Cancel</button></div>`).join('');
+      ${j.other ? '<span></span>' : `<button class="btn" onclick="app.cancelJob('${j.id}')">Cancel</button>`}</div>`).join('');
   if (wait.length) h += '<h4>Waiting, shortest first</h4>' + (wait.length > 1 ? '<div class="qnote">The quickest waiting job runs next, so short ones are not stuck behind long ones. A long job is never passed more than 6 times.</div>' : '') + wait.map(({ j, place }) => `<div class="qi"><div class="thumb">${thumb(j)}</div><div class="t"><p>${name(j)}</p>
       <small class="num">#${place} · starts in ${approx(waitBefore(j))} · takes ${approx(expectedOf(j))}</small></div>
       <button class="btn icon ghost" onclick="app.cancelJob('${j.id}')" title="Cancel">${ic('x')}</button></div>`).join('');

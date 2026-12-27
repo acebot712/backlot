@@ -9,8 +9,8 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .api import app
-from .jobs import jobs, lock
-from . import edits, models, nextsteps
+from .jobs import jobs, lock, readable
+from . import edits, library, models, nextsteps
 from .presets import ASPECTS, CAMERAS, IMAGE_QUALITIES, VIDEO_QUALITIES, VIDEO_SIZES
 from .settings import APP_DIR, NAME
 
@@ -39,6 +39,8 @@ def one_job(job_id: str):
     Generation also says what can be done with it next ("next"), and every Job which Model made it ("made_by")."""
     with lock:
         job = jobs.get(job_id)
+        if job and not readable(job):  # another App's Job: as if it were not there
+            raise HTTPException(404, "No such Job.")
         if not job:
             # a finished Edit is no longer a Job of its own: it became a version of its picture
             edit = edits.finished(job_id)
@@ -47,7 +49,7 @@ def one_job(job_id: str):
             raise HTTPException(404, "No such Job.")
         job = dict(job)
     # the Model that made it, and what can be done with it next (each step says why when it cannot be taken)
-    return dict(job, made_by=nextsteps.made_by(job), next=nextsteps.next_steps(job))
+    return dict(job, made_by=nextsteps.made_by(job), next=nextsteps.next_steps(job), **library.facts(job_id))
 
 
 @app.exception_handler(StarletteHTTPException)

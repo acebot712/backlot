@@ -12,10 +12,11 @@ export const isLayout = j => /^(cast|end)?layout:/.test(((j.params || {}).film |
 export const soundedIds = jobs => new Set(jobs.filter(j => j.type === 'sound' && !['failed', 'cancelled'].includes(j.status)).map(j => j.params.sound_of));
 export const isMedia = j => j.status === 'done' && ['image', ...VIDEO_KINDS].includes(j.type);
 export const took = j => j.finished && j.started ? j.finished - j.started : 0;
-export const running = () => store.jobs.find(j => j.status === 'running');
+export const running = () => store.jobs.find(j => j.status === 'running') || (store.others || []).find(j => j.status === 'running');
 export const waitingCount = () => store.jobs.filter(j => j.status === 'queued').length;
 
-export const promptOf = j => j.type === 'sound' ? 'Sound added' + (j.params.description ? ': ' + j.params.description : '')
+export const promptOf = j => j.other ? `${j.app}: ${j.what}`   // another App's Job: which App and what kind, nothing more
+  : j.type === 'sound' ? 'Sound added' + (j.params.description ? ': ' + j.params.description : '')
   : j.type === 'extend' ? 'Longer by ' + j.params.extend_seconds + ' s' + (j.params.description ? ': ' + j.params.description : '')
   : j.params.instruction ? 'Edit: ' + j.params.instruction : j.params.prompt || '';
 export const searchText = j => [j.params.prompt, j.params.instruction, j.params.who, j.params.where, j.params.what,
@@ -62,7 +63,7 @@ export function remaining(j) {
 }
 // The waiting Jobs in the order they will run: the server's (shortest first), or the order asked for with an older server.
 export function waitingInOrder() {
-  const waiting = store.jobs.filter(j => j.status === 'queued'), order = store.queueOrder;
+  const waiting = [...store.jobs, ...(store.others || [])].filter(j => j.status === 'queued'), order = store.queueOrder;
   const place = j => { const i = order ? order.indexOf(j.id) : -1; return i < 0 ? Infinity : i; };
   return waiting.sort((a, b) => (place(a) - place(b)) || (a.created - b.created));
 }

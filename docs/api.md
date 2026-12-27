@@ -8,6 +8,22 @@ account: it listens on `127.0.0.1` only. This API serves the page first, so it c
 - Default address: `http://127.0.0.1:8765`. `backlot status` says whether it is running; `backlot` starts it.
 - For one image or one video, the command line is shorter than the API: see "The command line" below.
 
+## Which App is asking
+
+Backlot is a Kernel that Apps build on (docs/adr/0005). Send `X-Backlot-App: yourname` with every request (lower-case
+letters, digits, `-` and `_`, up to 40) and the Jobs you make are yours: only you list them, read them, change them and
+remove them, and they stay out of Backlot's own feed and Library. With no header you are Backlot's own page, and what
+you make appears there. Nothing checks the name.
+
+- `GET /api/jobs` lists your own Jobs. `GET /api/queue` shows every App's running and waiting Jobs in the order they
+  will run, each as `{"id", "app", "type", "what", "status", "expected", "started", "progress"}`: enough to see what is
+  ahead of yours and for how long, and nothing of what was asked for.
+- `note` on `POST /api/image` and `POST /api/video` is yours: any JSON object up to 2000 characters, kept on the Job
+  and given back with it. Backlot never reads it.
+- Likes and Collections are Backlot's own Library: they apply to Backlot's own Jobs, and `collections` on a request
+  from another App is ignored.
+- A Job made before Jobs said who asked is Backlot's own, and any App can read it by id.
+
 ## The shape of every request
 
 1. `POST` what you want. The answer is the Job (or a list of Jobs, one per copy) with an `id`.

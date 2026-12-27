@@ -6,6 +6,7 @@ export const store = {
   opt: null,          // /api/options: styles, genres, colors, tempos, languages, aspects, video sizes
   jobs: [],           // every job, newest first
   byId: {},           // job id -> job
+  others: [],         // other Apps' running and waiting Jobs, shaped like jobs: { id, app, what, status, expected, other: true }
   workflows: [],      // jobs queued as one piece of work: { id, name, total, done, remaining, jobs: [ids] }, newest first
   elements: [],       // saved Elements (@Name)
   scenes: [],         // Scenes, most recently changed first
