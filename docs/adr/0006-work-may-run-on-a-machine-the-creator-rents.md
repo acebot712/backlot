@@ -42,9 +42,18 @@ The Creator agreed to these on 2026-12-27.
 - `places_test.py` holds it to this with a stand-in machine: nothing is rented and no SSH is opened.
 - No path in a Job's settings crosses to the machine. What still names a path (an Extend's source, a sound's source, a join's clips) belongs to kinds that stay on this Mac, and a picture ComfyUI starts from is uploaded to it. So names in place of those paths wait until those kinds move.
 
+## What its second part did
+
+The Creator agreed on 2026-12-27: Google Cloud, one A100 to begin with (the L4 is tried once a 720p clip has been measured), a 200 GB balanced disk, the model files copied up from this Mac over SSH so no token is put on the machine, the same region as the machine that trains a Character, and the Creator runs the setup himself under his own sign-in.
+
+- A Google Cloud adapter in `studio/places.py` turns the machine on and off with the Creator's own `gcloud` and finds its address each time.
+- `setup/rented_gcloud.sh` creates the machine, installs ComfyUI and the two add-ons at this Mac's versions on its localhost only, copies the model files, sets the machine's own 30 minute idle stop, writes `rented.json` and turns the machine off. It asks before creating anything.
+- The engine light at the top of the page is the switch. It says where work runs, how long the machine has been on and about what that cost, and asks before switching either way.
+- The page asking whether ComfyUI answers no longer counts as using the machine.
+
 ## Left
 
-- No provider's adapter, no setup script for the machine and no switch in the page yet: the tunnel and the machine's own idle stop have never run for real.
+- The setup script, the tunnel and the machine's own idle stop have never run for real: nothing has been rented yet.
 - A time estimate is still this Mac's, whichever place the work runs.
 - The rule that unloads ComfyUI's models between different Models is this Mac's (48 GB, Apple silicon) and is applied to the machine too, where it only costs a reload.
 - LTX-2.5, every Extend, Add sound and the planner run on Apple chips only.

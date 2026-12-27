@@ -2,7 +2,8 @@
 // and the top bar's status: the queue button and the engine light.
 import { app, provide } from './app.js';
 import { store } from './store.js';
-import { $, esc, ic, openDrawer, closeDrawer, fmtTime, approx } from './ui.js';
+import { $, esc, ic, openDrawer, closeDrawer, fmtTime, approx, ask, toast, fail } from './ui.js';
+import { post } from './api.js';
 import { cap } from './catalog.js';
 import { isActive, isMedia, promptOf, took, remaining, expectedOf, waitBefore, running, workflowOf, workflowView, waitingInOrder } from './jobs.js';
 
@@ -54,13 +55,38 @@ export function drawQueueButton() {
 }
 
 // The engine light: whether the image engine is warm.
-let comfyShown = null;
+// It is also the switch between this Mac and the rented machine, when one is set up (studio/places.py).
+const money = n => '$' + Number(n || 0).toFixed(2);
+const stays = p => (p.stays_here || []).join(', ').replace(/, ([^,]*)$/, ' and $1');
+let engineShown = null;
 export function drawEngine() {
-  if (comfyShown === store.comfy) return;
-  comfyShown = store.comfy;
-  $('comfyDot').className = 'dot ' + (store.comfy ? 'on' : 'off');
-  $('comfyText').textContent = 'On this Mac';
-  $('engine').title = store.comfy ? 'Everything runs on this Mac. The image engine is warm.' : 'Everything runs on this Mac. The image engine starts by itself with your first image.';
+  const p = store.place, m = p && p.machine, far = p && p.place === 'rented';
+  const key = JSON.stringify([store.comfy, far, m && [m.on, m.starting, m.minutes_on, m.cost, m.error]]);
+  if (engineShown === key) return;
+  engineShown = key;
+  if (!far) {
+    $('comfyDot').className = 'dot ' + (store.comfy ? 'on' : 'off');
+    $('comfyText').textContent = 'On this Mac';
+    const more = m ? (m.on ? ` The rented machine is still on (${money(m.cost)} so far) and is turned off shortly.` : ' Click to use the rented machine.') : '';
+    $('engine').title = (store.comfy ? 'Everything runs on this Mac. The image engine is warm.' : 'Everything runs on this Mac. The image engine starts by itself with your first image.') + more;
+    return;
+  }
+  $('comfyDot').className = 'dot ' + (m.on ? 'on' : 'off');
+  $('comfyText').textContent = m.error ? 'Rented machine: not answering' : m.on ? `Rented machine, ${m.minutes_on} min, ${money(m.cost)}` : m.starting ? 'Rented machine: starting' : 'Rented machine: off';
+  $('engine').title = (m.error ? m.error + ' ' : '') + (m.on ? `On for ${m.minutes_on} minutes, about ${money(m.cost)} at ${money(m.rate)} an hour. ` : 'It is off and costs only its disk. It starts with your next image or video. ')
+    + `Backlot turns it off after ${m.idle_minutes} minutes with nothing to do. ${stays(p)} stay on this Mac. Click to go back to this Mac.`;
 }
 
-provide('queue', { openQueue, closeQueue });
+// Click the engine light: ask, then switch where images, Edits and Wan or H3 videos are made.
+async function switchPlace() {
+  const p = store.place, m = p && p.machine;
+  if (!p || !p.set_up) { toast('Everything runs on this Mac. No rented machine is set up: setup/rented_gcloud.sh sets one up.'); return; }
+  const far = p.place === 'rented';
+  const ok = far
+    ? await ask('Go back to this Mac?', `Everything is made on this Mac again. The rented machine is turned off two minutes from now${m.on ? `; it has been on ${m.minutes_on} minutes, about ${money(m.cost)}` : ''}.`, 'Use this Mac')
+    : await ask('Use the rented machine?', `Images, Edits and Wan 2.2 or MiniMax H3 videos are made on your rented machine. It starts now and costs about ${money(m.rate)} an hour while it is on. Backlot turns it off after ${m.idle_minutes} minutes with nothing to do. ${stays(p)} stay on this Mac.`, 'Use rented machine');
+  if (!ok) return;
+  try { store.place = await post('/api/place', { place: far ? 'mac' : 'rented' }); drawEngine(); } catch (e) { fail(e); }
+}
+
+provide('queue', { openQueue, closeQueue, switchPlace });

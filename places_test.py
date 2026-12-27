@@ -181,6 +181,44 @@ def run():
     said = error_of(lambda: comfy.run(job, graph, lambda *a: None))
     results.append(check("places: a machine that goes away in the middle of a Job is named, not this Mac's memory", said == places.GONE, said))
 
+    # ---- a look is not a use
+    far_fake.set()
+    stand.state, stand.linked = "on", True
+    places._used["at"] = 5.0
+    answered = places._made["engine"].up()
+    results.append(check("places: asking whether the machine answers does not count as using it, so the page never keeps it on",
+                         answered is True and places._used["at"] == 5.0 and comfy.up() is mac.up()))
+    places._made["engine"].call("/system_stats")
+    results.append(check("places: a real call to it does count", places._used["at"] > 5.0))
+
+    # ---- Google Cloud's machine, with a gcloud of the test's own
+    tool, said_file = tmp / "gcloud", tmp / "gcloud.said"
+    tool.write_text(f"""#!/bin/bash
+echo "$@" >> "{said_file}"
+case "$3" in
+  describe) cat "{tmp}/describe.json";;
+  start) echo '{{"status": "RUNNING", "networkInterfaces": [{{"accessConfigs": [{{"natIP": "203.0.113.7"}}]}}]}}' > "{tmp}/describe.json";;
+  stop) [ -e "{tmp}/refuse" ] && {{ echo "ERROR: quota" >&2; exit 1; }}; echo '{{"status": "TERMINATED", "networkInterfaces": [{{}}]}}' > "{tmp}/describe.json";;
+esac
+""")
+    tool.chmod(0o755)
+    (tmp / "describe.json").write_text('{"status": "TERMINATED", "networkInterfaces": [{}]}')
+    g = places.GoogleCloud({"provider": "gcloud", "gcloud": str(tool), "project": "p1", "zone": "z1", "instance": "box", "key": "/k", "rate": 3.67})
+    was = g.power()
+    g.turn_on()
+    words = g.ssh("-N")
+    results.append(check("places: Google Cloud's machine is turned on by name in its project and zone, and found at the address it has now",
+                         was == "off" and g.power() == "on" and g.address() == "203.0.113.7" and words[-1] == "backlot@203.0.113.7"
+                         and "start box --project p1 --zone z1" in said_file.read_text() and "/k" in words and "BatchMode=yes" in words,
+                         said_file.read_text()))
+    (tmp / "refuse").write_text("")
+    said = error_of(g.turn_off)
+    (tmp / "refuse").unlink()
+    g.turn_off()
+    results.append(check("places: what Google Cloud refuses is said in its words, and turned off the machine is off with no address",
+                         said == "Google Cloud said: ERROR: quota" and g.power() == "off" and "no public address" in error_of(g.address), said))
+    results.append(check("places: a provider this Backlot does not know is no machine", places.ADAPTERS.get("gcloud") is places.GoogleCloud and places.ADAPTERS.get("other") is None))
+
     # ---- stopping Backlot
     far_fake.set()
     places._state["since"] = time.time()

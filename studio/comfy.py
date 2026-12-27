@@ -52,7 +52,8 @@ def call(path, body=None):
 
 
 def up():
-    return COMFYUI.up()
+    """Whether this Mac's ComfyUI is running (the page's engine light); the rented machine says its own in places.status()."""
+    return MAC.up()
 
 
 def ensure(job):

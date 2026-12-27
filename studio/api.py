@@ -522,7 +522,7 @@ def list_jobs():
             j["expected"] = max(1, round(seconds))
         order = planned_order()  # the waiting Jobs in the order they will run: the shortest first (jobs._pick)
         whole = line()  # every App's running and waiting Jobs, in order: the Queue shows the others' as a line each
-    return {"jobs": data, "queue": order, "line": whole, "workflows": workflows(), "comfy": comfy_up(), "memory": media.memory_tight()}
+    return {"jobs": data, "queue": order, "line": whole, "workflows": workflows(), "comfy": comfy_up(), "memory": media.memory_tight(), "place": places.status()}
 
 
 @app.get("/api/queue")

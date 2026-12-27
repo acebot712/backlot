@@ -12,6 +12,7 @@ export const store = {
   scenes: [],         // Scenes, most recently changed first
   scenesById: {},
   comfy: null,       // whether the image engine is running
+  place: null,       // where ComfyUI work runs: {place, set_up, machine, stays_here}
 };
 
 export async function loadOptions() {

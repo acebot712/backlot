@@ -13,9 +13,11 @@ two minutes after the switch goes back to this Mac, and the machine turns itself
 A Job never falls back to this Mac when the machine does not answer: it fails and says so."""
 import atexit
 import json
+import shutil
 import subprocess
 import threading
 import time
+from pathlib import Path
 
 import comfyui
 
@@ -154,6 +156,14 @@ class Far(comfyui.ComfyUI):
     def touch(self):
         touch()
 
+    def up(self):
+        """Whether it answers. Asking is not using it: a look from the page must not keep the machine on."""
+        try:
+            comfyui.ComfyUI.call(self, "/system_stats", timeout=3)
+            return True
+        except Exception:
+            return False
+
     def ensure(self, on_stage=None, timeout=180):
         if not self.up():
             raise RuntimeError(UNREACHED)
@@ -165,7 +175,43 @@ class Far(comfyui.ComfyUI):
             pass  # the machine empties that folder itself every time it starts
 
 
-ADAPTERS = {}  # a provider's name in rented.json -> its Machine
+class GoogleCloud(Machine):
+    """A Compute Engine machine, turned on and off with the Creator's own gcloud command and sign-in. rented.json names
+    its "project", "zone" and "instance" (setup/rented_gcloud.sh writes it). Turned off, the machine costs only its disk."""
+
+    def gcloud(self, *words, timeout=180):
+        tool = self.cfg.get("gcloud") or shutil.which("gcloud") or str(Path.home() / "google-cloud-sdk" / "bin" / "gcloud")
+        done = subprocess.run([tool, "compute", "instances", *words, self.cfg["instance"], "--project", self.cfg["project"],
+                               "--zone", self.cfg["zone"], "--quiet"], capture_output=True, text=True, timeout=timeout,
+                              stdin=subprocess.DEVNULL)
+        if done.returncode:
+            raise RuntimeError("Google Cloud said: " + (done.stderr.strip().splitlines() or ["nothing"])[-1])
+        return done.stdout
+
+    def seen(self):
+        return json.loads(self.gcloud("describe", "--format=json"))
+
+    def power(self):
+        return {"RUNNING": "on", "TERMINATED": "off", "STOPPED": "off"}.get(self.seen().get("status"), "between")
+
+    def turn_on(self):
+        self.ip = None
+        self.gcloud("start", timeout=300)
+
+    def turn_off(self):
+        self.ip = None
+        self.gcloud("stop", timeout=300)
+
+    def address(self):
+        if not getattr(self, "ip", None):
+            nets = self.seen().get("networkInterfaces") or [{}]
+            self.ip = ((nets[0].get("accessConfigs") or [{}])[0]).get("natIP")
+            if not self.ip:
+                raise RuntimeError("the machine has no public address yet")
+        return self.ip
+
+
+ADAPTERS = {"gcloud": GoogleCloud}  # a provider's name in rented.json -> its Machine
 
 _lock = threading.RLock()  # the state below
 _joining = threading.Lock()  # one connect or turning off at a time; either can take minutes, so never under _lock
@@ -395,7 +441,7 @@ def status():
     if m is not None:
         on = bool(_state["since"])
         hours = (time.time() - _state["since"]) / 3600 if on else 0.0
-        out["machine"] = {"on": on, "since": _state["since"], "minutes_on": round(hours * 60), "rate": m.rate,
+        out["machine"] = {"on": on, "starting": _joining.locked() and not on, "since": _state["since"], "minutes_on": round(hours * 60), "rate": m.rate,
                           "cost": round(hours * m.rate, 2), "idle_minutes": m.idle_minutes,
                           "last": _state["last"], "error": _state["error"]}
     return out

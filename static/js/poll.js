@@ -20,6 +20,7 @@ export async function refresh() {
   // They are shaped like Jobs so the Queue can place them and count their time, and they are kept out of store.jobs.
   store.others = (data.line || []).filter(x => x.app !== 'backlot').map(x => ({ ...x, other: true, params: {}, created: 0 }));
   store.memory = data.memory || null;
+  store.place = data.place || null;       // where ComfyUI work runs, and the rented machine if one is set up
   setJobs(data.jobs);
   store.workflows = data.workflows || [];
   indexFrames();

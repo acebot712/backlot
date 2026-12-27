@@ -80,7 +80,7 @@
   <label class="search"><svg class="i"><use href="#i-search"/></svg><span class="sr">Search prompts</span>
     <input class="field" id="q" type="search" placeholder="Search prompts and collections" autocomplete="off"></label>
   <div class="spacer"></div>
-  <span class="engine" id="engine" title="Everything runs on this Mac"><span class="dot" id="comfyDot"></span><span id="comfyText">Checking</span></span>
+  <button class="engine" id="engine" onclick="app.switchPlace()" title="Everything runs on this Mac"><span class="dot" id="comfyDot"></span><span id="comfyText">Checking</span></button>
   <button class="btn qbtn" id="qbtn" onclick="app.openQueue()" title="Queue: what is being made now and what is waiting. Backlot makes one thing at a time"><svg class="i"><use href="#i-list"/></svg><span class="lbl" id="qlabel">Queue</span><span class="badge hidden" id="qcount"></span><span class="qfill" id="qfill" style="width:0"></span></button>
   <button class="btn" onclick="app.openScenes()" title="Scenes: sequences built by hand, one planned shot after another"><svg class="i"><use href="#i-film"/></svg><span class="lbl">Scenes</span></button>
   <button class="btn" onclick="app.openFilms()" title="Films: whole films made from one prompt"><svg class="i"><use href="#i-layers"/></svg><span class="lbl">Films</span></button>
