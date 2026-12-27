@@ -126,6 +126,14 @@ def film_checks(picture):
     r.append(check("film chain: what the planner did list is kept, after what its action was divided into, and a list given as one string counts",
                    outline.split_actions(three, "She carries the mug to the table.", 14) == ("She turns off the tap. She walks to the stove.", ["She sets the kettle on the burner.", "She carries the mug to the table."])
                    and outline.split_actions("She smiles.", ["She waves."], 4) == ("She smiles.", ["She waves."])))
+    short = {"shots": [{"seconds": 10, "size": "wide", "camera": "static frame", "cast": [], "start": "Wide", "action": "She turns from the sink. She walks to the stove."},
+                       {"seconds": 5, "size": "close-up", "camera": "static frame", "cast": [], "start": "Close", "action": "She opens a cupboard. She takes a cup. She pours the water."}]}
+    filled = outline.clean_shots(short, 3, 20, [], chain=True)
+    r.append(check("film chain: Shots that cannot fill the scene give up sentences as further actions until they can",
+                   sum(x["seconds"] for x in filled) == 20 and filled[1]["action"] == "She opens a cupboard. She takes a cup." and filled[1]["then"] == ["She pours the water."],
+                   str(filled)))
+    r.append(check("film chain: a scene the Shots already fill is left as planned",
+                   [len(outline.actions(x)) for x in outline.clean_shots(short, 3, 15, [], chain=True)] == [2, 1]))
     r.append(check("film chain: on another Model the further actions are dropped and Shots stay 2 to 5 seconds",
                    all("then" not in x and 2 <= x["seconds"] <= 5 for x in outline.clean_shots(reply, 2, 8, []))))
     r.append(check("film chain: lengths are fitted within each Shot's own range",

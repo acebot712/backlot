@@ -429,7 +429,17 @@ def clean_shots(d, n, seconds, names, action_limit=400, chain=False):
     if not shots:
         return None
     shots = shots[:max(n, 1) + 2]
-    for s, sec in zip(shots, fit_seconds([s["seconds"] for s in shots], seconds, [len(actions(s)) for s in shots])):
+    fit = lambda: fit_seconds([s["seconds"] for s in shots], seconds, [len(actions(s)) for s in shots])
+    while chain and sum(fit()) < seconds:
+        # the Shots cannot fill the scene: a real plan came back as two Shots for twenty seconds, and stopped at
+        # fifteen. The Shot with the most sentences still in one action gives one of them up as a further action.
+        count = lambda x: len([y for y in re.split(r"(?<=[.!?])\s+", x["action"]) if y.strip()])
+        wide = max((x for x in shots if len(actions(x)) < CHAIN_ACTIONS and count(x) > 1), key=count, default=None)
+        if wide is None:
+            break
+        first, more = split_actions(wide["action"], [], 2 * SHOT_MAX)
+        wide["action"], wide["then"] = first, (more + (wide.get("then") or []))[:CHAIN_ACTIONS - 1]
+    for s, sec in zip(shots, fit()):
         s["seconds"] = sec
     return shots
 
