@@ -128,7 +128,8 @@ def create_film(r: FilmReq):
     settings = {"seconds": r.seconds, "size": r.size, "res": r.res, "fps": r.fps, "quality": r.quality,
                 "video_model": r.video_model, "image_model": r.image_model, "redraw": r.redraw, "auto": r.auto, "sound": r.sound, "script": r.script,
                 **({"place": r.place} if r.place else {}), **({"speech": True, "voice": r.voice} if r.speech else {}),
-                **({"lora": r.lora, "lora_strength": r.lora_strength or 1.0} if r.lora else {})}
+                **({"lora": r.lora, "lora_strength": r.lora_strength or 1.0} if r.lora else {}),
+                **({"frames": "fast"} if r.frames == "fast" else {}), **({"trim": max(0.0, min(2.0, r.trim))} if r.trim else {})}
     return films.film_view(films.create(r.prompt, settings, r.name, r.collections, r.plan))
 
 

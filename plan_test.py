@@ -92,6 +92,8 @@ def run():
     r.append(check("plan: the frame is drawn from that look's picture",
                    films.cast_images(film, ["Mira"], sc[1]["shots"][1]) == ["/tmp/look:2.png"]
                    and films.cast_images(film, ["Mira"], sc[0]["shots"][0]) == ["/tmp/look:0.png"]))
+    r.append(check("plan: a Film's frames are drawn at draft size unless it asks for the full size",
+                   films.frame_quality(film) == "draft" and films.frame_quality(dict(film, settings=dict(film["settings"], frames="fast"))) == "fast"))
     two = a_plan(("dressed", "dressed"))
     two["scenes"] = [dict(two["scenes"][0], shots=[dict(two["scenes"][0]["shots"][0], end="her blouse hangs open"),
                                                   dict(two["scenes"][0]["shots"][1], continues=True, end="her blouse is off")])]

@@ -27,8 +27,11 @@ def run_assemble(job, x264_preset="medium"):
     check_files(files)
     update(job["id"], stage="Joining the Shots", progress=0.1)
     inputs, chains, pads, total, n = [], [], [], 0.0, 0  # n = ffmpeg input index
+    cut = max(0.0, min(2.0, float(p.get("trim_tail") or 0)))  # seconds taken off the end of each clip: a clip slows to a stop
+    # in its last moments, and a cut that lands on a still frame shows; cutting while something still moves does not
     for i, f in enumerate(files):
         dur, has_audio = media.media_info(f)
+        dur = max(1.0, dur - cut) if dur - cut >= 1.0 else dur
         total += dur
         vi = ai = n
         inputs += ["-i", f]

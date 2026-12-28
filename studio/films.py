@@ -401,6 +401,13 @@ def cast_images(film, names, shot=None):
 CLOSE = ("close-up", "extreme close-up")
 
 
+def frame_quality(film):
+    """How the Film's own Model draws each Shot's frames: "draft" (two thirds the size, the quick storyboard) unless
+    the Film asks for "fast", the full size. A face far from the camera is a few dozen pixels at draft size, too few
+    to hold who it is: in the second long Film the likeness fell off with distance."""
+    return "fast" if film["settings"].get("frames") == "fast" else "draft"
+
+
 def close_words(film, sc, shot):
     """The words for a close-up of one character in a Film that has a LoRA for who they are, or "": such a frame is
     drawn from the LoRA and words alone, with no picture to read. Drawn from the scene's first frame, three close-ups
@@ -570,7 +577,7 @@ def queue_step(film, st, workflow):
     if kind == "join":
         keyed = lambda prefix: [str(VIDEO_DIR / film["steps"][k]["file"]) for k in st["deps"] if k.startswith(prefix)]
         files, layers = keyed("video:"), {"fx": keyed("fx:"), "ambience": keyed("amb:")}
-        params = {"prompt": f"Film: {film['name']}", "files": files,
+        params = {**({"trim_tail": float(set_["trim"])} if set_.get("trim") else {}), "prompt": f"Film: {film['name']}", "files": files,
                   "shots": [film["steps"][k]["job"] for k in st["deps"] if k.startswith("video:")], "size": set_["size"],
                   "res": set_["res"], "fps": set_["fps"], "seconds": "auto", "film": ref}
         if layers["fx"] or layers["ambience"]:
@@ -580,10 +587,10 @@ def queue_step(film, st, workflow):
     shot = sc["shots"][st["n"]]
     at = f"{st['s']}.{st['n']}"
     if kind == "start" and close_words(film, sc, shot):
-        return image(close_words(film, sc, shot), [], set_["size"], "draft", picture_model(film))
+        return image(close_words(film, sc, shot), [], set_["size"], frame_quality(film), picture_model(film))
     if reads(film) and kind in ("layout", "start", "end"):  # the Film's own Model draws the frame from the pictures themselves
         prompt, pictures, read_as = reads_step(film, sc, shot, kind, at)
-        return image(prompt, [], set_["size"], "draft", reader(picture_model(film)), reads=pictures, read_as=read_as)
+        return image(prompt, [], set_["size"], frame_quality(film), reader(picture_model(film)), reads=pictures, read_as=read_as)
     over = redraw_strength(film) > 0  # then FLUX Klein's frame is the layout, and the Film's own Model redraws it
     if kind == ("layout" if over else "start"):
         return image(start_prompt(film, sc, shot), cast_images(film, shot["cast"], shot) + [place_image(film, sc["place"])],
