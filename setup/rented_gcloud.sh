@@ -16,7 +16,7 @@
 #   3. writes rented.json beside config.json, which says what machine to create when you switch.
 # Run it again to carry on after a stop, or after adding a Model: files already in the bucket are skipped.
 #
-# To be rid of it all: gcloud storage rm -r gs://<the bucket>   and delete rented.json.
+# To be rid of it all, in one command: setup/rented_down.sh <project>
 #
 # To put in only what some Models need, name them: BACKLOT_ONLY="fineporn dasiwa" setup/rented_gcloud.sh ...
 # (their ids as GET /api/kernel/options lists them). Run it again later with more, or with none for everything.
@@ -134,13 +134,16 @@ fi
 [ -f "$key" ] || ssh-keygen -q -t ed25519 -N "" -C backlot-rented -f "$key"
 
 "$uv" run --quiet python - "$project" "$zone" "$name" "$type" "$family" "$image_project" "$disk" "$bucket" "$hours" "$key" "$rate" <<'PY'
-import json, sys
+import json, os, sys
 from pathlib import Path
 project, zone, name, kind, family, image_project, disk, bucket, hours, key, rate = sys.argv[1:]
 Path("rented.json").write_text(json.dumps({
     "provider": "gcloud", "project": project, "zone": zone, "instance": name, "machine_type": kind, "image_family": family,
     "image_project": image_project, "disk_gb": int(disk), "bucket": bucket, "max_hours": int(hours), "user": "backlot",
-    "key": key, "rate": float(rate), "idle_minutes": 15}, indent=1) + "\n")
+    "key": key, "rate": float(rate), "idle_minutes": 15,
+    # where else a machine is asked for when the zone has none free (places.GoogleCloud.zones); BACKLOT_ZONES to change
+    "zones": [zone] + [z for z in (os.environ.get("BACKLOT_ZONES") or "us-west4-b us-west3-b us-central1-a us-central1-b us-central1-c us-central1-f us-east1-b").split() if z != zone]},
+    indent=1) + "\n")
 PY
 say "Done. No machine exists. Restart Backlot (backlot restart), then click \"On this Mac\" at the top of the page to"
 say "use the rented machine; the first time, it builds ComfyUI there, which takes longer than later starts."
