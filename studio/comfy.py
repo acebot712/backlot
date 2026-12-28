@@ -147,8 +147,9 @@ def interrupt(far=False, seat=0):
         pass
 
 
-def upload(path) -> str:
-    """Hand ComfyUI a picture through its API; returns the name its LoadImage uses."""
+def upload(path, timeout=60) -> str:
+    """Hand ComfyUI a picture through its API; returns the name its LoadImage uses. timeout: longer for a whole clip
+    sent to the rented machine."""
     data = Path(path).read_bytes()
     boundary = uuid.uuid4().hex
     name = f"studio_ref_{uuid.uuid4().hex[:8]}{Path(path).suffix.lower()}"
@@ -157,7 +158,7 @@ def upload(path) -> str:
            f"\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"overwrite\"\r\n\r\ntrue\r\n--{boundary}--\r\n".encode()
     req = urllib.request.Request(_engine().url + "/upload/image", data=body,
                                  headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
-    with urllib.request.urlopen(req, timeout=60) as r:
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         res = json.loads(r.read())
     _used()
     return f"{res['subfolder']}/{res['name']}" if res.get("subfolder") else res["name"]
@@ -216,11 +217,13 @@ def _used():
         _engine().touch()
 
 
-def made(history, ext):
+def made(history, ext, node=None):
     """The first file of this kind (".png", ".mp4") a finished graph saved, as ComfyUI names it, or None. A node that
     loads a video also reports that video, as a preview of what it was given (type "input"): that is never what was
     made. The first real motion transfer came home as its own video of the movement before this was told apart."""
-    for out in history["outputs"].values():
+    for name, out in history["outputs"].items():
+        if node is not None and name != node:  # a graph that saves several: the one this node saved
+            continue
         for items in out.values():
             for it in items if isinstance(items, list) else []:
                 if isinstance(it, dict) and it.get("type", "output") != "input" and str(it.get("filename", "")).lower().endswith(ext):
@@ -228,12 +231,12 @@ def made(history, ext):
     return None
 
 
-def save(history, dest):
+def save(history, dest, node=None, keep=False):
     """Bring home the file a finished graph made, of dest's kind, and write it at dest: fetched from ComfyUI over HTTP,
     so it need not share a disk with Backlot. ComfyUI's own copy is cleared when Backlot started that ComfyUI."""
     dest = Path(dest)
     what = "an image" if dest.suffix == ".png" else "a video"
-    it = made(history, dest.suffix)
+    it = made(history, dest.suffix, node)
     if not it:
         raise RuntimeError(f"ComfyUI finished without {what}.")
     query = urllib.parse.urlencode({"filename": it["filename"], "subfolder": it.get("subfolder", ""), "type": it.get("type", "output")})
@@ -250,7 +253,7 @@ def save(history, dest):
         raise RuntimeError(f"ComfyUI made {what}, but it could not be fetched from {_engine().url}: {e}") from e
     if _engine().own and it.get("type", "output") == "output":  # its copy, in the folder Backlot gave it
         (_engine().output / it.get("subfolder", "") / it["filename"]).unlink(missing_ok=True)
-    elif hasattr(_engine(), "wipe"):  # the rented machine keeps nothing that was made
+    elif hasattr(_engine(), "wipe") and not keep:  # the rented machine keeps nothing that was made (keep: more of this Job's files are still to fetch)
         _engine().wipe()
     return dest
 

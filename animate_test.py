@@ -229,7 +229,20 @@ def run():
                     an.runs_for(81) == [81] and an.runs_for(241) == [81, 81, 81] and an.runs_for(757)[-1] == 37
                     and long["a2v1"]["inputs"]["continue_motion"] == ["dec", 0] and long["a2v2"]["inputs"]["continue_motion"] == ["dec1", 0]
                     and long["a2v2"]["inputs"]["video_frame_offset"] == ["a2v1", 5] and long["new2"]["inputs"]["batch_index"] == ["a2v2", 4]
-                    and long["vid"]["inputs"]["images"] == ["all2", 0] and long["k1"]["inputs"]["noise_seed"] == 6))
+                    and long["k1"]["inputs"]["noise_seed"] == 6
+                    # each run is saved as a clip of its own, in order, and no node holds all the frames at once
+                    and [long[f"vid{n}"]["inputs"]["images"] for n in ("", "1", "2")] == [["dec", 0], ["new1", 0], ["new2", 0]]
+                    and [long[f"save{n}"]["inputs"]["filename_prefix"][-3:] for n in ("", "1", "2")] == ["_00", "_01", "_02"]
+                    and not [k for k in long if long[k]["class_type"] == "ImageBatch"]))
+    parts = []
+    for i, colour in enumerate(("red", "blue")):
+        part = an.VIDEO_DIR / f".animate_join_part{i:02d}.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c={colour}:s=64x64:r=16:d=1", "-pix_fmt", "yuv420p", str(part)], check=True)
+        parts.append(part)
+    whole = an.joined({"id": "joined00"}, parts)
+    r.append(check("animate: the runs' clips are put end to end as one clip with every frame once, and the parts are removed",
+                   probe(whole)[0].get("nb_read_frames") == "32" and probe(whole)[0].get("r_frame_rate") == "16/1" and not any(f.exists() for f in parts), str(probe(whole)[0])))
+    whole.unlink(missing_ok=True)
     return r
 
 

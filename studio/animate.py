@@ -148,7 +148,10 @@ def animate_graph(p, seed, ref_name, drive_name, frames, prefix="animate/studio"
         "trim": {"class_type": "TrimVideoLatent", "inputs": {"samples": ["k", 0], "trim_amount": ["a2v", 3]}},
         "dec": {"class_type": "VAEDecode", "inputs": {"samples": ["trim", 0], "vae": ["vae", 0]}},
     }
-    whole = ["dec", 0]
+    # Each run is saved as a clip of its own and the clips are put end to end on this Mac (render). Gathered into one
+    # batch in the graph, a 47 second transfer at 720p held every frame many times over, once for each run's growing
+    # batch, and the rented machine ran out of memory at the last step (2026-12-28); at 480p it had just fitted.
+    pieces = {"": ["dec", 0]}
     for n, length in enumerate(runs[1:], 1):  # each further run starts on the frames the one before ended on, and seeks on in the video
         was = "" if n == 1 else str(n - 1)
         g[f"a2v{n}"] = {"class_type": "WanAnimate2ToVideo", "inputs": dict(
@@ -159,10 +162,11 @@ def animate_graph(p, seed, ref_name, drive_name, frames, prefix="animate/studio"
         g[f"dec{n}"] = {"class_type": "VAEDecode", "inputs": {"samples": [f"trim{n}", 0], "vae": ["vae", 0]}}
         # without the frames it shares with the run before
         g[f"new{n}"] = {"class_type": "ImageFromBatch", "inputs": {"image": [f"dec{n}", 0], "batch_index": [f"a2v{n}", 4], "length": 4096}}
-        g[f"all{n}"] = {"class_type": "ImageBatch", "inputs": {"image1": whole, "image2": [f"new{n}", 0]}}
-        whole = [f"all{n}", 0]
-    g["vid"] = {"class_type": "CreateVideo", "inputs": {"images": whole, "fps": float(FPS)}}
-    g["save"] = {"class_type": "SaveVideo", "inputs": {"video": ["vid", 0], "filename_prefix": prefix, "format": "mp4", "format.codec": "h264"}}
+        pieces[str(n)] = [f"new{n}", 0]
+    for n, frames in pieces.items():
+        g[f"vid{n}"] = {"class_type": "CreateVideo", "inputs": {"images": frames, "fps": float(FPS)}}
+        g[f"save{n}"] = {"class_type": "SaveVideo", "inputs": {"video": [f"vid{n}", 0], "filename_prefix": f"{prefix}_{int(n or 0):02d}",
+                                                              "format": "mp4", "format.codec": "h264"}}
     if p.get("motion"):  # the movement in words, for the video's own run of the model; without it the main prompt is read there too
         g["posm"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["clip", 0], "text": p["motion"]}}
         g["a2v"]["inputs"]["positive_pose"] = ["posm", 0]
@@ -214,7 +218,27 @@ def render(job, p, ref, drive, frames):
         if node == "k":  # one pass, then decoding
             update(job["id"], progress=0.9 * value / top, stage=f"Generating, step {value}/{top}")
 
-    return saved_video(job, comfy.run(job, graph, progress))
+    history = comfy.run(job, graph, progress)
+    saves = sorted((k for k in graph if k.startswith("save")), key=lambda k: int(k[4:] or 0))
+    if len(saves) == 1:
+        return saved_video(job, history)
+    update(job["id"], stage="Fetching the clip")
+    parts = [comfy.save(history, VIDEO_DIR / f".animate_{job['id'][:6]}_part{i:02d}.mp4", node=k, keep=i < len(saves) - 1) for i, k in enumerate(saves)]
+    return joined(job, parts)
+
+
+def joined(job, parts):
+    """The runs of a long transfer, each a clip of consecutive frames, put end to end as one clip: the frames are the
+    model's own, in order, so there is no join to see. The parts are removed."""
+    raw, names = VIDEO_DIR / f".comfy_{job['id'][:6]}.mp4", VIDEO_DIR / f".animate_{job['id'][:6]}_parts.txt"
+    try:
+        names.write_text("".join(f"file '{part.name}'\n" for part in parts))
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(names), "-an",
+                        "-vf", f"fps={FPS}", "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", str(raw)], check=True)
+    finally:
+        for f in (*parts, names):
+            f.unlink(missing_ok=True)
+    return raw
 
 
 def run_animate(job, render=render):
