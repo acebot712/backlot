@@ -145,7 +145,8 @@ def start(port, no_open):
     return 1
 
 
-def stop(port):
+def stop(port, again=False):
+    """again: Backlot is started again straight after (a restart), so a rented machine that is on is kept."""
     h = health(port)
     pids = {p for p in (read_pid(port), (h or {}).get("pid")) if p}
     if not h and not any(is_our_server(p) for p in pids):
@@ -154,7 +155,7 @@ def stop(port):
         return 0
     if h:
         try:
-            request(port, "/api/quit", method="POST")
+            request(port, "/api/quit?again=true" if again else "/api/quit", method="POST")
         except Exception:
             pass
         end = time.time() + STOP_TIMEOUT
@@ -348,7 +349,7 @@ def main(argv=None):
     if args.command == "stop":
         return stop(port)
     if args.command == "restart":   # the page stays where it is open: reload it there
-        return stop(port) or start(port, True)
+        return stop(port, again=True) or start(port, True)
     if args.command == "status":
         return status(port)
     return start(port, args.no_open)

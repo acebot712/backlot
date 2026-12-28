@@ -184,6 +184,17 @@ def run():
                          was is True and places.forget_gone() is True and places.status()["machine"]["on"] is False
                          and places.status()["machine"]["last"] is not None and places.forget_gone() is False))
     places.use(stand)
+    stand.state, places._state["since"] = "on", time.time()  # a machine that is on
+    stand.log.clear()
+    places.leave(keep=True)
+    kept = (stand.state, list(stand.log), places.status()["machine"]["on"])
+    places.leave()  # the same stop, reached a second time as Python exits: still kept
+    again = stand.state
+    places._kept["on"] = False
+    places.leave()
+    results.append(check("lanes: a machine that is on is kept through a restart of Backlot, and turned off when Backlot stops for good",
+                         kept == ("on", [], True) and again == "on" and stand.state == "off", f"{kept} {again} {stand.state}"))
+    places.use(stand)
     models.use(models.everything)
     places._state["has"] = {"diffusion_models": []}  # seen while it had nothing
     places._looked["at"] = 0.0

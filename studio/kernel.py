@@ -109,9 +109,10 @@ def start_worker():
     places.start_watch()  # turns off a rented machine nobody is using
 
 
-def shutdown():
+def shutdown(again=False):
     """Cancel queued and running work, stop Backlot's ComfyUI if Backlot started it, exit. Comfy Desktop is never touched.
-    A test server never reaches the real ComfyUI: its ComfyUI is disabled and refuses every call."""
+    A test server never reaches the real ComfyUI: its ComfyUI is disabled and refuses every call. again: Backlot is
+    started again straight after, so the first rented machine is kept on for it."""
     with lock:
         for j in jobs.jobs.values():
             if j["status"] in ("queued", "running"):
@@ -125,7 +126,7 @@ def shutdown():
     comfy.interrupt()
     comfy.free_mac()
     comfy.stop()  # only if this Backlot started it; Comfy Desktop is never touched
-    places.leave()  # a rented machine that is on is turned off
+    places.leave(keep=again)  # a rented machine that is on is turned off, unless Backlot comes straight back
     time.sleep(1)
     with lock:
         for j in jobs.jobs.values():

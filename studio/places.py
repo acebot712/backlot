@@ -563,6 +563,7 @@ START_SECONDS = 300  # what a new machine takes before its first Job, as measure
 RETRY_SECONDS = 300  # how long a seat that could not get a machine waits before it asks again
 FAR_SPEED = 5  # how much faster the rented machine made a clip than this Mac's starting guess, the first night
 waiting = lambda: 0.0  # seconds of work for the rented machines, waiting or running (the Kernel says: it has the queue)
+coming = []  # each: seconds of work for the rented machines that is known but not queued yet (a Film's later steps)
 _seat = contextvars.ContextVar("seat", default=0)  # which rented machine the Job on this thread runs on
 _seats = {}  # n -> Seat, for the further machines
 _spent = {"hours": 0.0, "cost": 0.0}  # what further machines that are gone again cost, since Backlot started
@@ -600,7 +601,7 @@ def seat(n):
 def wanted(seconds=None):
     """How many machines the waiting work is worth: one more is added only while it shortens the wait by more than the
     time it takes to start. With k machines the work takes seconds / k, so the next one saves seconds / (k (k + 1))."""
-    seconds, k, most = waiting() if seconds is None else seconds, 1, limit()
+    seconds, k, most = waiting() + sum(more() for more in coming) if seconds is None else seconds, 1, limit()
     while k < most and seconds / (k * (k + 1)) > START_SECONDS:
         k += 1
     return min(k, most) if most else 0
@@ -805,11 +806,19 @@ def start_watch(every=20):
     threading.Thread(target=loop, daemon=True).start()
 
 
-def leave():
-    """Backlot is stopping: turn off a machine that is on, so it does not run on with nobody to stop it."""
+_kept = {"on": False}
+
+
+def leave(keep=False):
+    """Backlot is stopping: turn off a machine that is on, so it does not run on with nobody to stop it. keep: Backlot
+    is restarted, so the first machine stays on for the Backlot that starts next, which finds it by what is kept in
+    place.json: every restart used to cost a new machine its five minutes to start and to copy its Models again. If
+    that Backlot never comes, the machine turns itself off after thirty minutes with nothing connected, and Google
+    Cloud deletes it after its longest run whatever happens. The further machines are always turned off."""
     m = _made["machine"]
-    if m is None:
+    if m is None or _kept["on"]:
         return
+    _kept["on"] = keep
     for s in list(_seats.values()):
         try:
             if s.since or s.joining.locked():
@@ -818,7 +827,7 @@ def leave():
         except Exception:
             pass
     try:
-        if _state["since"]:
+        if _state["since"] and not keep:
             stop_machine()
         else:
             m.close()

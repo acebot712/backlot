@@ -393,6 +393,22 @@ def cast_images(film, names, shot=None):
             for n in names]
 
 
+CLOSE = ("close-up", "extreme close-up")
+
+
+def close_words(film, sc, shot):
+    """The words for a close-up of one character in a Film that has a LoRA for who they are, or "": such a frame is
+    drawn from the LoRA and words alone, with no picture to read. Drawn from the scene's first frame, three close-ups
+    in five had the face cut off at the edge of the picture (2026-12-28); drawn this way the face is whole, in the
+    middle and better lit, and the room behind it is out of focus, where a small difference does not show."""
+    k = look_at(film, shot, shot["cast"][0]) if len(shot["cast"]) == 1 else None
+    if k is None or shot["size"] not in CLOSE or not film["settings"].get("lora") or picture_model(film) == "flux":
+        return ""
+    o = film["outline"]
+    return (f"{shot['size'].capitalize()} photograph. {shot['start'].rstrip(' .')}. {o['looks'][k]['spec'].rstrip(' .')}. "
+            f"Behind, out of focus: {o['places'][sc['place']]['spec'].rstrip(' .')}. {sc['light']}. {o['look']}")
+
+
 def look_prompt(film, look):
     """A character in one look, alone and at rest, lit evenly: what every Shot that shows the look is drawn from."""
     return (f"{look['spec'].rstrip(' .')}. One person, standing, facing the camera, arms relaxed at the sides, seen from head to "
@@ -549,6 +565,8 @@ def queue_step(film, st, workflow):
     sc = o["scenes"][st["s"]]
     shot = sc["shots"][st["n"]]
     at = f"{st['s']}.{st['n']}"
+    if kind == "start" and close_words(film, sc, shot):
+        return image(close_words(film, sc, shot), [], set_["size"], "draft", picture_model(film))
     if reads(film) and kind in ("layout", "start", "end"):  # the Film's own Model draws the frame from the pictures themselves
         prompt, pictures, read_as = reads_step(film, sc, shot, kind, at)
         return image(prompt, [], set_["size"], "draft", reader(picture_model(film)), reads=pictures, read_as=read_as)
@@ -609,6 +627,34 @@ def stop_with(film, status, error=""):
         for st in film["steps"].values():
             if not st.get("file") and drop_waiting(st.get("job")):
                 st["tries"] = max(0, st["tries"] - 1)  # dropped, not failed: Resume may try it again
+
+
+# What a Film's later steps will ask of the rented machines, in seconds, before they are queued: a Film queues a step
+# only when what it waits on is done, so the queue alone shows a storyboard as a few short pictures and the machines
+# for its clips were started late. Rough figures from the first night on an A100, good enough to count machines by.
+FAR_PICTURE = 25  # seconds for one picture
+FAR_CLIP = {"320p": 8, "480p": 15, "720p": 35}  # seconds for each second of clip
+
+
+def far_work_coming():
+    """Seconds of work for the rented machines in the Films that are being made there, not queued yet."""
+    total = 0.0
+    with flock:
+        mine = [f for f in films.values() if f["status"] in ACTIVE and f.get("outline") and f["settings"].get("place") == places.RENTED]
+        for film in mine:
+            go = film["approved"] or film["settings"]["auto"]
+            for st in step_list(film):
+                if done(film, st["key"]) or live(film, st["key"]):
+                    continue
+                if st["phase"] == "draw":
+                    total += FAR_PICTURE
+                elif st["kind"] == "video" and go:
+                    shot = film["outline"]["scenes"][st["s"]]["shots"][st["n"]]
+                    total += shot["seconds"] * FAR_CLIP.get(film["settings"].get("res"), FAR_CLIP["480p"])
+    return total
+
+
+places.coming.append(far_work_coming)
 
 
 def advance(film):

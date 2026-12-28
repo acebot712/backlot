@@ -92,6 +92,20 @@ def run():
     r.append(check("plan: the frame is drawn from that look's picture",
                    films.cast_images(film, ["Mira"], sc[1]["shots"][1]) == ["/tmp/look:2.png"]
                    and films.cast_images(film, ["Mira"], sc[0]["shots"][0]) == ["/tmp/look:0.png"]))
+    close = dict(sc[1]["shots"][1], size="close-up", start="Close-up of Mira, her face in the centre of the frame")
+    words = films.close_words(film, sc[1], close)
+    r.append(check("plan: a close-up of one character is drawn from the Film's LoRA and words alone: the look, and the room out of focus behind",
+                   words.startswith("Close-up photograph. Close-up of Mira, her face in the centre of the frame. Mira, an adult woman, nude.")
+                   and "Behind, out of focus: a small bedroom with a double bed." in words and films.close_words(film, sc[1], sc[1]["shots"][1]) == ""
+                   and films.close_words(dict(film, settings=dict(film["settings"], lora="")), sc[1], close) == "", words))
+    film["settings"]["place"] = "rented"
+    films.done = lambda film, key: key.startswith(("look:", "place:", "cast"))
+    films.live = lambda film, key: False
+    board = films.far_work_coming()
+    film["approved"] = True
+    r.append(check("plan: the rented machines are counted by a Film's work to come, its clips included once it may film them",
+                   board == 4 * films.FAR_PICTURE and films.far_work_coming() == 4 * films.FAR_PICTURE + 20 * films.FAR_CLIP["320p"], f"{board} {films.far_work_coming()}"))
+    film["status"] = "stopped"
     models.admit = admitted
 
     g = flux.reads_graph({"prompt": "x", "size": "9:16", "quality": "draft", "model": "fineporn", "read_as": "person", "lora": "mira.safetensors",

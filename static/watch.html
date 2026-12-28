@@ -90,7 +90,8 @@ function watchFilm(id) {
     const rate = seen.length > 1 && part > seen[0][1] ? (part - seen[0][1]) / (now - seen[0][0]) : 0;
     const what = { planning: 'Writing the plan', script: 'Waiting at the script', drawing: 'Drawing the storyboard', storyboard: 'Waiting at the storyboard',
                    rendering: 'Filming', done: 'Finished', failed: 'Failed', stopped: 'Stopped' }[f.status] || f.status;
-    const bits = [`<b>${esc(what)}</b>`, `pictures ${fr[0]} of ${fr[1]}`, `clips ${vi[0]} of ${vi[1]}`];
+    const first = f.status === 'drawing' && fr[0] === 0;  // the cast, looks and places are drawn before any Shot's frame, and are not counted
+    const bits = [`<b>${esc(first ? 'Drawing the characters and places first' : what)}</b>`, `pictures ${fr[0]} of ${fr[1]}`, `clips ${vi[0]} of ${vi[1]}`];
     if (rate > 0 && !ended(f.status)) bits.push(`about ${span((1 - part) / rate)} left`);
     show(el, { state: f.status, label: f.status === 'done' ? 'done' : Math.round(100 * part) + '%', part, note: bits.join(' &middot; '), error: f.error,
                file: f.status === 'done' && f.video ? f.video : null });

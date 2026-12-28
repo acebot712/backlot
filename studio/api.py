@@ -636,8 +636,9 @@ def image_path(job_id: str):
 
 
 @app.post("/api/quit")
-def quit_studio():
-    threading.Thread(target=pipeline.shutdown, daemon=True).start()
+def quit_studio(again: bool = False):
+    """again: Backlot is being restarted, so a rented machine that is on is kept for the Backlot that starts next."""
+    threading.Thread(target=pipeline.shutdown, args=(again,), daemon=True).start()
     return {"ok": True}
 
 
