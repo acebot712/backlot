@@ -467,6 +467,17 @@ def continues(sc, n):
     return bool(n and n < len(shots) and shots[n].get("continues") and shots[n - 1].get("end"))
 
 
+def settled(film, sc, at):
+    """The picture a moving Shot's end is drawn from (its step's key): the first frame of the run of moving Shots it is
+    in, which is the last picture drawn before she began to move. Drawn each from the one before, the pictures of a
+    run lost the room as soon as one of them was a close view of her face: the window and the lamp were gone from every
+    picture after it, and so were her clothes (2026-12-28)."""
+    s, n = (int(v) for v in at.split("."))
+    while n > 0 and continues(sc, n) and sc["shots"][n - 1].get("moves"):
+        n -= 1
+    return f"start:{s}.{n}"
+
+
 def anchor(sc, n):
     """The earlier Shot of this scene whose first frame a later Shot is drawn from, or None: the first Shot of the scene
     with the same people. Drawn from that frame, a Shot keeps what the place picture does not hold: who is on which
@@ -496,7 +507,7 @@ def reads_step(film, sc, shot, kind, at):
     if kind == "end" and shot.get("moves"):  # she ends somewhere else in the frame: the room and the camera stay, her pose does not
         return (f"The same room as the picture, seen from exactly the same fixed camera: the same walls, furniture, things and light, "
                 f"each where it is in the picture. The same people in the same clothes, a few seconds later, now in a new position: "
-                f"{shot['end']} {specs(cast)}{kept}", [image_of(film, f"start:{at}")], "person")
+                f"{shot['end']} {specs(cast)}{kept}", [image_of(film, settled(film, sc, at))], "person")
     if kind == "end":
         return (f"The same picture a few seconds later, with the same people, place, framing and light. Nothing new appears and nothing is "
                 f"copied: a thing that is picked up or moved is no longer where it was. Only this has changed: "

@@ -115,6 +115,10 @@ def run():
     r.append(check("plan: a Shot that ends with her somewhere else in the frame has its end picture drawn with the room and the camera kept and her position free",
                    mo[0].get("moves") is True and "moves" not in mo[1] and "exactly the same fixed camera" in far_end and "new position" in far_end
                    and how_far == "person" and how_near == "same" and "The same picture a few seconds later" in near_end, far_end))
+    run = {"shots": [{"end": "a"}, {"continues": True, "end": "b", "moves": True}, {"continues": True, "end": "c", "moves": True},
+                     {"continues": True, "end": "d"}, {"continues": True, "end": "e", "moves": True}]}
+    r.append(check("plan: the end pictures of a run of moving Shots are all drawn from the picture she began to move from, not each from the one before",
+                   [films.settled(film, run, f"0.{n}") for n in (1, 2, 4)] == ["start:0.1", "start:0.1", "start:0.4"]))
     close = dict(sc[1]["shots"][1], size="close-up", start="Close-up of Mira, her face in the centre of the frame")
     words = films.close_words(film, sc[1], close)
     r.append(check("plan: a close-up of one character is drawn from the Film's LoRA and words alone: the look, and the room out of focus behind",

@@ -31,6 +31,7 @@ Everything else you decide.
 - **When she moves away from the camera, move the camera.** On the bed she is small from the foot of the bed: start a new Setup closer in (the phone moved to the nightstand), behind a dissolve.
 - **Write the whole body moving, not one gesture.** "Tilts her head and smiles" gives a still figure with a moving head, which reads as slow motion. Give every Shot weight shifting, hands travelling, shoulders and hair moving, a step: "sways her hips, runs both hands up through her hair, and steps toward the camera".
 - **Give her face something to do in every Shot, and say it plainly.** A Shot keeps the face its first frame has, and a character's LoRA has one default face. Write an expression that changes within the Shot ("grins, glances down at her hands, then looks up and laughs"), and put expressions in the `start` and `end` pictures too. Mild words: "a small smile" gives a small smile; "runs her tongue along her lip" gave a cartoon.
+- **Say her skin is clear; never ask for "skin texture".** Asked for natural skin texture at full size, the picture Model gave her freckles and marks she does not have. Real pores come from the upscaling at the end, not from words.
 - **Never write "slowly".** This video Model already moves as if in slow motion. Write brisk actions, with enough in each five seconds to fill it, and set `"speed": 1.25`.
 - **No props** unless the story needs one, and then it is in the frame from the start.
 - **Light**: say it is bright enough to see the face clearly, in the look and in every scene's `light`.
