@@ -15,12 +15,12 @@ import time
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
-from . import animate, estimates, extend, lora, media, models, pictures, places, pose, sound, submit
-from . import kernel  # noqa: F401 (the Kernel's six kinds of Job are added as it loads)
+from . import animate, estimates, extend, lipsync, lora, media, models, pictures, places, pose, sound, submit
+from . import kernel  # noqa: F401 (the Kernel's seven kinds of Job are added as it loads)
 from .errors import Refused
 from .jobs import APP_NAME, NOTE_MAX, OWN, asking, enqueue, expected, jobs, line, lock, mine, on_changed, readable
 from .jobs import cancel as cancel_job
-from .kernel_schemas import EstimateReq, KernelAnimate, KernelExtend, KernelImage, KernelSound, KernelVideo
+from .kernel_schemas import EstimateReq, KernelAnimate, KernelExtend, KernelImage, KernelLipsync, KernelSound, KernelVideo
 from .presets import ASPECTS, CLIP_SECONDS, IMAGE_SIZES, PROMPT_MAX, VIDEO_SIZES
 from .settings import IMAGE_DIR, NAME, PORT, TEST_MODE, VERSION, VIDEO_DIR
 
@@ -119,6 +119,14 @@ def kernel_animate(r: KernelAnimate):
     """Move the character in a picture the way a video moves (a motion transfer). Only the movement is taken from the
     video; who is in the clip comes from the picture, the place from the words. Answers the Job it queued."""
     return enqueue("animate", animate.animate_params(r.model_dump(exclude={"seed", "note"})), r.seed, note=note_of(r))
+
+
+@app.post("/api/kernel/lipsync")
+def kernel_lipsync(r: KernelLipsync):
+    """Draw the mouth in a video again so it matches speech: the video's own sound, or the sound of another video named
+    as "sound". Everything else in the picture stays as it is. Runs on the rented machine only. Answers the Job it
+    queued; its result says how many frames had no face to draw on ("no_face"), when there were any."""
+    return enqueue("lipsync", lipsync.lipsync_params(r.model_dump(exclude={"seed", "note"})), r.seed, note=note_of(r))
 
 
 @app.post("/api/kernel/upload")
@@ -306,6 +314,8 @@ def kernel_options():
             "video_sizes": VIDEO_SIZES, "reads_negative": list(models.READS_NEGATIVE), "takes_lora": lora.takers(), "loras": lora.names(), "takes_pose": pose.takers(),
             "animate": {"name": animate.NAME, "installed": models.here(animate.KEY), "sizes": list(animate.SIZES), "fps": animate.FPS,
                         "seconds": [1, animate.MAX_SECONDS], "video_mb": pictures.VIDEO_MAX_MB, "video_seconds": pictures.VIDEO_MAX_SECONDS},
+            "lipsync": {"name": "LatentSync 1.6", "available": lipsync.unavailable() is None, "why_not": lipsync.unavailable(),
+                        "place": places.RENTED, "seconds": [1, lipsync.MAX_SECONDS]},
             "limits": {"count": list(submit.COUNT), "prompt": PROMPT_MAX, "clip_seconds": list(CLIP_SECONDS), "beats": submit.MAX_BEATS}}
 
 

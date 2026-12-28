@@ -95,3 +95,14 @@ A Film's clips do not wait on each other, and two machines make them in half the
 - Each machine has its own name (the first one's with `-2`, `-3`, ...), local port and host key. All read the same bucket.
 
 Not yet run on real machines. The same night Google Cloud had no A100 free in the one zone for over half an hour, so more zones are the next thing this needs.
+
+## Addition, 2026-12-28: a program that is not ComfyUI's may run on the machine
+
+Lip sync (LatentSync 1.6) is the first work on the rented machine that ComfyUI does not do: its packages do not agree with ComfyUI's, and it needs a card this Mac does not have, so it runs nowhere else.
+
+- It is still one Job in the rented lane, one at a time with the others on that machine. ComfyUI there is asked to unload first, since they share the card.
+- Its files go to the machine through ComfyUI's own upload and its result comes back through ComfyUI's own fetch, over the tunnel that is already open. Nothing new is opened on the machine.
+- The script that runs it is Backlot's own and is sent over SSH with each Job (`setup/rented_lipsync.sh`), so a machine that started before the script changed still runs the current one, and there is one copy of it.
+- Its program (code and packages) is built on the first machine that needs it and kept in the bucket as one file, beside the kept ComfyUI. Its model files are in the bucket with the others and are never on this Mac (`model_files.RENTED_ONLY`).
+
+Rejected: a ComfyUI custom node for it (its packages would have to agree with every other node's, and the kept ComfyUI would have to be rebuilt for each change), and a machine of its own for each run (the first runs were made that way by hand: 8 of 23 minutes went to installing).

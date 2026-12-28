@@ -6,6 +6,9 @@ Only a file whose size at that address was checked against the copy on this Mac 
 here has no such source: the fine-tunes from Civitai (FinePorn, DaSiWa, MiniMax H3 DaSiWa, One Obsession, WAI), FLUX
 Klein's own files, which Hugging Face gives only to a signed-in account that accepted their licence, FinePorn's text
 encoder (the public file of the same name differs from the one here by 24 bytes), and a Character's own LoRAs.
+
+Lip sync's two files are the exception to the check: they are never on this Mac (model_files.RENTED_ONLY), so there
+is no copy to compare, and they are fetched into the bucket whatever this Mac has.
 """
 HF = "https://huggingface.co"
 
@@ -25,6 +28,8 @@ SOURCES = {
     "loras/krea2_identity_edit_v2_r128.safetensors": f"{HF}/conradlocke/krea2-identity-edit/resolve/main/krea2_identity_edit_v2_r128.safetensors",
     "loras/krea2_turbo_openpose_controlnet.safetensors": f"{HF}/thedeoxen/Krea-2-pose-controlnet/resolve/main/krea2_turbo_openpose_controlnet.safetensors",
     "checkpoints/sdpose_wholebody_fp16.safetensors": f"{HF}/Comfy-Org/SDPose/resolve/main/checkpoints/sdpose_wholebody_fp16.safetensors",
+    "latentsync/latentsync_unet.pt": f"{HF}/ByteDance/LatentSync-1.6/resolve/main/latentsync_unet.pt",
+    "latentsync/whisper_tiny.pt": f"{HF}/ByteDance/LatentSync-1.6/resolve/main/whisper/tiny.pt",
 }
 
 
@@ -35,8 +40,9 @@ def wanted(models_root, only=()):
     from pathlib import Path
 
     import comfyui
-    from model_files import FILES, KREA2_EDIT_LORA, LIKENESS_FILES, POSE_LORA, POSE_READER
+    from model_files import FILES, KREA2_EDIT_LORA, LIKENESS_FILES, POSE_LORA, POSE_READER, RENTED_ONLY
     root, only = Path(models_root), set(only)
+    far = {f"{f}/{name}" for k in RENTED_ONLY for kind, name in FILES[k] for f in comfyui.MODEL_FOLDERS[kind]} & set(SOURCES)
     keys = [k for k in FILES if not only or k in only]
     want = [(f, name) for k in keys for kind, name in FILES[k] for f in comfyui.MODEL_FOLDERS[kind]]
     if not only or only & {"wai", "noobai", "realvis"}:
@@ -47,7 +53,7 @@ def wanted(models_root, only=()):
     seen = []
     for folder, name in want:
         rel = f"{folder}/{name}"
-        if (root / rel).is_file() and rel not in seen:
+        if ((root / rel).is_file() or rel in far) and rel not in seen:
             seen.append(rel)
     return seen
 

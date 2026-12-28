@@ -44,6 +44,7 @@ curl -s -X POST http://127.0.0.1:8765/api/kernel/image -H 'content-type: applica
 | `POST /api/kernel/jobs/{id}/extend` | `seconds`, `prompt`, `seed`, `keep_last_frame`, `note`: a finished video made longer |
 | `POST /api/kernel/jobs/{id}/sound` | `prompt`, `seed`, `note`: a soundtrack for a finished video |
 | `POST /api/kernel/animate` | `prompt`, `motion`, `image`, `video`, `size`, `res`, `seconds`, `start`, `sound`, `seed`, `note`: a motion transfer (see below) |
+| `POST /api/kernel/lipsync` | `video`, `sound`, `place`, `seed`, `note`: a lip sync, on the rented machine only (see below) |
 | `POST /api/kernel/upload` | a picture, or a video of movement for a motion transfer, as form field `file`; answers `{"id": "upload:...", "kind": "image"}` or `"video"` |
 | `GET /api/kernel/jobs` and `/api/kernel/jobs/{id}` | your own Jobs, and one of them: poll it until `status` is `done`, `failed` or `cancelled` |
 | `GET /api/kernel/jobs/{id}/file` | what the Job made (`?name=` for another of its files, such as a kept last frame) |
@@ -218,6 +219,27 @@ curl -s -X POST http://127.0.0.1:8765/api/kernel/animate -H 'content-type: appli
 - The words are held to the adults-only rule like any Job's. Words cannot say who is in a video: that the person in it is an adult, and that you may use it, is yours to know before you upload it.
 - Wan Animate 2 is not part of setup. It needs `wan_animate_2_distill_int8_convrot.safetensors` in model storage's `diffusion_models` folder and `clip_vision_h.safetensors` in `clip_vision` (both from Comfy-Org/Wan-Animate-2 on Hugging Face), beside Wan 2.2's text encoder and VAE. `GET /api/kernel/options` says under `animate` whether it is installed, its sizes and its limits.
 - It needs this Mac's memory to itself. Two real runs of the same 2 second clip at `320p` (2026-12-27): 26 minutes with another App's chat model and a virtual machine loaded beside it, and under 16 minutes with the chat model unloaded, of which the ten steps took 4. Expect a 5 second clip at `480p` to take about half an hour when nothing else large is loaded, and several times that when something is. Ask `POST /api/kernel/estimate` with kind `animate` before queuing one.
+
+
+## A lip sync
+
+`POST /api/kernel/lipsync` draws the mouth in a video again so it matches speech (LatentSync 1.6). It is for a clip whose picture and sound were made apart, such as a motion transfer given another voice. The answer is one Job of type `lipsync`, and its result is a new clip: the video it was made from is not changed.
+
+```bash
+curl -s -X POST http://127.0.0.1:8765/api/kernel/lipsync -H 'content-type: application/json' \
+  -d '{"video": "job:<id>"}'
+```
+
+| Field | Meaning |
+|---|---|
+| `video` | the video, 1 to 120 seconds: `job:<id>` for the video a Job made, or `upload:<id>` for one you uploaded. Its own sound is the speech unless `sound` says otherwise |
+| `sound` | another video whose sound is the speech, named the same way. Needed when `video` is silent |
+| `place` | `rented` or left out. It runs on the rented machine only (see below), whatever the switch says |
+
+- Only the mouth area is drawn again. The head, the body and the rest of the picture are the video's own, and the clip keeps the video's size and frame rate.
+- It runs on the rented machine only: the model needs a card this Mac does not have. With no rented machine set up the request is refused. `GET /api/kernel/options` says under `lipsync` whether it can be asked for (`available`) and, when not, why (`why_not`).
+- A frame in which no face is found keeps its own mouth: a head turned away or out of the picture. When there were any, the Job's result says how many: `"no_face": {"frames": 95, "of": 1181}`, counted at the 25 frames a second the model works at.
+- The model's two files are kept in the rented machine's bucket and never on this Mac; `setup/rented_gcloud.sh` fetches them there. Its program is built on the first machine that runs one (about five minutes, once) and kept in the bucket for the others.
 
 ## An edit of a finished image
 

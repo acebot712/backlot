@@ -30,6 +30,7 @@ MODEL_FOLDERS = {
     "embeddings": ["embeddings"],
     "model_patches": ["model_patches"],
     "ipadapter": ["ipadapter"],
+    "latentsync": ["latentsync"],  # lip sync's own two files: no ComfyUI node reads them (model_files.LIPSYNC_FILES)
 }
 # The ComfyUI add-ons Backlot lets load (every other custom node stays off), both for following reference pictures,
 # which core ComfyUI has no node for: IP-Adapter for the SDXL image models, and the Krea 2 edit nodes that let a

@@ -22,6 +22,8 @@ import copy
 import contextlib
 import contextvars
 import json
+import queue
+import re
 import shlex
 import shutil
 import subprocess
@@ -140,6 +142,53 @@ class Machine:
                 proc.wait(timeout=5)
             except subprocess.TimeoutExpired:
                 proc.kill()
+
+    def script(self, path, *args, on_line=None, stopped=None, timeout=3600):
+        """Run a script of Backlot's own on the machine, as root, and wait for it: the script is sent over SSH each
+        time, so the machine needs no copy and always runs the current one. on_line: called with each line it prints
+        (a progress bar's steps come as lines too). stopped: asked every second; when it says yes the run is ended,
+        here and on the machine, and this returns False. A script that fails raises with the last thing it said."""
+        with open(path, "rb") as src:
+            proc = subprocess.Popen([*self.ssh(), "sudo -n bash -s -- " + shlex.join(args)], stdin=src,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        lines, said = queue.Queue(), []
+
+        def read():
+            rest = b""
+            while chunk := proc.stdout.read1(4096):
+                *whole, rest = re.split(rb"[\r\n]", rest + chunk)
+                for line in whole:
+                    lines.put(line.decode(errors="replace"))
+            lines.put(rest.decode(errors="replace"))
+            lines.put(None)
+
+        threading.Thread(target=read, daemon=True).start()
+        until = time.time() + timeout
+        while True:
+            try:
+                line = lines.get(timeout=1)
+            except queue.Empty:
+                line = ""
+            if line is None:
+                break
+            if line.strip():
+                said.append(line.strip())
+                del said[:-20]
+                if on_line:
+                    on_line(line.strip())
+            if (stopped and stopped()) or time.time() > until:
+                proc.kill()
+                try:  # what the script started on the machine outlives the connection: end that too
+                    subprocess.run([*self.ssh(), "sudo -n pkill -f scripts.inference"], timeout=20, stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                except (OSError, subprocess.SubprocessError):
+                    pass
+                if stopped and stopped():
+                    return False
+                raise RuntimeError("the rented machine did not finish in time")
+        if proc.wait():
+            raise RuntimeError("the rented machine said: " + (said[-1] if said else "nothing"))
+        return True
 
     def wipe(self):
         """Empty the folder the far ComfyUI wrote to, once Backlot has fetched what a Job made."""

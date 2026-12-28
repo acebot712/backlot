@@ -64,6 +64,15 @@ class KernelExtend(BaseModel):
     note: dict | None = None  # the asking App's own data for this Job: kept and given back, never read
 
 
+class KernelLipsync(BaseModel):
+    """A lip sync: a video with its mouth drawn again to match speech. Runs on the rented machine only."""
+    video: str  # the video: upload:<id>, or job:<id> for the video a Job made
+    sound: str | None = None  # the video whose sound is the speech, when it is not the video's own
+    place: str | None = None  # "rented" or left out: it runs nowhere else
+    seed: int = -1
+    note: dict | None = None
+
+
 class KernelAnimate(BaseModel):
     """A motion transfer: the character in a picture, moving the way a video moves. Used exactly as written."""
     prompt: str  # what the character looks like and where they are: the looks and the place, not the movement

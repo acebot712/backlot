@@ -5,7 +5,7 @@ adds brings a stand-in of its own (a Plan's in director.py, an Outline's in outl
 import subprocess
 import uuid
 
-from . import animate, assembly, media
+from . import animate, assembly, lipsync, media
 from .errors import Refused
 from .jobs import record_inputs, update
 from .presets import IMAGE_SIZES, extend_frames, job_run, video_dims, video_fps, video_frames
@@ -116,6 +116,18 @@ def run_animate(job):
         raw.write_bytes(drive.read_bytes())
         return raw
     return animate.run_animate(job, render)
+
+
+def run_lipsync(job):
+    """The real preparing and saving of a lip sync (plain ffmpeg), with the prepared video standing in for the clip the
+    model would make."""
+    def render(job, silent, speech):
+        record_inputs(job, "", {"video": job["params"]["video"], "sound": job["params"].get("sound"), "seconds": job["params"]["seconds"],
+                                "sent": [silent.suffix, speech.suffix]})
+        raw = VIDEO_DIR / f".comfy_{job['id'][:6]}.mp4"
+        raw.write_bytes(silent.read_bytes())
+        return raw, 0, 0
+    return lipsync.run_lipsync(job, render)
 
 
 def run_assemble(job):
