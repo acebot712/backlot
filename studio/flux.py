@@ -226,7 +226,9 @@ def posed_graph(p, seed, prompt, pose_name):
     other Krea 2 edit add-on, which pins a picture onto the layout, the model drew the skeleton itself: two real
     runs, 2026-12-27.) A LoRA the request named is applied under the pose. p["pose_try"], while this is being proved
     on real runs: "skeleton": true makes the drawing itself the picture, to look at; "steps" and "scheduler" replace
-    the Model's own."""
+    the Model's own; "face" and "hands" false leave those out of the drawing and "stick" sets its line width; "small"
+    true finds and draws the skeleton at half size and scales it up, soft and thick, as the LoRA's own example does;
+    "encode": "latent" gives the drawing to the Model only, and the words alone to the text encoder."""
     m = SPLIT_MODELS[p["model"]]
     W, H = IMAGE_SIZES.get(p["size"], IMAGE_SIZES["1:1"])
     t = p.get("pose_try") or {}
@@ -243,8 +245,8 @@ def posed_graph(p, seed, prompt, pose_name):
         "pz": {"class_type": "ImageScale", "inputs": {"image": ["pi", 0], "upscale_method": "lanczos", "width": W, "height": H, "crop": "center"}},
         "pk": {"class_type": "SDPoseKeypointExtractor", "inputs": {"model": ["ps", 0], "vae": ["ps", 2], "image": ["pz", 0], "batch_size": 16}},
         "pd": {"class_type": "SDPoseDrawKeypoints", "inputs": {
-            "keypoints": ["pk", 0], "draw_body": True, "draw_hands": True, "draw_face": True, "draw_feet": False, "stick_width": 4,
-            "face_point_size": 3, "score_threshold": 0.3, "draw_head": True}},
+            "keypoints": ["pk", 0], "draw_body": True, "draw_hands": t.get("hands", True) is not False, "draw_face": t.get("face", True) is not False,
+            "draw_feet": False, "stick_width": int(t.get("stick") or 4), "face_point_size": 3, "score_threshold": 0.3, "draw_head": True}},
         "104": {"class_type": "TextEncodeKrea2OstrisEdit", "inputs": {"clip": ["102", 0], "prompt": words, "vae": ["103", 0], "image1": ["pd", 0]}},
         "105": {"class_type": "TextEncodeKrea2OstrisEdit", "inputs": {"clip": ["102", 0], "prompt": "", "vae": ["103", 0], "image1": ["pd", 0]}},
         "106": {"class_type": m["latent"], "inputs": {"width": W, "height": H, "batch_size": 1}},
@@ -255,14 +257,25 @@ def posed_graph(p, seed, prompt, pose_name):
         "108": {"class_type": "VAEDecode", "inputs": {"samples": ["107", 0], "vae": ["103", 0]}},
         "9": {"class_type": "SaveImage", "inputs": {"images": ["108", 0], "filename_prefix": "studio"}},
     }
+    shown = ["pd", 0]  # the drawing as the Model is given it
+    if t.get("small"):
+        g["pz"]["inputs"].update(width=W // 2, height=H // 2)
+        g["pu"] = {"class_type": "ImageScale", "inputs": {"image": ["pd", 0], "upscale_method": "bicubic", "width": W, "height": H, "crop": "disabled"}}
+        shown = ["pu", 0]
+        g["104"]["inputs"]["image1"] = g["105"]["inputs"]["image1"] = shown
+    if t.get("encode") == "latent":
+        g["pe"] = {"class_type": "VAEEncode", "inputs": {"pixels": shown, "vae": ["103", 0]}}
+        for k, words_ in (("104", words), ("105", "")):
+            g[k + "t"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["102", 0], "text": words_}}
+            g[k] = {"class_type": "ReferenceLatent", "inputs": {"conditioning": [k + "t", 0], "latent": ["pe", 0]}}
     if p.get("lora"):  # the request's own LoRA (who she is), under the pose
         g["lora"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["p", 0], "lora_name": p["lora"],
                                                                       "strength_model": float(p.get("lora_strength") or 1.0)}}
         g["pl"]["inputs"]["model"] = ["lora", 0]
     if t.get("skeleton"):
-        for k in ("101", "p", "pl", "lora", "102", "103", "104", "105", "106", "107", "108"):
+        for k in ("101", "p", "pl", "lora", "102", "103", "104", "105", "104t", "105t", "pe", "106", "107", "108"):
             g.pop(k, None)
-        g["9"]["inputs"]["images"] = ["pd", 0]
+        g["9"]["inputs"]["images"] = shown
     return g
 
 
