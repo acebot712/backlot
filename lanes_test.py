@@ -80,6 +80,16 @@ def run():
                                                              "video_model": "ltx", "image_model": "flux", "redraw": 0, "place": "rented"}))
     results.append(check("lanes: a Film whose clips LTX-2.5 makes cannot be asked to run on the rented machine", said == places.MAC_ONLY, str(said)))
 
+    stand.stocked = {"diffusion_models": ["FinePorn_V7_FP8.safetensors"], "text_encoders": ["qwen3vl_4b_bf16.safetensors"], "vae": ["qwen_image_vae.safetensors"]}
+    kept = dict(places._state)
+    places._state["has"] = stand.stocked
+    models.use(places.probe(models.everything))
+    results.append(check("lanes: the rented machine is known to have a Model whose files it holds and to lack one whose files it does not",
+                         places.has("image", {"model": "fineporn"}) is True and places.has("image", {"model": "flux"}) is False
+                         and places.current() == "mac"))
+    places._state.update(kept)
+    models.use(models.everything)
+
     # ---- the queue picks by lane
     def put(jid, kind, p, created):
         jobs.jobs[jid] = {"id": jid, "type": kind, "params": p, "status": "queued", "created": created, "seed": 1, "progress": 0.0, "stage": "Queued"}

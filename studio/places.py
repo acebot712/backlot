@@ -407,6 +407,12 @@ def check(kind, params):
         raise Refused(400, MAC_ONLY)
 
 
+def has(kind, params=None):
+    """Whether the rented machine has what a Job of this kind with these settings loads, as far as is known."""
+    with at(RENTED):
+        return models.missing(kind, params or {}) is None
+
+
 def placed(kind, params):
     """The place a Job of this kind with these settings will run at, to queue it for (at)."""
     return at(lane({"type": kind, "params": params or {}}))

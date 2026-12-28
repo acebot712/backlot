@@ -26,7 +26,7 @@ import urllib.parse
 import uuid
 from pathlib import Path
 
-from . import library, media, models, sound
+from . import library, media, models, places, sound
 from .elements import mentioned, plain_names
 from .errors import Refused
 from .extend import extend_params, unavailable
@@ -442,7 +442,10 @@ def queue_step(film, st, workflow):
 
     def image(prompt, refs, size, quality, model="flux", over=None, strength=None, likeness=(), reads=None, read_as=None):
         params = {"prompt": prompt, "size": size, "quality": quality, "model": model, "seed": -1, "refs": refs, "film": ref}
-        if set_.get("place"):  # the Film's pictures are made where the Film says
+        # the Film's pictures are made where the Film says, except one whose Model the rented machine does not have
+        # (a prop's layout by FLUX Klein, when only the Film's own Models were put there): that one is drawn here.
+        # The first long Film sent there stopped at such a picture (2026-12-27)
+        if set_.get("place") and (set_["place"] != places.RENTED or places.has("image", params)):
             params["place"] = set_["place"]
         if reads:
             params.update(reads=list(reads), read_as=read_as)
