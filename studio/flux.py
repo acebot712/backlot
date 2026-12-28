@@ -230,18 +230,19 @@ def posed_graph(p, seed, prompt, pose_name, own=False):
     """Plain Krea 2 Turbo (or, with own, the request's own Model) drawing a person, from the words, in the pose of the
     person in a picture (pose_name, uploaded). The picture is fitted to the new one's shape, ComfyUI's SDPose nodes
     find the skeleton in it and draw it (body, hands and face on black), and the pose LoRA holds the model to that
-    drawing. The drawing is given beside the words by the Krea 2 Ostris text encode node, as the LoRA was trained to
-    read it, and ComfyUI's own Krea 2 model reads it from there once told how ("index_timestep_zero"). That pack's
-    model patch is not used: it replaces the model's forward pass with a copy of an older one, and on this ComfyUI
-    every picture it made was covered in black blotches (twenty real drafts, on FinePorn and on plain Turbo alike).
-    A LoRA the request named is applied under the pose. p["pose_try"]["skeleton"] makes the drawing itself the
-    picture, to look at."""
+    drawing. The drawing is given beside the words through the Krea 2 Ostris edit nodes, wired as the LoRA's own
+    example wires them, with the model patch's kv_cache on: the LoRA was trained with the drawing's tokens seeing
+    only each other, and read any other way the model draws the drawing's black ground into the picture as black
+    shapes (twenty-four real drafts with it off, or read by ComfyUI's own Krea 2 model, which has no such way, on
+    FinePorn and on plain Turbo alike). A LoRA the request named is applied under the pose.
+    p["pose_try"]["skeleton"] makes the drawing itself the picture, to look at."""
     m = SPLIT_MODELS[p["model"]]
     W, H = IMAGE_SIZES.get(p["size"], IMAGE_SIZES["1:1"])
     words = prompt or p["prompt"]
     g = {
         "101": {"class_type": "UNETLoader", "inputs": {"unet_name": m["unet"] if own else POSE_UNET, "weight_dtype": "default"}},
-        "pl": {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["101", 0], "lora_name": POSE_LORA,
+        "p": {"class_type": "Krea2OstrisEditModelPatch", "inputs": {"model": ["101", 0], "kv_cache": True}},
+        "pl": {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["p", 0], "lora_name": POSE_LORA,
                                                                "strength_model": float(p.get("pose_strength") or 1.0)}},
         "102": {"class_type": "CLIPLoader", "inputs": {"clip_name": m["clip"][0], "type": m["clip"][1], "device": "default"}},
         "103": {"class_type": "VAELoader", "inputs": {"vae_name": m["vae"]}},
@@ -265,11 +266,11 @@ def posed_graph(p, seed, prompt, pose_name, own=False):
         "9": {"class_type": "SaveImage", "inputs": {"images": ["108", 0], "filename_prefix": "studio"}},
     }
     if p.get("lora"):  # the request's own LoRA (who she is), under the pose
-        g["lora"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["101", 0], "lora_name": p["lora"],
+        g["lora"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["p", 0], "lora_name": p["lora"],
                                                                       "strength_model": float(p.get("lora_strength") or 1.0)}}
         g["pl"]["inputs"]["model"] = ["lora", 0]
     if (p.get("pose_try") or {}).get("skeleton"):
-        for k in ("101", "pl", "lora", "102", "103", "104", "105", "104e", "105e", "106", "107", "108"):
+        for k in ("101", "p", "pl", "lora", "102", "103", "104", "105", "104e", "105e", "106", "107", "108"):
             g.pop(k, None)
         g["9"]["inputs"]["images"] = ["pd", 0]
     return g
