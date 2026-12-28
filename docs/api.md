@@ -208,7 +208,7 @@ curl -s -X POST http://127.0.0.1:8765/api/kernel/animate -H 'content-type: appli
 | `image` | the picture of the character: `job:<id>` or `upload:<id>` |
 | `video` | the video of the movement: `upload:<id>` for one you uploaded (MP4, MOV, M4V or WebM, up to 200 MB and 120 seconds), or `job:<id>` for the video a Job made |
 | `size`, `res` | the clip's shape and size: `9:16` at `480p` unless told; `320p`, `480p` or `720p` |
-| `seconds` | 1 to 5; `auto`, the default, is as much of the video as there is, up to 5 |
+| `seconds` | 1 to 60; `auto`, the default, is as much of the video as there is, up to 60. A clip over 5 seconds is made five seconds at a time in one Job, each part carrying on from the last frame of the one before, so it is one clip with no joins |
 | `start` | seconds into the video where the movement to follow begins |
 | `sound` | `true`, the default, keeps the sound of the part of the video the clip followed, so a dance stays on its beat; `false` leaves the clip silent |
 

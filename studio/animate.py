@@ -33,14 +33,27 @@ KEY = "animate"  # its files in model storage (model_files.FILES) and what the q
 NAME = "Wan Animate 2"
 ADULTS_ONLY = {"name": NAME, "words": ("prompt", "motion")}  # every Job's words are held to the adults-only rule (kinds.add)
 FPS = 16
-MAX_SECONDS = 5  # one run: 81 frames
+MAX_SECONDS = 60  # a minute: a run of the model is 81 frames, and a longer clip is made run after run, each carrying on
+RUN = 81  # frames in one run of the model
+CARRIED = 1  # frames of the run before that the next one starts on (WanAnimate2ToVideo.CONTINUE_MOTION_FRAMES)
 SIZES = ("320p", "480p", "720p")
 STEPS = 10  # the distilled model's own count, without guidance
 
 
 def frames_for(seconds):
-    """Frame count on the 4k+1 grid at 16 frames a second, at most one run's 81."""
+    """Frame count on the 4k+1 grid at 16 frames a second, at most a minute's."""
     return min(max(round(float(seconds) * FPS / 4), 1), MAX_SECONDS * FPS // 4) * 4 + 1
+
+
+def runs_for(frames):
+    """The frames of each run of the model that makes a clip this long: 81, then as many more as are left, each run
+    giving 80 new frames after the one it starts on. Made as separate five second clips and joined, a long transfer
+    jumped at every join: each clip placed the character a little differently (2026-12-28). Carried on, it is one clip."""
+    runs, left = [min(frames, RUN)], frames - min(frames, RUN)
+    while left > 0:
+        runs.append(min(left, RUN - CARRIED) + CARRIED)
+        left -= min(left, RUN - CARRIED)
+    return runs
 
 
 def guess(p):
@@ -105,6 +118,7 @@ def animate_graph(p, seed, ref_name, drive_name, frames, prefix="animate/studio"
     ten steps without guidance. The video's own run of the model is kept between steps (WanAnimate2Cache), in memory
     rather than on the graphics card, as its authors advise where the two are tight."""
     W, H = video_dims(p)
+    runs = runs_for(frames)
     f = {k: name for k, (_, name) in ANIMATE_FILES.items()}
     g = {
         "u": {"class_type": "UNETLoader", "inputs": {"unet_name": f["model"], "weight_dtype": "default"}},
@@ -122,7 +136,7 @@ def animate_graph(p, seed, ref_name, drive_name, frames, prefix="animate/studio"
         "cvref": {"class_type": "CLIPVisionEncode", "inputs": {"clip_vision": ["cv", 0], "image": ["ref", 0], "crop": "none"}},
         "cvpose": {"class_type": "CLIPVisionEncode", "inputs": {"clip_vision": ["cv", 0], "image": ["first", 0], "crop": "none"}},
         "a2v": {"class_type": "WanAnimate2ToVideo", "inputs": {
-            "positive": ["pos", 0], "negative": ["neg", 0], "vae": ["vae", 0], "width": W, "height": H, "length": frames,
+            "positive": ["pos", 0], "negative": ["neg", 0], "vae": ["vae", 0], "width": W, "height": H, "length": runs[0],
             "batch_size": 1, "reference_image": ["ref", 0], "pose_video": ["moves", 0], "clip_vision_output": ["cvref", 0],
             "clip_vision_output_pose": ["cvpose", 0], "video_frame_offset": 0, "pose_strength": 1.0,
             "pose_start_percent": 0.0, "pose_end_percent": 1.0, "reference_image_strength": 1.0}},
@@ -133,9 +147,22 @@ def animate_graph(p, seed, ref_name, drive_name, frames, prefix="animate/studio"
             "sampler": ["sampler", 0], "sigmas": ["sigmas", 0], "latent_image": ["a2v", 2]}},
         "trim": {"class_type": "TrimVideoLatent", "inputs": {"samples": ["k", 0], "trim_amount": ["a2v", 3]}},
         "dec": {"class_type": "VAEDecode", "inputs": {"samples": ["trim", 0], "vae": ["vae", 0]}},
-        "vid": {"class_type": "CreateVideo", "inputs": {"images": ["dec", 0], "fps": float(FPS)}},
-        "save": {"class_type": "SaveVideo", "inputs": {"video": ["vid", 0], "filename_prefix": prefix, "format": "mp4", "format.codec": "h264"}},
     }
+    whole = ["dec", 0]
+    for n, length in enumerate(runs[1:], 1):  # each further run starts on the frames the one before ended on, and seeks on in the video
+        was = "" if n == 1 else str(n - 1)
+        g[f"a2v{n}"] = {"class_type": "WanAnimate2ToVideo", "inputs": dict(
+            g["a2v"]["inputs"], length=length, continue_motion=[f"dec{was}", 0], video_frame_offset=[f"a2v{was}", 5])}
+        g[f"k{n}"] = {"class_type": "SamplerCustom", "inputs": dict(
+            g["k"]["inputs"], noise_seed=seed + n, positive=[f"a2v{n}", 0], negative=[f"a2v{n}", 1], latent_image=[f"a2v{n}", 2])}
+        g[f"trim{n}"] = {"class_type": "TrimVideoLatent", "inputs": {"samples": [f"k{n}", 0], "trim_amount": [f"a2v{n}", 3]}}
+        g[f"dec{n}"] = {"class_type": "VAEDecode", "inputs": {"samples": [f"trim{n}", 0], "vae": ["vae", 0]}}
+        # without the frames it shares with the run before
+        g[f"new{n}"] = {"class_type": "ImageFromBatch", "inputs": {"image": [f"dec{n}", 0], "batch_index": [f"a2v{n}", 4], "length": 4096}}
+        g[f"all{n}"] = {"class_type": "ImageBatch", "inputs": {"image1": whole, "image2": [f"new{n}", 0]}}
+        whole = [f"all{n}", 0]
+    g["vid"] = {"class_type": "CreateVideo", "inputs": {"images": whole, "fps": float(FPS)}}
+    g["save"] = {"class_type": "SaveVideo", "inputs": {"video": ["vid", 0], "filename_prefix": prefix, "format": "mp4", "format.codec": "h264"}}
     if p.get("motion"):  # the movement in words, for the video's own run of the model; without it the main prompt is read there too
         g["posm"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["clip", 0], "text": p["motion"]}}
         g["a2v"]["inputs"]["positive_pose"] = ["posm", 0]

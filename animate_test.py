@@ -120,8 +120,8 @@ def run():
         r.append(check("animate: the words are held to the adults-only rule, the prompt and the movement alike, and nothing is queued",
                        (s, s2) == (400, 400) and "adult characters only" in word["detail"] and "\"kid\"" in word2["detail"]
                        and call("GET", "/api/kernel/jobs")[1]["jobs"] == [], str((word, word2))))
-        r.append(check("animate: it is 1 to 5 seconds, no more than the video has, at a size it makes",
-                       "1 to 5 seconds" in refused(seconds="9")[1].get("detail", "") and "ask for that or less" in refused(seconds="5")[1].get("detail", "")
+        r.append(check("animate: it is 1 to 60 seconds, no more than the video has, at a size it makes",
+                       "1 to 60 seconds" in refused(seconds="90")[1].get("detail", "") and "ask for that or less" in refused(seconds="5")[1].get("detail", "")
                        and "not a second of it" in refused(start=2.5)[1].get("detail", "") and "Unknown size" in refused(res="1080p")[1].get("detail", "")))
         r.append(check("animate: empty words are refused", "Prompt is empty" in refused(prompt="  ")[1].get("detail", "")))
 
@@ -177,7 +177,7 @@ def run():
 
         opts = call("GET", "/api/kernel/options")[1].get("animate", {})
         r.append(check("animate: the options say whether it is installed, its sizes and its limits",
-                       opts.get("installed") is True and opts.get("sizes") == ["320p", "480p", "720p"] and opts.get("seconds") == [1, 5] and opts.get("fps") == 16
+                       opts.get("installed") is True and opts.get("sizes") == ["320p", "480p", "720p"] and opts.get("seconds") == [1, 60] and opts.get("fps") == 16
                        and opts.get("video_mb") == 200 and opts.get("video_seconds") == 120, str(opts)))
     finally:
         proc.terminate()
@@ -206,8 +206,8 @@ def run():
     r.append(check("animate: the Model's own negative prompt names a child and a minor", all(w in g["neg"]["inputs"]["text"] for w in ("child", "minor"))))
     r.append(check("animate: the movement in words goes to the video's own run only when given",
                    animate.animate_graph(dict(p, motion="a person dancing"), 7, "a", "b", 81)["a2v"]["inputs"]["positive_pose"] == ["posm", 0]))
-    r.append(check("animate: frames sit on the 4k+1 grid at 16 a second, at most 81",
-                   [animate.frames_for(s) for s in (1, 2, 3.4, 5, 9)] == [17, 33, 57, 81, 81]))
+    r.append(check("animate: frames sit on the 4k+1 grid at 16 a second, at most a minute's",
+                   [animate.frames_for(s) for s in (1, 2, 3.4, 5, 9, 90)] == [17, 33, 57, 81, 145, 961]))
 
     def refusal(do):
         try:
@@ -223,6 +223,13 @@ def run():
     said = refusal(lambda: models.require("animate", {}))
     r.append(check("animate: without its files it is refused as it is queued, with a sentence that names it",
                    said.startswith("Wan Animate 2, which moves a character the way a video moves, is not installed on this Mac") and animate.unavailable() == "Needs Wan Animate 2, not installed yet", said))
+    from studio import animate as an
+    long = an.animate_graph({"prompt": "x", "motion": "", "size": "9:16", "res": "480p"}, 5, "r.png", "d.mp4", 241)
+    r.append(check("animate: a clip longer than one run is made run after run in one Job, each starting on the frames the one before ended on, and joined without them",
+                    an.runs_for(81) == [81] and an.runs_for(241) == [81, 81, 81] and an.runs_for(757)[-1] == 37
+                    and long["a2v1"]["inputs"]["continue_motion"] == ["dec", 0] and long["a2v2"]["inputs"]["continue_motion"] == ["dec1", 0]
+                    and long["a2v2"]["inputs"]["video_frame_offset"] == ["a2v1", 5] and long["new2"]["inputs"]["batch_index"] == ["a2v2", 4]
+                    and long["vid"]["inputs"]["images"] == ["all2", 0] and long["k1"]["inputs"]["noise_seed"] == 6))
     return r
 
 

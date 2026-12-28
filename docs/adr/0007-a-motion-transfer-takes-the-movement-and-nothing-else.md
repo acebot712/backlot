@@ -28,3 +28,7 @@ It took twenty-seven real drafts to get a clean one, and what they showed is wor
 - A control on Backlot's page. Its feed shows such a clip; asking for one is by the route.
 - An Extend or Add sound of such a clip, and its place in a Film.
 - A clean timing, and a 5 second clip at 480p. Two real runs of one 2 second clip at 320p kept the character, her clothes and the place in the words and followed the movement closely. The first took 26 minutes with the Mac deep in swap, the second 16 with another App's chat model unloaded: 25 seconds a step in place of 130. The model needs about 25 GB, so it is usable here only while nothing else large is loaded, and the rented machine (ADR 0006) is the other place for it.
+
+## A long transfer is one clip, carried on (2026-12-28)
+
+A transfer was five seconds at most, one run of the model. A 48 second clip was first made as ten separate transfers with a short crossfade between them, and it jumped at every join: at the same moment of the video, two neighbouring pieces differed nine times as much as two frames next to each other do, because each piece places the character a little differently. The node has a way to carry on (it starts a run on the frames the one before ended on, and seeks on in the video), and a transfer of up to a minute is now made that way in one Job. A video that has cuts of its own is another matter: carried across a cut, one setup would be smeared into the next, so such a video should be cut where it cuts and each part made by itself. That is not built.
