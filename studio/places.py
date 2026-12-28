@@ -18,6 +18,7 @@ two minutes after the switch goes back to this Mac; the machine turns itself off
 minutes; and Google Cloud deletes it after "max_hours" whatever happens.
 A Job never falls back to this Mac when the machine does not answer: it fails and says so."""
 import atexit
+import copy
 import contextlib
 import contextvars
 import json
@@ -69,6 +70,14 @@ class Machine:
         self.port = int(cfg.get("local_port") or 8191)
         self.far_port = int(cfg.get("comfyui_port") or 8188)
         self.tunnel = None
+        self.tag = ""  # what tells a further machine's own files and name from the first one's (another)
+
+    def another(self, n):
+        """One more machine like this one, the nth beside it (1, 2, ...): its own name, its own local port and its own
+        host key, and nothing else different."""
+        m = copy.copy(self)
+        m.cfg, m.port, m.tag, m.tunnel, m.ip = dict(self.cfg, seat=n), self.port + n, f"-{n + 1}", None, None
+        return m
 
     # ---- the provider's part
 
@@ -106,8 +115,8 @@ class Machine:
         one accepted from then on (kept in the Library, apart from the Creator's own known hosts)."""
         KEEP_DIR.mkdir(parents=True, exist_ok=True)
         cmd = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15",
-               "-o", "StrictHostKeyChecking=accept-new", "-o", f"UserKnownHostsFile={KEEP_DIR / 'known_hosts'}",
-               "-o", "HostKeyAlias=backlot-rented"]
+               "-o", "StrictHostKeyChecking=accept-new", "-o", f"UserKnownHostsFile={KEEP_DIR / ('known_hosts' + self.tag)}",
+               "-o", f"HostKeyAlias=backlot-rented{self.tag}"]
         if self.cfg.get("key"):
             cmd += ["-i", str(self.cfg["key"]), "-o", "IdentitiesOnly=yes"]
         return [*cmd, *words, f"{self.cfg.get('user') or 'backlot'}@{self.address()}"]
@@ -172,16 +181,19 @@ class Far(comfyui.ComfyUI):
     process: the machine does. Every call counts as the machine being used."""
     gone = GONE
 
-    def __init__(self, machine):
+    def __init__(self, machine, seat=None):
         super().__init__(dict(CFG, comfyui_url=machine.url), KEEP_DIR, enabled=True)
-        self.machine = machine
+        self.machine, self.seat = machine, seat  # seat: a further machine's own record (Seat); None for the first
 
     def call(self, path, body=None, timeout=30):
-        touch()
+        self.touch()
         return super().call(path, body, timeout)
 
     def touch(self):
-        touch()
+        if self.seat is None:
+            touch()
+        else:
+            self.seat.used = time.time()
 
     def up(self):
         """Whether it answers. Asking is not using it: a look from the page must not keep the machine on."""
@@ -226,7 +238,7 @@ class GoogleCloud(Machine):
         return done.stdout
 
     def instances(self, verb, *words, **how):
-        return self.tool("compute", "instances", verb, self.cfg["instance"], "--zone", self.cfg["zone"], *words, **how)
+        return self.tool("compute", "instances", verb, self.cfg["instance"] + self.tag, "--zone", self.cfg["zone"], *words, **how)
 
     def seen(self):
         out = self.instances("describe", "--format=json", fine=("was not found",))
@@ -249,7 +261,7 @@ class GoogleCloud(Machine):
             return
         c = self.cfg
         KEEP_DIR.mkdir(parents=True, exist_ok=True)
-        (KEEP_DIR / "known_hosts").unlink(missing_ok=True)  # a new machine has a new host key
+        (KEEP_DIR / ("known_hosts" + self.tag)).unlink(missing_ok=True)  # a new machine has a new host key
         keys = KEEP_DIR / "ssh-keys.txt"
         keys.write_text(f"{c.get('user') or 'backlot'}:{Path(str(c['key']) + '.pub').read_text().strip()}\n")
         self.instances("create", "--machine-type", c["machine_type"], "--image-family", c["image_family"],
@@ -328,6 +340,7 @@ def use(machine):
     """Use this Machine from now on (a test's own); None forgets it."""
     with _lock:
         _made.update(machine=machine, engine=Far(machine) if machine else None, asked=True)
+        _seats.clear()
 
 
 def machine():
@@ -354,10 +367,11 @@ _left = {"soon": False}  # the switch was just turned back to this Mac: the mach
 busy = lambda: False  # whether a Job for the rented machine is waiting or running (the Kernel says: it has the queue)
 
 
-def far():
-    """The rented machine's ComfyUI as Backlot calls it, or None when no machine is set up."""
-    machine()
-    return _made["engine"]
+def far(n=0):
+    """The rented machine's ComfyUI as Backlot calls it (n: a further machine's), or None when no machine is set up."""
+    if machine() is None:
+        return None
+    return seat(n).engine if n else _made["engine"]
 
 
 def switched():
@@ -371,13 +385,14 @@ def current():
 
 
 @contextlib.contextmanager
-def at(place):
-    """Queue or run what is inside for this place, whatever the switch says."""
-    mark = _asked.set(place if place in (MAC, RENTED) else None)
+def at(place, n=0):
+    """Queue or run what is inside for this place, whatever the switch says. n: on which of the rented machines."""
+    mark, which = _asked.set(place if place in (MAC, RENTED) else None), _seat.set(n if place == RENTED else 0)
     try:
         yield
     finally:
         _asked.reset(mark)
+        _seat.reset(which)
 
 
 def far_work(kind, params=None):
@@ -494,22 +509,149 @@ def engine(job, on_stage=None):
     if machine() is None:
         raise RuntimeError(NOT_SET_UP.replace(", so work runs on this Mac", "") + " Switch back to this Mac.")
     _left["soon"] = False  # a Job is using it
-    far = _connect(on_stage)
+    s = seat(_seat.get()) if _seat.get() else None  # a further machine: already started for this Job's lane (ready)
+    far = _join(s, on_stage) if s else _connect(on_stage)
     key = models.missing(job["type"], job.get("params"))
     if key and key in FAR_KEYS:
         name = models.MODELS[key]["name"] if key in models.MODELS else key
         raise RuntimeError(f"The rented machine does not have {name}. Put its files there, or switch back to this Mac.")
     files = needed(job)
     if files:
-        with _joining:  # the machine is in use while they are copied: tick() leaves it alone
+        with (s.joining if s else _joining):  # the machine is in use while they are copied: tick() leaves it alone
             if on_stage:
                 on_stage("Getting the Model onto the rented machine")
             try:
-                machine().bring(files)
+                far.machine.bring(files)
             except Exception as e:
                 raise RuntimeError(f"{UNREACHED} ({e})") from e
-            touch()
+            far.touch()
     return far
+
+
+# ---------------------------------------------------------------- more machines than one
+# A long piece of work is many Jobs that do not wait on each other (a Film's clips), and a second machine makes them in
+# half the time for the same money: each is paid for half as long. So the rented lane has seats: the first machine,
+# which all of the above is about, and further ones like it, each with a worker of its own in the queue (jobs.worker).
+# A further machine is started only while it shortens the wait by more than the time it takes to start (wanted), is
+# given a Job only once it answers (ready), and is deleted two minutes after its last Job. One that Google Cloud will
+# not give (none free, or over the allowance) is left alone for a while; the others carry on.
+MAX_MACHINES = 8  # the most at once, unless rented.json says ("max_machines"); 1 is the one machine of before
+START_SECONDS = 300  # what a new machine takes before its first Job, as measured on the first night
+RETRY_SECONDS = 300  # how long a seat that could not get a machine waits before it asks again
+FAR_SPEED = 5  # how much faster the rented machine made a clip than this Mac's starting guess, the first night
+waiting = lambda: 0.0  # seconds of work for the rented machines, waiting or running (the Kernel says: it has the queue)
+_seat = contextvars.ContextVar("seat", default=0)  # which rented machine the Job on this thread runs on
+_seats = {}  # n -> Seat, for the further machines
+_spent = {"hours": 0.0, "cost": 0.0}  # what further machines that are gone again cost, since Backlot started
+
+
+class Seat:
+    """A further rented machine: when it came on, when it was last used, and why it is not on if it could not be."""
+
+    def __init__(self, n, machine):
+        self.n, self.machine, self.engine = n, machine, None
+        self.since, self.used, self.error, self.wait_until = None, time.time(), None, 0.0
+        self.joining = threading.Lock()  # one connect, copy of files or turning off at a time
+        self.engine = Far(machine, self)
+
+
+def limit():
+    """The most rented machines at once."""
+    m = machine()
+    if m is None:
+        return 0
+    try:
+        return max(1, int(m.cfg.get("max_machines") or MAX_MACHINES))
+    except (TypeError, ValueError):
+        return MAX_MACHINES
+
+
+def seat(n):
+    """The nth further machine (1, 2, ...), made the first time it is asked for."""
+    with _lock:
+        if n not in _seats:
+            _seats[n] = Seat(n, machine().another(n))
+        return _seats[n]
+
+
+def wanted(seconds=None):
+    """How many machines the waiting work is worth: one more is added only while it shortens the wait by more than the
+    time it takes to start. With k machines the work takes seconds / k, so the next one saves seconds / (k (k + 1))."""
+    seconds, k, most = waiting() if seconds is None else seconds, 1, limit()
+    while k < most and seconds / (k * (k + 1)) > START_SECONDS:
+        k += 1
+    return min(k, most) if most else 0
+
+
+def _join(s, on_stage=None):
+    """Start and connect a further machine, and learn what the machines have if no machine has said yet."""
+    with s.joining:
+        s.used = time.time()
+        try:
+            started = s.machine.connect(s.engine, on_stage)
+        except Exception as e:
+            raise RuntimeError(f"{UNREACHED} ({e})") from e
+        if started or not s.since:
+            s.since = time.time()
+        s.used, s.error = time.time(), None
+        if _state["has"] is None:
+            seen = look(s.engine)
+            with _lock:
+                _state.update(seen)
+    return s.engine
+
+
+def ready(lane, n):
+    """Whether the queue's worker for this seat may take a Job now. The first machine always may: it is started by its
+    first Job, and a Job that cannot reach it fails and says so. A further one may once it is on and answering, and is
+    started here, which takes minutes, when the waiting work is worth it. Nothing of a Job is lost if it does not come."""
+    if n == 0 or lane != RENTED:
+        return True
+    if machine() is None or n >= limit():
+        return False
+    s = seat(n)
+    if s.since and s.machine.connected():
+        return True
+    if s.since:  # it stopped answering between Jobs
+        _stop(s)
+    if time.time() < s.wait_until or wanted() <= n:
+        return False
+    try:
+        _join(s)
+    except Exception as e:
+        s.error, s.wait_until = str(e), time.time() + RETRY_SECONDS
+        try:  # whatever part of it was made is removed
+            s.machine.close()
+            s.machine.turn_off()
+        except Exception:
+            pass
+        return False
+    return True
+
+
+def _stop(s):
+    """Close a further machine's tunnel and turn it off; what it cost is added to what such machines have cost."""
+    with s.joining:
+        s.machine.close()
+        s.machine.turn_off()
+        if s.since:
+            hours = max(0.0, time.time() - s.since) / 3600
+            _spent["hours"] += hours
+            _spent["cost"] += hours * s.machine.rate
+        s.since = None
+
+
+def tick_seats(now=None):
+    """Turn off each further machine nothing has called for two minutes; how many were turned off."""
+    gone = 0
+    for s in list(_seats.values()):
+        if s.since and not s.joining.locked() and (now or time.time()) - s.used >= LEAVE_SECONDS:
+            try:
+                _stop(s)
+                gone += 1
+            except Exception as e:
+                s.error = f"A rented machine could not be turned off: {e}. Turn it off at the provider."
+    return gone
 
 
 def needed(job):
@@ -624,12 +766,19 @@ def start_watch(every=20):
             forget_gone()
         except Exception:
             pass
+        try:  # further machines left over from before
+            m = machine()
+            for n in range(1, limit()) if m is not None and hasattr(m, "clear") else ():
+                m.another(n).clear()
+        except Exception:
+            pass
         while True:
             time.sleep(every)
-            try:
-                tick()
-            except Exception:
-                pass
+            for step in (tick, tick_seats):
+                try:
+                    step()
+                except Exception:
+                    pass
     threading.Thread(target=loop, daemon=True).start()
 
 
@@ -638,6 +787,13 @@ def leave():
     m = _made["machine"]
     if m is None:
         return
+    for s in list(_seats.values()):
+        try:
+            if s.since or s.joining.locked():
+                s.machine.close()
+                s.machine.turn_off()
+        except Exception:
+            pass
     try:
         if _state["since"]:
             stop_machine()
@@ -657,6 +813,12 @@ def status():
         out["machine"] = {"on": on, "starting": _joining.locked() and not on, "since": _state["since"], "minutes_on": round(hours * 60), "rate": m.rate,
                           "cost": round(hours * m.rate, 2), "idle_minutes": m.idle_minutes,
                           "last": _state["last"], "error": _state["error"]}
+        more = [s for s in list(_seats.values()) if s.since]
+        cost = sum((time.time() - s.since) / 3600 * s.machine.rate for s in more)
+        # the further machines: how many are on beside the first, what they cost so far, and what the ones gone again cost
+        out["more"] = {"limit": limit(), "on": len(more), "starting": sum(s.joining.locked() and not s.since for s in list(_seats.values())),
+                       "cost": round(cost, 2), "spent": round(_spent["cost"], 2),
+                       "errors": sorted({s.error for s in list(_seats.values()) if s.error and not s.since})}
     return out
 
 

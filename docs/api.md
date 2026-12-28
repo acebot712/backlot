@@ -53,7 +53,7 @@ curl -s -X POST http://127.0.0.1:8765/api/kernel/image -H 'content-type: applica
 | `GET /api/kernel/options` | the Models on this Mac and what each can do, the sizes, the limits |
 | `GET /api/kernel/events` | your Jobs as they change, as Server-Sent Events, so you need not poll: first every Job of yours that is waiting or running, then `ready`, then a `job` event for each change (the whole Job, as the read above shows it). Progress comes at most twice a second per Job; a line starting with `:` every 15 seconds says the Kernel is still there. Nothing is replayed, so read a Job by its id for the truth after a reconnect |
 | `GET /api/kernel/health` | who is answering |
-| `GET /api/kernel/place` | where ComfyUI work runs (`"mac"` or `"rented"`), whether a rented machine is set up and on, and what it has cost. Only Backlot's own page changes it, with `POST /api/place` |
+| `GET /api/kernel/place` | where ComfyUI work runs (`"mac"` or `"rented"`), whether a rented machine is set up and on, and what it has cost. `more` says how many further machines are on beside the first (`on`, `starting`, of at most `limit`), what they cost so far (`cost`) and what the ones gone again cost (`spent`). Only Backlot's own page changes it, with `POST /api/place` |
 
 - A request for an image, a video or a motion transfer may say where its work runs: `"place": "rented"` for the rented
   machine, `"mac"` for this Mac. Left out, it runs where the switch on Backlot's page says, which is this Mac unless

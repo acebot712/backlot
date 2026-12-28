@@ -8,7 +8,7 @@ import signal
 import threading
 import time
 
-from . import animate, comfy, jobs, kinds, media, pictures, places, runners
+from . import animate, comfy, estimates, jobs, kinds, media, pictures, places, runners
 from .jobs import app_of, current, lock, queue, save_state, update
 from .errors import Refused
 from .settings import IMAGE_DIR, VIDEO_DIR
@@ -59,10 +59,28 @@ def note_frozen(job):
 
 
 jobs.interrupt_engine = comfy.interrupt  # how cancel() stops a Job that is in ComfyUI (an image, or a Wan video)
-jobs.interrupt_far = lambda: comfy.interrupt(far=True)  # and one in the rented machine's
+jobs.interrupt_far = lambda seat=0: comfy.interrupt(far=True, seat=seat)  # and one in a rented machine's
 # Work for the rented machine runs in a lane of its own, beside this Mac's (ADR 0006): places says which Job is whose
 jobs.lane_of, jobs.in_lane, jobs.check_place, jobs.placed = places.lane, places.at, places.check, places.placed
 places.busy = lambda: any(j.get("status") in ("queued", "running") and places.lane(j) == places.RENTED for j in list(jobs.jobs.values()))
+jobs.seat_ready = places.ready  # a further rented machine takes a Job only once it is on (places.py)
+
+
+def far_seconds():
+    """Seconds of work waiting or running for the rented machines: what says how many of them are worth starting. It
+    goes by what the rented machines' own finished Jobs took; until there are some, by this Mac's starting guess,
+    made smaller by how much faster the rented machine was the first night."""
+    with lock:
+        mine = [j for j in jobs.jobs.values() if j.get("status") in ("queued", "running") and places.lane(j) == places.RENTED]
+        there = [j for j in jobs.jobs.values() if j.get("status") == "done" and j.get("ran_on") == places.RENTED]
+    total = 0.0
+    for j in mine:
+        learned = any(d.get("type") == j["type"] for d in there)
+        total += estimates.expected_seconds(j, there) / (1 if learned else places.FAR_SPEED)
+    return total
+
+
+places.waiting = far_seconds
 cancel = jobs.cancel  # the old name
 
 
@@ -86,6 +104,8 @@ def remove(job, trash=False):
 def start_worker():
     threading.Thread(target=jobs.worker, args=(kinds.runners,), daemon=True).start()
     threading.Thread(target=jobs.worker, args=(kinds.runners, jobs.FAR), daemon=True).start()  # the rented machine's lane
+    for n in range(1, places.limit()):  # and one more worker for each further rented machine there may be
+        threading.Thread(target=jobs.worker, args=(kinds.runners, jobs.FAR, n), daemon=True).start()
     places.start_watch()  # turns off a rented machine nobody is using
 
 

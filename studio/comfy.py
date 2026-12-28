@@ -51,7 +51,7 @@ def _go(engine):
     been sent nowhere uses this Mac's. (COMFYUI is the last one any thread was sent to, kept for what reads it.)"""
     global COMFYUI
     COMFYUI = _here.engine = engine
-    _held[_lane()] = None
+    _held[_slot()] = None
 
 
 def _engine():
@@ -61,6 +61,12 @@ def _engine():
 
 def _lane():
     return places.MAC if _engine() is MAC else places.RENTED
+
+
+def _slot():
+    """What names the ComfyUI in use among them all: this Mac's, the rented machine's, or a further rented machine's."""
+    n = getattr(getattr(_engine(), "seat", None), "n", 0)
+    return f"{places.RENTED}:{n}" if n else _lane()
 
 
 def call(path, body=None):
@@ -125,16 +131,16 @@ def make_room(model):
     in memory after a Job, and on Apple silicon it does not drop one to make room for the next: FLUX Klein kept beside
     both Wan 2.2 experts grew past 55 GB on a 48 GB Mac, and macOS stopped ComfyUI in the middle of a Film's first clip.
     Jobs for the same Model in a row keep it loaded."""
-    if _held[_lane()] not in (None, model):
+    if _held.get(_slot()) not in (None, model):
         free()
-    _held[_lane()] = model
+    _held[_slot()] = model
 
 
-def interrupt(far=False):
+def interrupt(far=False, seat=0):
     """Stop what ComfyUI is generating, if anything; quiet when ComfyUI is not there. far: the rented machine's, for
     whoever cancels a Job of that lane from another thread."""
     try:
-        engine = places.far() if far else _engine()
+        engine = places.far(seat) if far else _engine()
         if engine is not None:
             engine.call("/interrupt", {})
     except Exception:
@@ -167,7 +173,7 @@ def run(job, graph, on_progress, label=""):
     except (ConnectionClosed, OSError) as e:
         if _engine().up():
             raise
-        _held[_lane()] = None  # the next ComfyUI starts with nothing loaded
+        _held[_slot()] = None  # the next ComfyUI starts with nothing loaded
         raise RuntimeError(getattr(_engine(), "gone", GONE)) from e
 
 

@@ -83,3 +83,15 @@ This changes "one switch for everything" above. The Creator wanted a long Film t
 - A Director Shot, which draws with FLUX Klein and films with LTX-2.5, is one Job of this Mac's Lane and now runs here whole, whatever the switch says.
 
 Not yet run on a real machine. What the Queue shows as the order of waiting Jobs is worked out as if there were one Lane, so the wait shown for a Job in the other Lane can be too long.
+
+## More machines than one (2026-12-27)
+
+A Film's clips do not wait on each other, and two machines make them in half the time for the same money, since each is paid for half as long. The first long Film on one machine was a wait of hours, so the rented lane now has seats: the first machine, and further ones like it, each with a worker of its own in the queue.
+
+- **How many.** A further machine is added only while it shortens the wait by more than the five minutes it takes to start: with k machines the waiting work takes T / k, so the next one is worth it while T / (k (k + 1)) is over five minutes. An hour of work is worth four, three hours six. Never more than `max_machines` in `rented.json` (eight when it says nothing). The waiting work is counted from what the rented machines' own finished Jobs took; until there are some, from this Mac's starting guess divided by five, which is what the first night showed.
+- **A further machine takes a Job only once it answers.** Its worker starts it and waits; meanwhile the Jobs go to the machines that are on. So a machine Google Cloud will not give (none free in the zone, or over the allowance) costs no Job: that seat asks again five minutes later. The first machine is as before: its first Job starts it, and a Job that cannot reach it fails and says so.
+- **Each is deleted two minutes after its last Job**, and all of them when Backlot stops. A further machine found left over when Backlot starts is deleted.
+- **What does not split.** A Shot of several actions is one Job, made part by part on one machine. Planning, and anything only this Mac does, stays here.
+- Each machine has its own name (the first one's with `-2`, `-3`, ...), local port and host key. All read the same bucket.
+
+Not yet run on real machines. The same night Google Cloud had no A100 free in the one zone for over half an hour, so more zones are the next thing this needs.

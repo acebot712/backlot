@@ -18,6 +18,10 @@ _Avoid_: Offline mode, cloud (a rented machine is the Creator's own for the time
 One line of the queue whose Jobs run one at a time. This Mac has one, and the Rented machine has one; the two run beside each other, since work there takes none of this Mac's memory.
 _Avoid_: Worker, thread, pool
 
+**Seat**:
+One rented machine's place in the rented Lane. The Lane has a Seat for each rented machine that is on, and each Seat runs one Job at a time.
+_Avoid_: node, worker (that is the thread), replica
+
 **Rented machine**:
 A computer with a GPU that the Creator rents and controls, where the work of a Job that ComfyUI runs can be done when the Creator switches to it. It holds no queue, no Library and no rule: it is given one Job's words and pictures, and what it makes comes home.
 _Avoid_: Cloud, server, remote, worker

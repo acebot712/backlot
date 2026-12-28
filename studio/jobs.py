@@ -178,6 +178,16 @@ check_place = None  # refuses a Job that asks to run where it cannot: check_plac
 placed = None  # a context a Job is queued in, for the place it will run at: placed(kind, params)
 current_far = {"id": None}  # the Job running in the other lane
 last_far = {"name": None}  # the model the last Job of the other lane left in memory there
+# The other lane may have more workers than one (seats: one for each rented machine, places.py). Each takes that lane's
+# Jobs one at a time; the first is the one above, and the further ones are kept here by their number.
+seat_ready = None  # whether a seat's worker may take a Job now: seat_ready(lane, seat); it may take minutes to answer
+far_seats = {}  # seat -> ({"id"}, {"name"}): the Job running there and the model it left loaded
+
+
+def running_far():
+    """seat -> the id of the Job running there, for every seat of the other lane that runs one."""
+    seats = {0: current_far["id"], **{n: run["id"] for n, (run, _) in far_seats.items()}}
+    return {n: jid for n, jid in seats.items() if jid}
 
 
 def cancel(job):
@@ -191,8 +201,9 @@ def cancel(job):
             os.killpg(current["proc"].pid, signal.SIGTERM)
         elif interrupt_engine:
             interrupt_engine()
-    elif job["status"] == "running" and current_far["id"] == job["id"] and interrupt_far:
-        interrupt_far()
+    elif job["status"] == "running" and job["id"] in running_far().values() and interrupt_far:
+        n = next(n for n, jid in running_far().items() if jid == job["id"])
+        interrupt_far(n) if n else interrupt_far()
 
 
 def drop_waiting(job_id):
@@ -323,7 +334,7 @@ def expected(ids):
     return {jid: estimates.expected_seconds(jobs[jid], history) for jid in ids}
 
 
-def next_job(lane=MAIN):
+def next_job(lane=MAIN, loaded=None):
     """Take the next Job of this lane off the queue (call with the lock held), or None when it has none waiting: the
     shortest waiting one (see _pick). The Jobs it overtakes are counted, so a long Job is never passed more than
     MAX_PASSED times."""
@@ -331,7 +342,7 @@ def next_job(lane=MAIN):
     if not ids:
         return None
     passed = {jid: jobs[jid].get("passed", 0) for jid in ids}
-    pick = _pick(ids, (last_engine if lane == MAIN else last_far)["name"], passed, expected(ids))
+    pick = _pick(ids, (loaded or (last_engine if lane == MAIN else last_far))["name"], passed, expected(ids))
     for jid in ids[:pick]:
         jobs[jid]["passed"] = jobs[jid].get("passed", 0) + 1
     queue.remove(ids[pick])
@@ -342,7 +353,7 @@ def line():
     """Everything running or waiting, from every App, in the order it will run (call with the lock held): what the
     Queue shows. Each is {"id", "app", "type", "what", "status", "expected", "started", "progress"} and nothing of what
     was asked for: an App sees that another App's Job is ahead of its own, and how long it will take, not what it is."""
-    ids = [jid for jid in (current.get("id"), current_far.get("id")) if jid and jobs.get(jid, {}).get("status") == "running"] + planned_order()
+    ids = [jid for jid in (current.get("id"), *running_far().values()) if jid and jobs.get(jid, {}).get("status") == "running"] + planned_order()
     seconds = expected(ids)
     return [{"id": jid, "app": app_of(jobs[jid]), "type": jobs[jid]["type"], "what": kinds.get(jobs[jid]["type"]).get("words", "a step"),
              "status": jobs[jid]["status"], "expected": max(1, round(seconds[jid])), "started": jobs[jid].get("started"),
@@ -368,15 +379,21 @@ def planned_order():
     return order
 
 
-def worker(runners, lane=MAIN):
+def worker(runners, lane=MAIN, seat=0):
     """Run this lane's queued Jobs one at a time, forever: runners maps a Job type to its runner, read afresh for each
     Job (the kinds this process has added: kinds.runners). Every failure is stored on the Job for the Creator to see,
-    and every Job that ends is announced to whatever owns it (on_ended). One worker runs for each lane."""
+    and every Job that ends is announced to whatever owns it (on_ended). One worker runs for each lane, and the other
+    lane may have further ones (seat 1, 2, ...), each taking a Job only when it may (seat_ready)."""
     running, loaded = (current, last_engine) if lane == MAIN else (current_far, last_far)
+    if seat:
+        running, loaded = far_seats.setdefault(seat, ({"id": None}, {"name": None}))
     while True:
         wake.wait()
+        if seat and not (seat_ready and seat_ready(lane, seat)):
+            time.sleep(2)
+            continue
         with lock:
-            job_id = next_job(lane) if queue else None
+            job_id = next_job(lane, loaded) if queue else None
             if not queue:
                 wake.clear()
         if not job_id:
@@ -394,7 +411,7 @@ def worker(runners, lane=MAIN):
         try:
             if job["type"] not in runners:
                 raise RuntimeError(f"Nothing here runs a Job of the kind \"{job['type']}\".")
-            with (in_lane(lane) if in_lane else contextlib.nullcontext()):
+            with ((in_lane(lane, seat) if seat else in_lane(lane)) if in_lane else contextlib.nullcontext()):
                 result = runners[job["type"]](job)
             update(job_id, status="done", finished=time.time(), result=result, progress=1.0, stage="Done")
         except Exception as e:  # noqa: BLE001 - every failure is shown to the user
