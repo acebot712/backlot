@@ -8,9 +8,10 @@
 # What it does, all inside Backlot's folder:
 #   1. gets the Krea 2 Ostris edit nodes for ComfyUI (github.com/ostris/ComfyUI-Krea2-Ostris-Edit, MIT) into ComfyUI's
 #      custom_nodes folder, at the version Backlot was checked with: one file of tensor code, with nothing to install;
-#   2. downloads two files into model storage, about 2.1 GB in all: the pose LoRA
-#      (thedeoxen/Krea-2-pose-controlnet, 0.2 GB, Apache 2.0) and the model ComfyUI's own SDPose nodes find a
-#      skeleton with (Comfy-Org/SDPose, 1.9 GB, MIT).
+#   2. downloads three files into model storage, about 15.3 GB in all: plain Krea 2 Turbo, which draws the pose
+#      (Comfy-Org/Krea-2, 13.1 GB, Krea's own community licence: read it before using its pictures in anything sold),
+#      the pose LoRA made for it (thedeoxen/Krea-2-pose-controlnet, 0.2 GB, Apache 2.0) and the model ComfyUI's own
+#      SDPose nodes find a skeleton with (Comfy-Org/SDPose, 1.9 GB, MIT).
 # A download that stops carries on where it left off when this is run again. Nothing is deleted. Restart Backlot
 # afterwards (backlot stop, then backlot): ComfyUI loads the add-on when it starts.
 set -euo pipefail
@@ -39,6 +40,7 @@ fetch() {  # fetch <url> <file>
 }
 
 hf=https://huggingface.co
+fetch "$hf/Comfy-Org/Krea-2/resolve/main/diffusion_models/krea2_turbo_fp8_scaled.safetensors" "$models/diffusion_models/krea2_turbo_fp8_scaled.safetensors"
 fetch "$hf/thedeoxen/Krea-2-pose-controlnet/resolve/main/krea2_turbo_openpose_controlnet.safetensors" "$models/loras/krea2_turbo_openpose_controlnet.safetensors"
 fetch "$hf/Comfy-Org/SDPose/resolve/main/checkpoints/sdpose_wholebody_fp16.safetensors" "$models/checkpoints/sdpose_wholebody_fp16.safetensors"
 say "Done. Restart Backlot so ComfyUI loads the add-on."

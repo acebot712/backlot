@@ -43,7 +43,7 @@ class ImageReq(Presets):
     lora_strength: float | None = None  # how strongly, above 0 and at most 2; 1.0 when left out
     pose: str | None = None  # a picture of a person in the pose wanted (pose.py); FinePorn from text only
     pose_strength: float | None = None  # how firmly the pose is held, above 0 and at most 2; 1.0 when left out
-    pose_try: dict | None = None  # while the pose is being proved on real runs: see flux.posed_graph. To be removed
+    pose_try: dict | None = None  # while the pose is being proved on real runs: {"skeleton": true} or {"finish": 0 to 1} (flux.py). To be removed
     workflow: Workflow | None = None
     collections: list[str] = []  # Collections the new Generation goes into as it is queued
     note: dict | None = None  # the asking App's own data for this Job: kept and given back, never read by Backlot

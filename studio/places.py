@@ -446,7 +446,7 @@ def needed(job):
     if p.get("lora"):  # the one LoRA the request named (lora.py)
         pairs.append(("loras", p["lora"]))
     if p.get("pose"):  # the pose LoRA and the model that finds the skeleton (pose.py)
-        pairs += [("loras", models.POSE_LORA), ("checkpoints", models.POSE_READER)]
+        pairs += [("diffusion_models", models.POSE_UNET), ("loras", models.POSE_LORA), ("checkpoints", models.POSE_READER)]
     return list(dict.fromkeys(f"{f}/{name}" for f, name in pairs if name in has.get(f, [])))
 
 

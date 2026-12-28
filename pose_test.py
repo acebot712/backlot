@@ -14,7 +14,7 @@ import checks  # noqa: E402
 from checks import check  # noqa: E402
 
 checks.own_state()  # before anything from studio is imported
-from model_files import POSE_LORA, POSE_READER  # noqa: E402
+from model_files import FINEPORN_UNET, POSE_LORA, POSE_READER, POSE_UNET  # noqa: E402
 from studio import comfy, flux, generations, pictures, pose, submit  # noqa: E402
 from studio import runners  # noqa: E402,F401 (says which Models are here: in test mode, all of them)
 from studio.errors import Refused  # noqa: E402
@@ -35,7 +35,7 @@ def refusal(do):
 def run():
     results = []
     storage = Path(CFG["models"])
-    for folder, name in (("loras", POSE_LORA), ("checkpoints", POSE_READER), ("loras", "mira.safetensors")):
+    for folder, name in (("loras", POSE_LORA), ("checkpoints", POSE_READER), ("diffusion_models", POSE_UNET), ("loras", "mira.safetensors")):
         (storage / folder).mkdir(parents=True, exist_ok=True)
         (storage / folder / name).write_bytes(b"a file")
     addon = comfy.MAC.code / "custom_nodes" / pose.ADDON
@@ -65,7 +65,14 @@ def run():
                          and g["pd"]["class_type"] == "SDPoseDrawKeypoints"
                          and g["104"] == {"class_type": "TextEncodeKrea2OstrisEdit", "inputs": {"clip": ["102", 0], "prompt": "words", "vae": ["103", 0], "image1": ["pd", 0]}}
                          and g["105"]["inputs"]["image1"] == ["pd", 0] and g["105"]["inputs"]["prompt"] == "", str(g["104"])))
-    results.append(check("pose: the Model is patched to read that drawing, with the pose LoRA over it at the strength asked for",
+    results.append(check("pose: plain Krea 2 Turbo draws it, in ten steps without guidance, and never the request's own Model",
+                         g["101"]["inputs"]["unet_name"] == POSE_UNET and FINEPORN_UNET not in str(g)
+                         and (g["107"]["inputs"]["steps"], g["107"]["inputs"]["cfg"], g["107"]["inputs"]["scheduler"]) == (10, 1.0, "simple")))
+    over = flux.image_graph(dict(job["params"], strength=flux.POSE_FINISH, lora="mira.safetensors", lora_strength=0.9), 5, (), "words", over_name="placed.png")
+    results.append(check("pose: the request's own Model then repaints that picture lightly, with the request's LoRA",
+                         over["101"]["inputs"]["unet_name"] == FINEPORN_UNET and over["107"]["inputs"]["denoise"] == flux.POSE_FINISH == 0.4
+                         and over["o1"]["inputs"]["image"] == "placed.png" and over["lora"]["inputs"]["lora_name"] == "mira.safetensors", str(over["107"])))
+    results.append(check("pose: the model is patched to read that drawing, with the pose LoRA over it at the strength asked for",
                          g["p"] == {"class_type": "Krea2OstrisEditModelPatch", "inputs": {"model": ["101", 0], "kv_cache": False}}
                          and g["pl"]["inputs"] == {"model": ["p", 0], "lora_name": POSE_LORA, "strength_model": 0.8}
                          and g["107"]["inputs"]["model"] == ["pl", 0] and g["107"]["inputs"]["seed"] == 5, str(g["pl"])))
@@ -101,7 +108,7 @@ def run():
     (storage / "checkpoints" / POSE_READER).unlink()
     said = refusal(lambda: submit.submit("image", dict(ASK, pose=named)))
     results.append(check("pose: without its files it is refused with a sentence that names them, and no Model is said to take one",
-                         POSE_READER in said and POSE_LORA in said and pose.takers() == [], said))
+                         POSE_READER in said and POSE_LORA in said and POSE_UNET in said and pose.takers() == [], said))
     return results
 
 
