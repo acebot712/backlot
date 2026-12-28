@@ -92,6 +92,17 @@ def run():
     r.append(check("plan: the frame is drawn from that look's picture",
                    films.cast_images(film, ["Mira"], sc[1]["shots"][1]) == ["/tmp/look:2.png"]
                    and films.cast_images(film, ["Mira"], sc[0]["shots"][0]) == ["/tmp/look:0.png"]))
+    two = a_plan(("dressed", "dressed"))
+    two["scenes"] = [dict(two["scenes"][0], shots=[dict(two["scenes"][0]["shots"][0], end="her blouse hangs open"),
+                                                  dict(two["scenes"][0]["shots"][1], continues=True, end="her blouse is off")])]
+    queued.clear()
+    run_on = films.create("A night in", dict(settings), plan=two)
+    on = {x["key"]: x for x in films.step_list(run_on)}
+    r.append(check("plan: a Shot that continues starts on the picture the Shot before ends on, and nothing is drawn for it",
+                   on["start:0.1"]["kind"] == "same" and on["start:0.1"]["deps"] == ["end:0.0"] and "end:0.1" in on
+                   and "start:0.1" in on["video:0.1"]["deps"] and films.continues(run_on["outline"]["scenes"][0], 1)
+                   and not films.continues(run_on["outline"]["scenes"][0], 0), str(on["start:0.1"])))
+    run_on["status"] = "stopped"
     close = dict(sc[1]["shots"][1], size="close-up", start="Close-up of Mira, her face in the centre of the frame")
     words = films.close_words(film, sc[1], close)
     r.append(check("plan: a close-up of one character is drawn from the Film's LoRA and words alone: the look, and the room out of focus behind",

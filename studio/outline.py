@@ -525,6 +525,8 @@ def given_plan(plan, given=()):
             wears = {n: w for n, w in wears.items() if (n, w) in ((x["cast"], x["name"]) for x in looks)}
             if wears:
                 shot["wears"] = wears
+            if said.get("continues"):
+                shot["continues"] = True
         faults += [f"Scene {s + 1}, {f}" for f in plan_faults([], shots, cast)]
         scenes.append({"title": text(sc.get("title"), 80) or f"Scene {s + 1}", "summary": text(sc.get("summary"), 400), "place": at,
                        "light": text(sc.get("light"), 200), "seconds": sum(x["seconds"] for x in shots), "shots": shots})

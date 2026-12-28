@@ -318,8 +318,13 @@ def step_list(film):
                 steps.append({"key": f"layout:{at}", "kind": "layout", "phase": "draw", "deps": deps, "group": group,
                               "label": f"Shot {n + 1} first frame, {shot['cast'][0]}", "s": s, "n": n})
                 deps = [f"layout:{at}"] + [d for d in deps if d.startswith("cast:")]
-            steps.append({"key": f"start:{at}", "kind": "start", "phase": "draw", "deps": deps, "group": group,
-                          "label": f"Shot {n + 1} first frame", "s": s, "n": n})
+            if continues(sc, n):  # it starts on the picture the Shot before ends on: nothing is drawn (advance_steps)
+                steps = [x for x in steps if not x["key"].startswith(f"layout:{at}")]
+                steps.append({"key": f"start:{at}", "kind": "same", "phase": "draw", "deps": [f"end:{s}.{n - 1}"], "group": group,
+                              "label": f"Shot {n + 1} first frame", "s": s, "n": n})
+            else:
+                steps.append({"key": f"start:{at}", "kind": "start", "phase": "draw", "deps": deps, "group": group,
+                              "label": f"Shot {n + 1} first frame", "s": s, "n": n})
             vdeps = [f"start:{at}"]
             if shot["end"] and ends:
                 edeps = [f"start:{at}"]
@@ -444,6 +449,15 @@ def redraw_strength(film):
     Model then redraws that frame, so the more it changes, the more of its own drawing and the less likeness. A Model
     that reads the pictures itself (reads) needs no layout, so it redraws nothing."""
     return float(film["settings"].get("redraw") or 0) if picture_model(film) != "flux" and not reads(film) else 0.0
+
+
+def continues(sc, n):
+    """Whether this Shot starts on the very picture the Shot before it ends on, so that one action runs on through
+    several Shots (a plan's "continues"): the one before must have an ending, and the Film's video Model must be able
+    to end on a picture. Each such Shot is then filmed from one picture to the next, both drawn before any clip is made,
+    which is how a change the video Model cannot make by itself (a garment coming off) is shown and not cut past."""
+    shots = sc.get("shots") or []
+    return bool(n and n < len(shots) and shots[n].get("continues") and shots[n - 1].get("end"))
 
 
 def anchor(sc, n):
@@ -730,6 +744,9 @@ def advance_steps(film):
             if st["tries"] >= MAX_TRIES:
                 stop_with(film, "failed", f"{s['group']}, {s['label']} failed {MAX_TRIES} times: {st.get('error', '')}"[:600])
                 break
+            if s["kind"] == "same":  # the very picture the Shot before ends on
+                st.update(tries=1, job=film["steps"][s["deps"][0]].get("job"), file=film["steps"][s["deps"][0]]["file"])
+                continue
             st["tries"] += 1
             st["job"] = library.filed(queue_step(film, s, dict(base, step=s["label"], group=s["group"])), film.get("collections"))["id"]
             busy[lane] += 1
