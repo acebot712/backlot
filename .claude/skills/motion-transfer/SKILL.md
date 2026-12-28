@@ -1,11 +1,26 @@
 ---
 name: motion-transfer
-description: Make a clip of a character moving the way a real video moves (Backlot's animate Job, Wan Animate 2), up to a minute, with the character's own voice. Use for cam-style or dance footage, for any clip where natural movement and a held face matter more than a written story, or when asked to transfer a clip's motion onto a character.
+description: Make a clip of a character moving the way a real video moves (Backlot's animate Job, Wan Animate 2), up to a minute, with the character's own voice. Use for a trend video or Reel (a popular dance remade with the character), for cam-style or dance footage, for any clip where natural movement and a held face matter more than a written story, or when asked to transfer a clip's motion onto a character.
 ---
 
 # Transfer a clip's movement onto a character
 
 A motion transfer copies a real performance, so the movement is a person's and every frame is drawn from one picture of the character, so the face holds. It is the tool for footage that should look like one camera and one take. A Film (the `direct-film` skill) is for a written story. `docs/api.md` has the request; this is how to get a good one first time.
+
+## A trend video or dance Reel, in order
+
+Worked out on 2026-12-28 with a 39 second full-figure dance. Each step is explained below. Steps 1 to 6 are proven on 5 seconds; the full length was still being made when this was written.
+
+1. Look at the clip: one adult, cuts, the camera's zoom, what the mouth does, and whether the figure clears Instagram's buttons and caption.
+2. Choose an outfit and a place that suit the moment (a holiday, a season), opaque and simple to draw in motion, with nothing that mirrors her.
+3. Make the opening picture: her drawn large, cut out, scaled to the source person's size and place, laid on the same place drawn empty. Look at it at full size before any video Job.
+4. Test 5 seconds at 720p, with the camera's movement named in `motion`. Judge the lips and the face in motion, not in still frames.
+5. In a full-figure clip, add the face pass. Keep the lips from motion capture; never a lip-sync Job. Close the source's mouth only if the Creator wants no singing.
+6. Show the Creator the 5 seconds and let them choose.
+7. Run the whole length as one Job, and the face pass as another: about an hour for 39 seconds. Then blend, and check every two seconds, the joins, the lips and the sound.
+8. Give a silent copy too: a song inside the file can be muted, and Instagram's own library has the track. Posting is the Creator's decision, and so is the right to the clip.
+
+On the rented machine: keep the Mac awake and on steady Wi-Fi, and the Google Cloud sign-in fresh (without it the machines cannot be turned off by Backlot). One long Job waiting can start several machines, because Backlot counts waiting seconds and not Jobs; the spare ones should go after two idle minutes, so check that they do.
 
 ## Before anything
 
@@ -18,6 +33,16 @@ A motion transfer copies a real performance, so the movement is a person's and e
 - **Full figure, in the clip's opening pose.** Draw it for this clip: the same pose, framing and distance as the clip's first frame. A picture in another pose gave a second body in the first frames, and neither a lead-in of spare frames nor trimming removed it; a pose-matched picture did.
 - **Show what the clip shows.** A picture that hid her body gave a small figure and a bikini top that came and went. If she is nude in the clip the picture is nude and the words say "fully nude with nothing on".
 - Draw it from the character's LoRA alone, not by editing another picture: edits add marks and change the face.
+- **Say the character's build in the words.** A request sent straight to Backlot has none of Parlor's description: the first pictures came out with a large head and short legs until the words had her figure, "natural proportions" and "photographed from hip height".
+- **Never use another dancer's frame as the `pose` picture at full strength.** The skeleton carries that person's proportions and the camera's height. To hold a stance, use a picture of the character herself.
+- **When the clip opens with a small figure, do not draw the character small.** A face drawn at 60 to 70 pixels loses the likeness; the same face drawn large and scaled down keeps it. The transfer scales the picture to the clip's size and has no separate look at the face, so a larger picture file does not help. Do this instead:
+  1. Draw her large, head to shoes, in the opening stance and in the place wanted, until it is right.
+  2. Get the same place empty: a wide picture of it with her in it, given as a reference to `fineporn` with "Remove the woman and her shadow completely ... Keep the camera, the lights, the colours exactly the same".
+  3. Cut the large figure out (`scripts/cutout.swift IN.png MASK.png`, macOS's own subject mask; compile it with `swiftc`), scale her to the height and place the source's person has in the first frame, and lay her on the empty place with a soft shadow at the shoes.
+  Asking `fineporn` to extend the background around her does not work for this: the likeness held, but it moved and enlarged her in 3 of 3.
+- **Nothing that mirrors the character near her:** no glass, mirrors, water or polished floor.
+- **Look at the picture at full size (face, hands, feet, edges) before any video Job is started,** a test included. If the picture changes, cancel the Job that uses the old one.
+- **For an Instagram Reel,** keep the face, the hands and the outfit out of the top 14 percent, the bottom 20 percent and the lower right strip (about 12 percent of the width). Guides differ and Instagram's own figures were not found. Check the source's frames against this, at its closest moments too.
 
 ## The request
 
@@ -25,6 +50,19 @@ A motion transfer copies a real performance, so the movement is a person's and e
 - `"sound": false` when the voice will be replaced.
 - **720p when the character speaks.** At 480p her mouth is a few dozen pixels and cannot form the shapes, so the lips look off against the words even though the timing is the source's own.
 - Test a new size on five seconds first, then run the full length. A full-length run at a new size failed after 35 minutes on memory that a five second test could not show; long transfers now save each run as its own piece, but the rule stands.
+
+## A small face in a full-figure dance: the face pass
+
+In a full-figure clip the face is 70 to 110 pixels wide at 720p, and it changes from frame to frame: the likeness wanders, the lips flutter, a frame smears. 720p is the largest size there is, so no setting cures it. A second transfer of the face alone does (one 5 second test, 2026-12-28; not yet run on a long clip):
+
+1. Find the source person's eyes, nose and mouth in every frame (`scripts/face_marks.swift`, macOS Vision, on frames scaled to twice the size; compile it with `swiftc` as `marks` in the folder the blend runs in, which is the name it looks for) and cut a square, smoothed window that follows the head, three face widths wide (`scripts/face_zoom.py`). The scripts are the working ones of that test: file names and frame counts at their top are to be set for the clip.
+2. Draw the character close from her LoRA (1:1, head and shoulders, same clothes and light), and line up her eyes and mouth with the first frame of that window. No streaks where the picture was extended.
+3. Transfer the square clip onto it: 1:1, 720p, the same `start` and `seconds`. Her face is about 320 pixels wide in it.
+4. Lay that face over the full-figure clip by the features found in both, at 1.5 times the size (`scripts/face_blend.py`): colour matched, soft edge, and where a hand or an arm crosses the chin the full-figure clip is kept, or a ghost of the hand shows.
+
+It costs a second transfer of the same length. The lips stay motion capture: no lip-sync Job. To have the character not sing along, close the source person's mouth in the clip instead (a closed-mouth frame of theirs laid over each frame): the mouth opened less than half as much, and the fluttering went.
+
+The camera's push-in and pull-back does carry over: a source zoom of 1.6 came back as 1.44, with the camera's movement named in `motion`.
 
 ## After it comes back
 
