@@ -10,7 +10,8 @@
 #      A file with a public source (setup/sources.py) is fetched inside Google Cloud, at its speed, by a small helper
 #      machine with no graphics card, which exists for those minutes and deletes itself; the rest (the fine-tunes from
 #      Civitai, FLUX Klein's files, a Character's own LoRAs) are copied from this Mac's model storage. No picture and
-#      no prompt ever goes there. The bucket is the one thing that stays at Google Cloud, and the only standing cost;
+#      no prompt ever goes there. The bucket is the one thing that stays at Google Cloud, and the only standing cost.
+#      The project's default compute account is given that one bucket, so the machines can read it;
 #   2. makes an SSH key for Backlot alone, in the Library (.rented/id_ed25519);
 #   3. writes rented.json beside config.json, which says what machine to create when you switch.
 # Run it again to carry on after a stop, or after adding a Model: files already in the bucket are skipped.
@@ -89,13 +90,20 @@ else
     --uniform-bucket-level-access --public-access-prevention
 fi
 
+# The project's own machines read the model files from this bucket and the helper writes to it: they act as the
+# project's default compute account, which is given this one bucket and nothing else. Without it both are refused
+# (the first real run, 2026-12-27: the helper fetched nothing until this was added).
+number=$(gcloud projects describe "$project" --format='value(projectNumber)')
+gcloud storage buckets add-iam-policy-binding "gs://$bucket" --project "$project" \
+  --member "serviceAccount:$number-compute@developer.gserviceaccount.com" --role roles/storage.objectAdmin >/dev/null
+
 if [ -s "$fetch" ]; then
   say "Starting the helper machine $helper, which fetches about $fetched GB into the bucket while this Mac copies its part."
   gcloud storage rm "gs://$bucket/setup/fill.done" --project "$project" >/dev/null 2>&1 || true
   gcloud storage cp "$fetch" "gs://$bucket/setup/fetch.tsv" --project "$project"
   gcloud compute instances describe "$helper" --project "$project" --zone "$zone" >/dev/null 2>&1 || \
     gcloud compute instances create "$helper" --project "$project" --zone "$zone" --machine-type e2-standard-2 \
-      --image-family debian-12 --image-project debian-cloud --boot-disk-size 20GB --scopes storage-rw,compute-rw \
+      --image-family debian-12 --image-project debian-cloud --boot-disk-size 20GB --scopes storage-rw \
       --max-run-duration 3h --instance-termination-action DELETE \
       --metadata "backlot-bucket=$bucket" --metadata-from-file startup-script=setup/rented_fill.sh
 fi
@@ -107,7 +115,7 @@ while IFS= read -r rel; do
 done < "$list"
 
 if [ -s "$fetch" ]; then
-  say "Waiting for the helper machine to finish (it deletes itself; Google Cloud deletes it after 3 hours whatever happens)."
+  say "Waiting for the helper machine to finish (it is deleted then; Google Cloud deletes it after 3 hours whatever happens)."
   for _ in $(seq 1 180); do
     gcloud storage ls "gs://$bucket/setup/fill.done" --project "$project" >/dev/null 2>&1 && break
     sleep 20
