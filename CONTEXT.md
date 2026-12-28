@@ -92,6 +92,10 @@ _Avoid_: Inpaint, mask edit, point edit
 Making an existing video longer from its last moment, keeping what is already there.
 _Avoid_: Continue, outpaint (that is for images)
 
+**Pose picture**:
+A picture of a person in the pose a new picture's person should take. Only the pose is taken from it; who is in the new picture, what they wear and where they are come from the words.
+_Avoid_: ControlNet, skeleton, OpenPose (those are how it is done), reference image (that says who or what is in the picture)
+
 **Motion transfer**:
 A clip of the character in a picture moving the way a video moves. Only the movement is taken from the video: who is in the clip comes from the picture, and the place from the words. It never puts a face onto the video's own footage.
 _Avoid_: Face swap, deepfake, pose transfer, animate (as a noun)

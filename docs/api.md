@@ -39,7 +39,7 @@ curl -s -X POST http://127.0.0.1:8765/api/kernel/image -H 'content-type: applica
 
 | Route | Fields |
 |---|---|
-| `POST /api/kernel/image` | `prompt`, `model`, `size`, `quality`, `seed`, `refs`, `negative`, `count`, `note` |
+| `POST /api/kernel/image` | `prompt`, `model`, `size`, `quality`, `seed`, `refs`, `negative`, `lora`, `lora_strength`, `pose`, `pose_strength`, `count`, `note` |
 | `POST /api/kernel/video` | `prompt`, `model`, `size`, `res`, `fps`, `quality`, `seconds`, `seed`, `image`, `end_image`, `look_image`, `sound`, `beats`, `negative`, `count`, `note` |
 | `POST /api/kernel/jobs/{id}/extend` | `seconds`, `prompt`, `seed`, `keep_last_frame`, `note`: a finished video made longer |
 | `POST /api/kernel/jobs/{id}/sound` | `prompt`, `seed`, `note`: a soundtrack for a finished video |
@@ -167,6 +167,22 @@ each beat what the clip should hold on to (who, where, the light) if it matters.
 `POST /api/jobs/{id}/sound` `{"prompt"}` queues Add sound for a finished video of up to 30 seconds (a clip, or a Film's joined video): MMAudio makes a soundtrack from the picture, and the answer is a Job of type `sound`. Its result is a new video with the same picture, frame for frame, and the new sound as its only track; the source is not changed. `prompt` is optional and says what should be heard ("rain on a tin roof, distant thunder"). It makes effects and ambience, not speech that can be understood.
 
 It is for clips from a Model that makes no sound (Wan 2.2 and its fine-tunes). `GET /api/jobs/{id}` lists it among a clip's `next` steps as `sound`, with `ok` false and the reason when it cannot be done. MMAudio is not part of setup: `setup/add_sound.sh` adds it (about 10.4 GB).
+
+## A picture in a pose
+
+A picture request may carry `pose`: a picture of a person standing, sitting or moving the way the new picture's person should. Only the pose is taken. ComfyUI finds the skeleton in that picture (body, hands and face) and the Model draws its own person, from your words, onto it; nothing of who is in the pose picture reaches the new one. It is for the opening picture of a motion transfer, which should stand as the person in the video stands, and for any picture where words alone do not hold a pose.
+
+```bash
+curl -s -X POST http://127.0.0.1:8765/api/kernel/image -H 'content-type: application/json' -H 'X-Backlot-App: yourname' \
+  -d '{"prompt": "a woman in a grey tracksuit in a bright dance studio, full body", "model": "fineporn", "size": "9:16",
+       "pose": "upload:1a2b3c4d5e.png", "lora": "my_lora.safetensors"}'
+```
+
+- `pose` is named like any picture (`job:<id>`, `upload:<id>`); on Backlot's own route a path is taken too. `pose_strength` says how firmly it is held, above 0 and at most 2, 1.0 when left out. In real drafts 0.8 and 1.0 held the pose and 0.6 let it go.
+- FinePorn takes it, on a picture made from text, with or without a `lora`. It is not used together with reference images yet. `GET /api/kernel/options` lists the Models that take one now under `takes_pose`.
+- Use a pose picture of the same shape as the picture you ask for: it is filled to that shape and cut at the centre, so an upright pose in a square picture loses its arms or legs.
+- A posed draft takes about three times as long as a plain one (about four minutes against 80 seconds on this Mac, 2026-12-27).
+- It is not part of setup: `setup/add_pose.sh` gets the two files it needs (about 2.1 GB) and the ComfyUI add-on. Without them the request is refused with a sentence that names them.
 
 ## A motion transfer
 

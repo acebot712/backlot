@@ -4,7 +4,7 @@ import math
 from pathlib import Path
 
 import comfyui
-from model_files import KREA2_EDIT_LORA, LIKENESS_ADAPTER, LIKENESS_CONTROLNET, LIKENESS_ENCODER, LIKENESS_FILES, POSE_LORA, POSE_READER, POSE_UNET
+from model_files import KREA2_EDIT_LORA, LIKENESS_ADAPTER, LIKENESS_CONTROLNET, LIKENESS_ENCODER, LIKENESS_FILES, POSE_LORA, POSE_READER
 from model_files import (ANIMA_TEXT_ENCODER, FINEPORN_UNET, KREA2_TEXT_ENCODER, NOOBAI_FILE, OBSESSION_UNET, QWEN_IMAGE_VAE, REALVIS_FILE,
                          WAI_FILE)
 
@@ -218,29 +218,24 @@ def reads_graph(p, seed, prompt, names):
     return g
 
 
-# A pose is drawn by plain Krea 2 Turbo, the model its LoRA was trained on, and the request's own Model then repaints
-# that picture by this much, in its own look. On FinePorn itself the pose LoRA followed the pose and covered every
-# picture in black blotches, at any strength that held the pose and however the skeleton was drawn or given (sixteen
-# real drafts, 2026-12-27).
-POSE_FINISH = 0.4
-POSE_STEPS = 10  # the pose LoRA's own example: euler, simple, cfg 1
+def posed_graph(p, seed, prompt, pose_name):
+    """A Krea 2 model drawing its own person, from the words, in the pose of the person in a picture (pose_name,
+    uploaded). The picture is fitted to the new one's shape, ComfyUI's SDPose nodes find the skeleton in it and draw
+    it (body, hands and face on black), and the pose LoRA holds the model to that drawing. The drawing is given
+    beside the words through the Krea 2 Ostris edit nodes, wired as the LoRA's own example wires them, with the
+    model patch's kv_cache on: the LoRA was trained with the drawing's tokens seeing only each other. A LoRA the
+    request named is applied under the pose.
 
-
-def posed_graph(p, seed, prompt, pose_name, own=False):
-    """Plain Krea 2 Turbo (or, with own, the request's own Model) drawing a person, from the words, in the pose of the
-    person in a picture (pose_name, uploaded). The picture is fitted to the new one's shape, ComfyUI's SDPose nodes
-    find the skeleton in it and draw it (body, hands and face on black), and the pose LoRA holds the model to that
-    drawing. The drawing is given beside the words through the Krea 2 Ostris edit nodes, wired as the LoRA's own
-    example wires them, with the model patch's kv_cache on: the LoRA was trained with the drawing's tokens seeing
-    only each other, and read any other way the model draws the drawing's black ground into the picture as black
-    shapes (twenty-four real drafts with it off, or read by ComfyUI's own Krea 2 model, which has no such way, on
-    FinePorn and on plain Turbo alike). A LoRA the request named is applied under the pose.
-    p["pose_try"]["skeleton"] makes the drawing itself the picture, to look at."""
+    What real drafts showed (2026-12-27, twenty-seven of them). With kv_cache off, or with the drawing read by
+    ComfyUI's own Krea 2 model, which has no such way of reading, the model drew the drawing's black ground into
+    every picture as black shapes, on FinePorn and on plain Krea 2 Turbo alike, at every strength that held the pose.
+    Through the other Krea 2 edit add-on, which pins a picture onto the layout, it drew the skeleton itself. With
+    the switch on, FinePorn draws a clean picture in one pass, in the pose, alone or with a Character's LoRA."""
     m = SPLIT_MODELS[p["model"]]
     W, H = IMAGE_SIZES.get(p["size"], IMAGE_SIZES["1:1"])
     words = prompt or p["prompt"]
     g = {
-        "101": {"class_type": "UNETLoader", "inputs": {"unet_name": m["unet"] if own else POSE_UNET, "weight_dtype": "default"}},
+        "101": {"class_type": "UNETLoader", "inputs": {"unet_name": m["unet"], "weight_dtype": "default"}},
         "p": {"class_type": "Krea2OstrisEditModelPatch", "inputs": {"model": ["101", 0], "kv_cache": True}},
         "pl": {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["p", 0], "lora_name": POSE_LORA,
                                                                "strength_model": float(p.get("pose_strength") or 1.0)}},
@@ -260,8 +255,8 @@ def posed_graph(p, seed, prompt, pose_name, own=False):
         "106": {"class_type": m["latent"], "inputs": {"width": W, "height": H, "batch_size": 1}},
         "107": {"class_type": "KSampler", "inputs": {
             "model": ["pl", 0], "positive": ["104", 0], "negative": ["105", 0], "latent_image": ["106", 0],
-            "seed": seed, "steps": m["steps"].get(p["quality"], m["steps"]["fast"]) if own else POSE_STEPS, "cfg": 1.0,
-            "sampler_name": "euler", "scheduler": m["scheduler"] if own else "simple", "denoise": 1.0}},
+            "seed": seed, "steps": m["steps"].get(p["quality"], m["steps"]["fast"]), "cfg": m["cfg"],
+            "sampler_name": m["sampler"], "scheduler": m["scheduler"], "denoise": 1.0}},
         "108": {"class_type": "VAEDecode", "inputs": {"samples": ["107", 0], "vae": ["103", 0]}},
         "9": {"class_type": "SaveImage", "inputs": {"images": ["108", 0], "filename_prefix": "studio"}},
     }
@@ -269,10 +264,6 @@ def posed_graph(p, seed, prompt, pose_name, own=False):
         g["lora"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["p", 0], "lora_name": p["lora"],
                                                                       "strength_model": float(p.get("lora_strength") or 1.0)}}
         g["pl"]["inputs"]["model"] = ["lora", 0]
-    if (p.get("pose_try") or {}).get("skeleton"):
-        for k in ("101", "p", "pl", "lora", "102", "103", "104", "105", "104e", "105e", "106", "107", "108"):
-            g.pop(k, None)
-        g["9"]["inputs"]["images"] = ["pd", 0]
     return g
 
 
@@ -482,24 +473,9 @@ def run_image(job, p=None, run=None, label="", span=(0.0, 1.0)):
                                                                  stage=f"{label}Generating{said}, step {value}/{top}"), label)
         return saved_image(job, h)
 
-    if p.get("pose"):  # a person from the words, in the pose of the person in this picture (pose.py)
-        t = p.get("pose_try") or {}
+    if p.get("pose"):  # the Model's own person, in the pose of the person in this picture (pose.py)
         update(job["id"], stage=f"{label}Uploading the pose picture")
-        pose_name = comfy.upload(p["pose"])
-        finish = float(t["finish"]) if "finish" in t else POSE_FINISH  # 0: plain Krea 2 Turbo's picture as it is
-        if t.get("own"):  # one pass, on the request's own Model: to compare, while this is being proved
-            return media.image_result(draw(posed_graph(p, job["seed"], run["prompt"], pose_name, own=True), lo, hi))
-        if t.get("skeleton") or not finish:
-            comfy.make_room(POSE_UNET)
-            return media.image_result(draw(posed_graph(p, job["seed"], run["prompt"], pose_name), lo, hi))
-        comfy.make_room(POSE_UNET)  # plain Krea 2 Turbo places her; the request's Model then repaints in its own look
-        mid = lo + (hi - lo) / 2
-        placed = Path(IMAGE_DIR) / draw(posed_graph(p, job["seed"], run["prompt"], pose_name), lo, mid, ", picture 1 of 2")
-        comfy.make_room(p["model"])
-        made = draw(image_graph(dict(p, strength=finish), job["seed"], (), run["prompt"], over_name=comfy.upload(str(placed))),
-                    mid, hi, ", picture 2 of 2")
-        placed.unlink(missing_ok=True)
-        return media.image_result(made)
+        return media.image_result(draw(posed_graph(p, job["seed"], run["prompt"], comfy.upload(p["pose"])), lo, hi))
     reader = models.reader_for(p.get("model")) if run.get("read") and refs else None
     if reader and reads_ready(reader):  # an image from Elements or reference images, a picture a pass
         passes, made = read_passes(run["prompt"], run["read"], refs), None

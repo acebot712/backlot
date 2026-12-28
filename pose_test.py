@@ -14,7 +14,7 @@ import checks  # noqa: E402
 from checks import check  # noqa: E402
 
 checks.own_state()  # before anything from studio is imported
-from model_files import FINEPORN_UNET, POSE_LORA, POSE_READER, POSE_UNET  # noqa: E402
+from model_files import FINEPORN_UNET, POSE_LORA, POSE_READER  # noqa: E402
 from studio import comfy, flux, generations, pictures, pose, submit  # noqa: E402
 from studio import runners  # noqa: E402,F401 (says which Models are here: in test mode, all of them)
 from studio.errors import Refused  # noqa: E402
@@ -35,7 +35,7 @@ def refusal(do):
 def run():
     results = []
     storage = Path(CFG["models"])
-    for folder, name in (("loras", POSE_LORA), ("checkpoints", POSE_READER), ("diffusion_models", POSE_UNET), ("loras", "mira.safetensors")):
+    for folder, name in (("loras", POSE_LORA), ("checkpoints", POSE_READER), ("loras", "mira.safetensors")):
         (storage / folder).mkdir(parents=True, exist_ok=True)
         (storage / folder / name).write_bytes(b"a file")
     addon = comfy.MAC.code / "custom_nodes" / pose.ADDON
@@ -69,13 +69,9 @@ def run():
                          g["104"] == {"class_type": "FluxKontextMultiReferenceLatentMethod", "inputs": {"conditioning": ["104e", 0], "reference_latents_method": "index_timestep_zero"}}
                          and g["105"]["inputs"]["conditioning"] == ["105e", 0] and g["107"]["inputs"]["positive"] == ["104", 0]
                          and g["p"] == {"class_type": "Krea2OstrisEditModelPatch", "inputs": {"model": ["101", 0], "kv_cache": True}}))
-    results.append(check("pose: plain Krea 2 Turbo draws it, in ten steps without guidance, and never the request's own Model",
-                         g["101"]["inputs"]["unet_name"] == POSE_UNET and FINEPORN_UNET not in str(g)
-                         and (g["107"]["inputs"]["steps"], g["107"]["inputs"]["cfg"], g["107"]["inputs"]["scheduler"]) == (10, 1.0, "simple")))
-    over = flux.image_graph(dict(job["params"], strength=flux.POSE_FINISH, lora="mira.safetensors", lora_strength=0.9), 5, (), "words", over_name="placed.png")
-    results.append(check("pose: the request's own Model then repaints that picture lightly, with the request's LoRA",
-                         over["101"]["inputs"]["unet_name"] == FINEPORN_UNET and over["107"]["inputs"]["denoise"] == flux.POSE_FINISH == 0.4
-                         and over["o1"]["inputs"]["image"] == "placed.png" and over["lora"]["inputs"]["lora_name"] == "mira.safetensors", str(over["107"])))
+    results.append(check("pose: the request's own Model draws it in one pass, with its own steps and sampler",
+                         g["101"]["inputs"]["unet_name"] == FINEPORN_UNET and g["107"]["inputs"]["steps"] == flux.SPLIT_MODELS["fineporn"]["steps"]["draft"]
+                         and g["107"]["inputs"]["scheduler"] == flux.SPLIT_MODELS["fineporn"]["scheduler"] and g["107"]["inputs"]["cfg"] == 1.0, str(g["107"])))
     results.append(check("pose: the pose LoRA is on the model at the strength asked for",
                          g["pl"]["inputs"] == {"model": ["p", 0], "lora_name": POSE_LORA, "strength_model": 0.8}
                          and g["107"]["inputs"]["model"] == ["pl", 0] and g["107"]["inputs"]["seed"] == 5, str(g["pl"])))
@@ -86,9 +82,6 @@ def run():
     results.append(check("pose: a LoRA the request named is applied first, and the pose over it",
                          both["lora"]["inputs"] == {"model": ["p", 0], "lora_name": "mira.safetensors", "strength_model": 0.9}
                          and both["pl"]["inputs"]["model"] == ["lora", 0]))
-    alone = flux.posed_graph(dict(job["params"], pose_try={"skeleton": True}), 5, "words", "stance.png")
-    results.append(check("pose: asked for the skeleton alone, no Model is loaded and the drawing is the picture",
-                         alone["9"]["inputs"]["images"] == ["pd", 0] and "101" not in alone and "107" not in alone))
     with_lora = submit.submit("image", dict(ASK, pose=named, lora="mira.safetensors"))[0]
     results.append(check("pose: a request may ask for a pose and a LoRA together",
                          with_lora["params"]["lora"] == "mira.safetensors" and with_lora["params"]["pose"] == named))
@@ -111,7 +104,7 @@ def run():
     (storage / "checkpoints" / POSE_READER).unlink()
     said = refusal(lambda: submit.submit("image", dict(ASK, pose=named)))
     results.append(check("pose: without its files it is refused with a sentence that names them, and no Model is said to take one",
-                         POSE_READER in said and POSE_LORA in said and POSE_UNET in said and pose.takers() == [], said))
+                         POSE_READER in said and POSE_LORA in said and pose.takers() == [], said))
     return results
 
 

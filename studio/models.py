@@ -16,7 +16,7 @@ import shlex
 from pathlib import Path
 
 import comfyui
-from model_files import FILES, KREA2_EDIT_LORA, MMAUDIO_FILES, MMAUDIO_HELPERS, POSE_LORA, POSE_READER, POSE_UNET  # noqa: F401 (the pose files: places.py reads them here)
+from model_files import FILES, KREA2_EDIT_LORA, MMAUDIO_FILES, MMAUDIO_HELPERS, POSE_LORA, POSE_READER  # noqa: F401 (the pose files: places.py reads them here)
 
 from . import kinds
 from .errors import Refused

@@ -12,6 +12,16 @@ The Kernel runs it as a sixth kind of Job, `animate`, asked at `POST /api/kernel
 - The clip keeps the sound of the part of the video it followed unless asked not to: a dance without its beat is no use. Whether that music may be published is the Creator's question where he publishes.
 - A video is named like a picture, by what made it (`upload:<id>`, `job:<id>`), and never by a path. A video upload is kept under 200 MB and 120 seconds.
 
+## A pose for the picture it starts from
+
+A motion transfer follows best when the Character's picture stands as the person in the video stands, and words do not hold a pose. A picture request may therefore name a Pose picture (`pose`), for FinePorn from text, with or without a Character's LoRA. ComfyUI's own SDPose nodes find the skeleton and a pose LoRA for the Krea 2 family holds the Model to its drawing; the Pose picture itself never reaches the Model.
+
+It took twenty-seven real drafts to get a clean one, and what they showed is worth keeping:
+
+- The pose LoRA is read through the nodes its own page names (ostris/ComfyUI-Krea2-Ostris-Edit, MIT, one file, read whole before it was installed), wired exactly as its example wires them. One switch in that example, `kv_cache` on the model patch, was left off at first: with it off every picture was covered in black shapes, at any strength that held the pose.
+- Two wrong causes were chased before that was found: that FinePorn did not match a LoRA made for plain Krea 2 Turbo (it does; Turbo was downloaded, was worse with the switch off and is not needed), and that the pack's patch was stale against this ComfyUI (ComfyUI's own Krea 2 model reads a reference, but not in the way this LoRA was trained).
+- The lesson for the next control of this kind: copy its example's settings exactly first, every switch, and change one thing at a time from there.
+
 ## Not done yet
 
 - A clip longer than one run of 81 frames (5 seconds at 16 a second). The model continues from the frames before and from where it stopped in the video; that is the next step once one real clip has shown how long a run takes on this Mac.
