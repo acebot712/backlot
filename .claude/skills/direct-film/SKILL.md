@@ -29,6 +29,7 @@ Everything else you decide.
 - **Nothing to undo first.** A shirt worn open, a strap, a towel held. Not a tied belt, a zip, a clasp behind the back.
 - **A change of pose has an `end` too, with `"moves": true`.** Sitting down, lying down, stepping closer: the end picture is then drawn with the room and the camera kept and her position free. Without a picture at the far end the camera wanders and the room changes, however often the words say the camera is fixed. Free movement with no `end` is five seconds at most.
 - **When she moves away from the camera, move the camera.** On the bed she is small from the foot of the bed: start a new Setup closer in (the phone moved to the nightstand), behind a dissolve.
+- **Write the whole body moving, not one gesture.** "Tilts her head and smiles" gives a still figure with a moving head, which reads as slow motion. Give every Shot weight shifting, hands travelling, shoulders and hair moving, a step: "sways her hips, runs both hands up through her hair, and steps toward the camera".
 - **Never write "slowly".** This video Model already moves as if in slow motion. Write brisk actions, with enough in each five seconds to fill it, and set `"speed": 1.25`.
 - **No props** unless the story needs one, and then it is in the frame from the start.
 - **Light**: say it is bright enough to see the face clearly, in the look and in every scene's `light`.
@@ -59,6 +60,16 @@ Redraw what fails (`POST /api/films/{id}/redraw`, one at a time) with blunter wo
 ## Film, then check every clip
 
 Lay six frames of each clip in a row and look: does the action happen, does anything appear or vanish, is it still the same person. Retake a clip that fails (`take-again`) and keep the old one if the retake is no better. Show the Creator the Film with a plain list of what is still wrong.
+
+### Measure the movement, do not judge it by eye
+
+A clip of a real person changes about 5 to 6 grey levels from frame to frame at 160 pixels wide (a motion transfer measured 5.6 to 6.0); the first directed Films measured 0.6 to 1.1, and looked like slow motion. Measure each clip and retake, with a livelier action, any under 3:
+
+```bash
+ffmpeg -hide_banner -i clip.mp4 -vf "scale=160:-2,format=gray,tblend=all_mode=difference,signalstats,metadata=print:key=lavfi.signalstats.YAVG" -f null - 2>&1 | grep -o "YAVG=[0-9.]*" | cut -d= -f2 | awk '{s+=$1;n++} END{printf "%.2f\n", s/n}'
+```
+
+A higher frame rate makes movement smoother, not livelier: it does not fix this. Where pace matters most and nothing is taken off, a motion transfer from a real clip moves like a person because it copies one.
 
 ## What it costs and takes (an A100, December 2026)
 
