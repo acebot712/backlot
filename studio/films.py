@@ -181,6 +181,43 @@ def shot_parts(film, shot):
     return each, [{"prompt": video_prompt(film, shot, a), "end_image": None} for a in then]
 
 
+# ---------------------------------------------------------------- a Film with speech
+# A Shot with a line ("says") is filmed by a Model that makes the voice and moves the lips with it (MiniMax H3), not by
+# the Film's own video Model. That Model does not start on a picture: it is shown the Shot's first frame as the look
+# of who and what is in the clip, and told the whole clip in words. Every voice in the Film is described the same
+# way, in words, since the Model makes the voice anew for each clip.
+TALK_MODEL = "h3"
+TALK_VOICE = "warm, low and soft, unhurried"
+TALK_SECONDS = (4, 10)  # a line's clip: long enough to say it, and no longer than the Model makes
+TALK_PACE = 2.3  # words a second, unhurried
+
+
+def speaks(film):
+    """Whether this Film was asked for with speech."""
+    return bool(film["settings"].get("speech"))
+
+
+def spoken(film, shot):
+    """The line a Shot's clip speaks, or "": only in a Film with speech, and only where the planner wrote one."""
+    return (shot.get("says") or "") if speaks(film) else ""
+
+
+def talk_seconds(shot):
+    """How long the clip of a Shot with a line runs: its planned length, or as long as the line needs if that is more."""
+    need = round(len(shot["says"].split()) / TALK_PACE) + 1
+    return min(TALK_SECONDS[1], max(TALK_SECONDS[0], shot.get("seconds") or 0, need))
+
+
+def talk_prompt(film, shot):
+    """The whole clip in words, for a Model that is shown the first frame as a look and not as a start: what the frame
+    shows, what moves, who speaks, in what voice, and the words."""
+    who = shot.get("speaker") or (shot["cast"][0] if shot["cast"] else "The person")
+    voice = (film["settings"].get("voice") or TALK_VOICE).strip().rstrip(".")
+    return (f"{shot['start'].rstrip(' .')}. {shot['action'].rstrip(' .')}. {CAMERA_WORDS[shot['camera']]} "
+            f"{who} speaks in a voice that is {voice}. {who}'s lips move in time with the words: \"{shot['says']}\" "
+            f"Only {who}'s voice is heard, clearly, with no music.")
+
+
 def takes_end(film):
     """Whether the Film's video Model can end a Shot on an exact picture. Where it cannot, no last frame is drawn."""
     return bool(models.can("video", film["settings"]["video_model"])["end"])
@@ -193,8 +230,9 @@ def sounds(film):
     picture and told what is heard in it, and ambience, a bed for each part of the Film (sound_parts), made from that
     part's picture and told what the place sounds like, so the room does not change at each cut. The join mixes them
     (mix.py) and keeps each as a stem."""
+    # a Film with speech keeps each clip's own sound: effects made for a Shot would be laid over its words
     return bool(film["settings"].get("sound", True) and not models.can("video", film["settings"]["video_model"])["sound"]
-                and models.here("mmaudio") and not film.get("sound_failed"))
+                and models.here("mmaudio") and not film.get("sound_failed") and not speaks(film))
 
 
 def heard(shot):
@@ -503,6 +541,16 @@ def queue_step(film, st, workflow):
     if kind == "end":
         return image(over_prompt(film, sc, shot, shot["end"]), [], set_["size"], "fast", picture_model(film), image_of(film, f"endlayout:{at}"),
                      likeness=cast_images(film, shot["cast"]))
+    if kind == "video" and spoken(film, shot):  # a line: the talking Model, shown this Shot's first frame as its look
+        prompt = talk_prompt(film, shot)
+        params = {"prompt": prompt, "size": set_["size"], "res": set_["res"], "fps": 24, "quality": set_["quality"],
+                  "seconds": str(talk_seconds(shot)), "model": TALK_MODEL, "seed": -1, "image": None, "end_image": None,
+                  "look_image": image_of(film, f"start:{at}"), "beats": [], "film": ref}
+        # on the rented machine with the rest of the Film, when that machine has the talking Model; else here
+        if set_.get("place") and (set_["place"] != places.RENTED or places.has("video", params)):
+            params["place"] = set_["place"]
+        params, changes = models.admit("video", params)
+        return enqueue("video", params, -1, run={"prompt": prompt, "guides": [params["look_image"]]}, workflow=workflow, changes=changes)
     if kind == "video":
         prompt = video_prompt(film, shot)
         each, beats = shot_parts(film, shot)
@@ -582,6 +630,7 @@ def advance_steps(film):
                     st["job"] = enqueue("outline", {"prompt": film["prompt"], "seconds": film["settings"]["seconds"],
                                                     "size": film["settings"]["size"],
                                                     "video_model": film["settings"]["video_model"],
+                                                    **({"speech": True} if speaks(film) else {}),
                                                     "film": {"id": film["id"], "key": "outline"}}, -1, front=True,
                                         workflow={"id": film["id"], "name": f"Film: {film['name']}", "step": "Outline",
                                                   "group": "Outline", "total": 1})["id"]
@@ -720,6 +769,10 @@ def check_start(prompt, settings):
         models.admit("image", {"model": settings["image_model"], "prompt": prompt, "quality": "fast"})
     if not 0 <= float(settings.get("redraw") or 0) <= 0.9:
         raise Refused(400, "Redraw is from 0 (not at all) to 0.9.")
+    if settings.get("speech"):  # its speaking Shots are filmed by the talking Model: known, here, and given these words
+        models.admit("video", {"model": TALK_MODEL, "res": settings.get("res"), "seconds": str(TALK_SECONDS[0]), "look_image": "storyboard",
+                               "prompt": prompt})
+        models.require("video", {"model": TALK_MODEL})
     if settings.get("place") and queue_.check_place:  # a Film's clips are what is asked to run there: can they
         queue_.check_place("video", {"place": settings["place"], "model": model})
 

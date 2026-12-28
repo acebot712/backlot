@@ -580,6 +580,19 @@ def stop_machine():
             _save()
 
 
+def forget_gone():
+    """Stop saying the machine is on when it no longer exists; True when that was so."""
+    m = machine()
+    if m is None or not _state["since"] or _joining.locked() or m.power() != "off":
+        return False
+    with _lock:
+        hours = max(0.0, _used["at"] - _state["since"]) / 3600
+        _state["last"] = {"hours": round(hours, 2), "cost": round(hours * m.rate, 2)}
+        _state.update(since=None, has=None, nodes=None)
+        _save()
+    return True
+
+
 def tick(now=None):
     """Turn the machine off when nobody has called it for long enough: its idle minutes, or two minutes once the
     switch has just been turned back to this Mac. A Job in the far ComfyUI calls it every few seconds, so one in
@@ -604,6 +617,11 @@ def start_watch(every=20):
             m = machine()
             if m is not None and not _state["since"] and hasattr(m, "clear"):
                 m.clear()
+        except Exception:
+            pass
+        try:  # and the other way round: Backlot was stopped while the machine was being deleted, and still says it is
+            # on. On the first night it ran, the page went on counting minutes and dollars for a machine that was gone
+            forget_gone()
         except Exception:
             pass
         while True:

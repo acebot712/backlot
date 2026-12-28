@@ -175,6 +175,14 @@ def run():
     late = places.tick(time.time() + 3 * 3600)
     results.append(check("lanes: the machine is not turned off while a Job for it waits, and is once none does",
                          early is False and late is True and stand.log == ["off"], f"{early} {late} {stand.log}"))
+    places.switch("rented")
+    places.warm().join(timeout=30)
+    places.switch("mac")
+    stand.state = "off"  # gone without Backlot having turned it off: Backlot was stopped part way through
+    was = places.status()["machine"]["on"]
+    results.append(check("lanes: a machine that is gone is no longer said to be on, and what it cost is kept",
+                         was is True and places.forget_gone() is True and places.status()["machine"]["on"] is False
+                         and places.status()["machine"]["last"] is not None and places.forget_gone() is False))
     return results
 
 

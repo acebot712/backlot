@@ -156,10 +156,29 @@ _CHAIN_RULES = (
 )
 
 
-def shots_system(chain):
-    """The system prompt for a Scene's Shots: SHOTS_SYSTEM, with the rules a chaining Model changes."""
+SAYS_MAX = 24  # the most words one Shot's line has: about ten seconds of speech
+# A Film with speech: a Shot may carry one line that one character says aloud. Such a Shot is filmed by a Model that
+# makes the voice and moves the lips with it (films.py), so it is framed for a face and holds one speaker.
+_SPEECH_RULES = (
+    ('"sound": "what is heard during the shot:',
+     '"says": "the words one character speaks aloud in this shot, or an empty string", "speaker": "the name of the character who says them, or an empty string", '
+     '"sound": "what is heard during the shot:'),
+    ("- Use only the characters in CAST, by exactly those names.",
+     f"- says: this film has speech. Give a line to the shots where a character would speak: plain words as spoken, no quotation marks, "
+     f"no stage directions, at most {SAYS_MAX} words, one speaker a shot. A shot with a line is a medium or close-up shot of its speaker, who faces "
+     "the camera or the person spoken to, and lasts long enough to say it at an unhurried pace. Leave says and speaker empty in a shot with no "
+     "speech. Do not put the words in start or action.\n- Use only the characters in CAST, by exactly those names."),
+)
+
+
+def shots_system(chain, speech=False):
+    """The system prompt for a Scene's Shots: SHOTS_SYSTEM, with the rules a chaining Model changes and, for a Film
+    with speech, the line a Shot may carry."""
     text = SHOTS_SYSTEM
     for old, new in _CHAIN_RULES if chain else ():
+        text = text.replace(old, new)
+    for old, new in _SPEECH_RULES if speech else ():
+        assert old in text
         text = text.replace(old, new)
     return text
 
@@ -421,11 +440,16 @@ def clean_shots(d, n, seconds, names, action_limit=400, chain=False):
         action, then = split_actions(text(s.get("action"), action_limit), s.get("then"), s.get("seconds")) if chain else (text(s.get("action"), action_limit), [])
         said = " ".join([text(s.get(k)) for k in ("start", "action", "end")] + then)
         cast += [x for x in names if x not in cast and re.search(rf"\b{re.escape(x)}\b", said, re.I)]
+        line = " ".join(text(s.get("says"), 400).replace('"', "").split()[:SAYS_MAX])
+        speaker = known.get(str(s.get("speaker") or "").lower()) or (cast[0] if cast else "")
+        if line and speaker and speaker not in cast:
+            cast.insert(0, speaker)
         shots.append({"seconds": s.get("seconds"), "size": size if size in SIZES else "medium",
                       "camera": camera if camera in CAMERAS else "static frame", "cast": cast[:4],
                       "start": text(describe_style(text(s.get("start")))), "action": action,
                       "end": text(describe_style(text(s.get("end"), 400)), 400), "sound": text(s.get("sound"), 160),
-                      **({"then": then} if then else {})})
+                      **({"then": then} if then else {}),
+                      **({"says": line, "speaker": speaker} if line and speaker else {})})
     if not shots:
         return None
     shots = shots[:max(n, 1) + 2]
@@ -700,7 +724,7 @@ def run_outline(job):
         if chain:  # fewer, longer Shots: each may carry several actions, and a cut is only for a new camera setup
             k = max(1, math.ceil(k / 2))
         place = outline["places"][sc["place"]]
-        sc["shots"] = kept_rules(job, shots_system(chain), f"{film}\nPLACE: {place['name']}. {place['spec']}\nLIGHT: {sc['light']}\n"
+        sc["shots"] = kept_rules(job, shots_system(chain, bool(p.get("speech"))), f"{film}\nPLACE: {place['name']}. {place['spec']}\nLIGHT: {sc['light']}\n"
                                  f"WHAT CAME BEFORE: {before}\nTHIS SCENE: {sc['title']}. {sc['summary']}\n"
                                  f"LENGTH: {sc['seconds']} seconds\nSHOTS: exactly {k}",
                                  lambda d, k=k, sc=sc: clean_shots(d, k, sc["seconds"], names, chain=chain), "Shots",

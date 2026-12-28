@@ -278,6 +278,15 @@ Afterwards `POST /api/films/{id}/take-again` `{"scene", "shot"}` renders one Sho
 Only what depends on a change is made again. `POST /api/films/{id}/stop` and `/resume` stop and carry on;
 `DELETE /api/films/{id}` removes the Film and keeps what it made.
 
+### A Film with speech
+
+`POST /api/films` with `"speech": true` lets the planner give a Shot one line for one character to say. Such a Shot is filmed by the talking Model (MiniMax H3), which makes the voice and moves the lips with it; the rest of the Film is filmed by the Film's own video Model as before. `"voice"` says in a few words how the voices sound ("warm, low and soft"), since the Model makes the voice anew for each clip and is told the same words every time.
+
+- A speaking Shot is not started on its Storyboard frame: the talking Model is shown that frame as the look of who and what is in the clip. It will be the same person, place and clothes, not the same picture.
+- A line is at most 24 words and its clip at most 10 seconds.
+- Such a Film keeps each clip's own sound: the talking Shots are heard and the others are silent. No effects or ambience are mixed in, since they would be laid over the words.
+- Not yet run on a real model as part of a Film (2026-12-27): whether the voice stays the same from Shot to Shot is not known.
+
 ## A Director shot
 
 This is the older way to plan one Shot. It still works and is marked deprecated: a Film does the same from one prompt.
