@@ -63,8 +63,12 @@ def run():
                          g["pz"]["inputs"]["image"] == ["pi", 0] and (g["pz"]["inputs"]["width"], g["pz"]["inputs"]["height"]) == (g["106"]["inputs"]["width"], g["106"]["inputs"]["height"])
                          and g["pk"]["class_type"] == "SDPoseKeypointExtractor" and g["pk"]["inputs"]["image"] == ["pz", 0] and g["ps"]["inputs"]["ckpt_name"] == POSE_READER
                          and g["pd"]["class_type"] == "SDPoseDrawKeypoints"
-                         and g["104"] == {"class_type": "TextEncodeKrea2OstrisEdit", "inputs": {"clip": ["102", 0], "prompt": "words", "vae": ["103", 0], "image1": ["pd", 0]}}
-                         and g["105"]["inputs"]["image1"] == ["pd", 0] and g["105"]["inputs"]["prompt"] == "", str(g["104"])))
+                         and g["104e"] == {"class_type": "TextEncodeKrea2OstrisEdit", "inputs": {"clip": ["102", 0], "prompt": "words", "vae": ["103", 0], "image1": ["pd", 0]}}
+                         and g["105e"]["inputs"]["image1"] == ["pd", 0] and g["105e"]["inputs"]["prompt"] == "", str(g["104e"])))
+    results.append(check("pose: ComfyUI's own Krea 2 model is told how to read the drawing, and the pack's model patch is not in the graph",
+                         g["104"] == {"class_type": "FluxKontextMultiReferenceLatentMethod", "inputs": {"conditioning": ["104e", 0], "reference_latents_method": "index_timestep_zero"}}
+                         and g["105"]["inputs"]["conditioning"] == ["105e", 0] and g["107"]["inputs"]["positive"] == ["104", 0]
+                         and "Krea2OstrisEditModelPatch" not in {n["class_type"] for n in g.values()}))
     results.append(check("pose: plain Krea 2 Turbo draws it, in ten steps without guidance, and never the request's own Model",
                          g["101"]["inputs"]["unet_name"] == POSE_UNET and FINEPORN_UNET not in str(g)
                          and (g["107"]["inputs"]["steps"], g["107"]["inputs"]["cfg"], g["107"]["inputs"]["scheduler"]) == (10, 1.0, "simple")))
@@ -72,16 +76,15 @@ def run():
     results.append(check("pose: the request's own Model then repaints that picture lightly, with the request's LoRA",
                          over["101"]["inputs"]["unet_name"] == FINEPORN_UNET and over["107"]["inputs"]["denoise"] == flux.POSE_FINISH == 0.4
                          and over["o1"]["inputs"]["image"] == "placed.png" and over["lora"]["inputs"]["lora_name"] == "mira.safetensors", str(over["107"])))
-    results.append(check("pose: the model is patched to read that drawing, with the pose LoRA over it at the strength asked for",
-                         g["p"] == {"class_type": "Krea2OstrisEditModelPatch", "inputs": {"model": ["101", 0], "kv_cache": False}}
-                         and g["pl"]["inputs"] == {"model": ["p", 0], "lora_name": POSE_LORA, "strength_model": 0.8}
+    results.append(check("pose: the pose LoRA is on the model at the strength asked for",
+                         g["pl"]["inputs"] == {"model": ["101", 0], "lora_name": POSE_LORA, "strength_model": 0.8}
                          and g["107"]["inputs"]["model"] == ["pl", 0] and g["107"]["inputs"]["seed"] == 5, str(g["pl"])))
     results.append(check("pose: the pose picture itself never reaches the Model, only the drawing of its skeleton",
                          all(["pi", 0] not in list(n["inputs"].values()) and ["pz", 0] not in list(n["inputs"].values())
                              for k, n in g.items() if k not in ("pz", "pk")), ""))
     both = flux.posed_graph(dict(job["params"], lora="mira.safetensors", lora_strength=0.9), 5, "words", "stance.png")
     results.append(check("pose: a LoRA the request named is applied first, and the pose over it",
-                         both["lora"]["inputs"] == {"model": ["p", 0], "lora_name": "mira.safetensors", "strength_model": 0.9}
+                         both["lora"]["inputs"] == {"model": ["101", 0], "lora_name": "mira.safetensors", "strength_model": 0.9}
                          and both["pl"]["inputs"]["model"] == ["lora", 0]))
     alone = flux.posed_graph(dict(job["params"], pose_try={"skeleton": True}), 5, "words", "stance.png")
     results.append(check("pose: asked for the skeleton alone, no Model is loaded and the drawing is the picture",

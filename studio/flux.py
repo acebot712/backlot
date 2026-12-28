@@ -226,19 +226,22 @@ POSE_FINISH = 0.4
 POSE_STEPS = 10  # the pose LoRA's own example: euler, simple, cfg 1
 
 
-def posed_graph(p, seed, prompt, pose_name):
-    """Plain Krea 2 Turbo drawing a person, from the words, in the pose of the person in a picture (pose_name,
-    uploaded). The picture is fitted to the new one's shape, ComfyUI's SDPose nodes find the skeleton in it and draw
-    it (body, hands and face on black), and the pose LoRA holds the model to that drawing, given beside the words
-    through the Krea 2 Ostris edit nodes, as the LoRA was trained to read it. A LoRA the request named is applied
-    under the pose. p["pose_try"]["skeleton"] makes the drawing itself the picture, to look at."""
+def posed_graph(p, seed, prompt, pose_name, own=False):
+    """Plain Krea 2 Turbo (or, with own, the request's own Model) drawing a person, from the words, in the pose of the
+    person in a picture (pose_name, uploaded). The picture is fitted to the new one's shape, ComfyUI's SDPose nodes
+    find the skeleton in it and draw it (body, hands and face on black), and the pose LoRA holds the model to that
+    drawing. The drawing is given beside the words by the Krea 2 Ostris text encode node, as the LoRA was trained to
+    read it, and ComfyUI's own Krea 2 model reads it from there once told how ("index_timestep_zero"). That pack's
+    model patch is not used: it replaces the model's forward pass with a copy of an older one, and on this ComfyUI
+    every picture it made was covered in black blotches (twenty real drafts, on FinePorn and on plain Turbo alike).
+    A LoRA the request named is applied under the pose. p["pose_try"]["skeleton"] makes the drawing itself the
+    picture, to look at."""
     m = SPLIT_MODELS[p["model"]]
     W, H = IMAGE_SIZES.get(p["size"], IMAGE_SIZES["1:1"])
     words = prompt or p["prompt"]
     g = {
-        "101": {"class_type": "UNETLoader", "inputs": {"unet_name": POSE_UNET, "weight_dtype": "default"}},
-        "p": {"class_type": "Krea2OstrisEditModelPatch", "inputs": {"model": ["101", 0], "kv_cache": False}},
-        "pl": {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["p", 0], "lora_name": POSE_LORA,
+        "101": {"class_type": "UNETLoader", "inputs": {"unet_name": m["unet"] if own else POSE_UNET, "weight_dtype": "default"}},
+        "pl": {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["101", 0], "lora_name": POSE_LORA,
                                                                "strength_model": float(p.get("pose_strength") or 1.0)}},
         "102": {"class_type": "CLIPLoader", "inputs": {"clip_name": m["clip"][0], "type": m["clip"][1], "device": "default"}},
         "103": {"class_type": "VAELoader", "inputs": {"vae_name": m["vae"]}},
@@ -249,21 +252,24 @@ def posed_graph(p, seed, prompt, pose_name):
         "pd": {"class_type": "SDPoseDrawKeypoints", "inputs": {
             "keypoints": ["pk", 0], "draw_body": True, "draw_hands": True, "draw_face": True, "draw_feet": False, "stick_width": 4,
             "face_point_size": 3, "score_threshold": 0.3, "draw_head": True}},
-        "104": {"class_type": "TextEncodeKrea2OstrisEdit", "inputs": {"clip": ["102", 0], "prompt": words, "vae": ["103", 0], "image1": ["pd", 0]}},
-        "105": {"class_type": "TextEncodeKrea2OstrisEdit", "inputs": {"clip": ["102", 0], "prompt": "", "vae": ["103", 0], "image1": ["pd", 0]}},
+        "104e": {"class_type": "TextEncodeKrea2OstrisEdit", "inputs": {"clip": ["102", 0], "prompt": words, "vae": ["103", 0], "image1": ["pd", 0]}},
+        "105e": {"class_type": "TextEncodeKrea2OstrisEdit", "inputs": {"clip": ["102", 0], "prompt": "", "vae": ["103", 0], "image1": ["pd", 0]}},
+        "104": {"class_type": "FluxKontextMultiReferenceLatentMethod", "inputs": {"conditioning": ["104e", 0], "reference_latents_method": "index_timestep_zero"}},
+        "105": {"class_type": "FluxKontextMultiReferenceLatentMethod", "inputs": {"conditioning": ["105e", 0], "reference_latents_method": "index_timestep_zero"}},
         "106": {"class_type": m["latent"], "inputs": {"width": W, "height": H, "batch_size": 1}},
         "107": {"class_type": "KSampler", "inputs": {
             "model": ["pl", 0], "positive": ["104", 0], "negative": ["105", 0], "latent_image": ["106", 0],
-            "seed": seed, "steps": POSE_STEPS, "cfg": 1.0, "sampler_name": "euler", "scheduler": "simple", "denoise": 1.0}},
+            "seed": seed, "steps": m["steps"].get(p["quality"], m["steps"]["fast"]) if own else POSE_STEPS, "cfg": 1.0,
+            "sampler_name": "euler", "scheduler": m["scheduler"] if own else "simple", "denoise": 1.0}},
         "108": {"class_type": "VAEDecode", "inputs": {"samples": ["107", 0], "vae": ["103", 0]}},
         "9": {"class_type": "SaveImage", "inputs": {"images": ["108", 0], "filename_prefix": "studio"}},
     }
     if p.get("lora"):  # the request's own LoRA (who she is), under the pose
-        g["lora"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["p", 0], "lora_name": p["lora"],
+        g["lora"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["101", 0], "lora_name": p["lora"],
                                                                       "strength_model": float(p.get("lora_strength") or 1.0)}}
         g["pl"]["inputs"]["model"] = ["lora", 0]
     if (p.get("pose_try") or {}).get("skeleton"):
-        for k in ("101", "p", "pl", "lora", "102", "103", "104", "105", "106", "107", "108"):
+        for k in ("101", "pl", "lora", "102", "103", "104", "105", "104e", "105e", "106", "107", "108"):
             g.pop(k, None)
         g["9"]["inputs"]["images"] = ["pd", 0]
     return g
@@ -480,6 +486,8 @@ def run_image(job, p=None, run=None, label="", span=(0.0, 1.0)):
         update(job["id"], stage=f"{label}Uploading the pose picture")
         pose_name = comfy.upload(p["pose"])
         finish = float(t["finish"]) if "finish" in t else POSE_FINISH  # 0: plain Krea 2 Turbo's picture as it is
+        if t.get("own"):  # one pass, on the request's own Model: to compare, while this is being proved
+            return media.image_result(draw(posed_graph(p, job["seed"], run["prompt"], pose_name, own=True), lo, hi))
         if t.get("skeleton") or not finish:
             comfy.make_room(POSE_UNET)
             return media.image_result(draw(posed_graph(p, job["seed"], run["prompt"], pose_name), lo, hi))
