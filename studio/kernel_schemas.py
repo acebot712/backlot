@@ -14,6 +14,8 @@ class KernelImage(BaseModel):
     negative: str = ""  # added to the Model's own negative prompt, never in its place; left out where the Model reads none
     lora: str = ""  # one LoRA to apply: its file name in model storage's loras folder (lora.py); FinePorn from text only
     lora_strength: float | None = None  # how strongly, above 0 and at most 2; 1.0 when left out
+    pose: str | None = None  # a picture of a person in the pose wanted, named like any picture (pose.py); FinePorn from text only
+    pose_strength: float | None = None  # how firmly the pose is held, above 0 and at most 2; 1.0 when left out
     count: int = 1
     note: dict | None = None  # the asking App's own data for these Jobs: kept and given back, never read
 

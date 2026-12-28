@@ -4,7 +4,7 @@ import math
 from pathlib import Path
 
 import comfyui
-from model_files import KREA2_EDIT_LORA, LIKENESS_ADAPTER, LIKENESS_CONTROLNET, LIKENESS_ENCODER, LIKENESS_FILES
+from model_files import KREA2_EDIT_LORA, LIKENESS_ADAPTER, LIKENESS_CONTROLNET, LIKENESS_ENCODER, LIKENESS_FILES, POSE_LORA, POSE_READER
 from model_files import (ANIMA_TEXT_ENCODER, FINEPORN_UNET, KREA2_TEXT_ENCODER, NOOBAI_FILE, OBSESSION_UNET, QWEN_IMAGE_VAE, REALVIS_FILE,
                          WAI_FILE)
 
@@ -218,6 +218,61 @@ def reads_graph(p, seed, prompt, names):
     return g
 
 
+def posed_graph(p, seed, prompt, pose_name):
+    """A Krea 2 model drawing its own person, from the words, in the pose of the person in a picture (pose_name,
+    uploaded). The picture is fitted to the new one's shape, ComfyUI's SDPose nodes find the skeleton in it and draw
+    it (body, hands and face on black), and the pose LoRA holds the model to that drawing, pinned onto the layout.
+    A LoRA the request named is applied first. p["pose_try"] changes how, while this is being proved on real runs:
+    "boost" and "place" (the edit patch's dials), "encode": "plain" (the words alone, without the drawing) and
+    "skeleton": true (the drawing itself is the picture made, to look at)."""
+    m = SPLIT_MODELS[p["model"]]
+    W, H = IMAGE_SIZES.get(p["size"], IMAGE_SIZES["1:1"])
+    t = p.get("pose_try") or {}
+    words = prompt or p["prompt"]
+    g = {
+        "101": {"class_type": "UNETLoader", "inputs": {"unet_name": m["unet"], "weight_dtype": "default"}},
+        "pl": {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["101", 0], "lora_name": POSE_LORA,
+                                                               "strength_model": float(p.get("pose_strength") or 1.0)}},
+        "102": {"class_type": "CLIPLoader", "inputs": {"clip_name": m["clip"][0], "type": m["clip"][1], "device": "default"}},
+        "103": {"class_type": "VAELoader", "inputs": {"vae_name": m["vae"]}},
+        "ps": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": POSE_READER}},
+        "pi": {"class_type": "LoadImage", "inputs": {"image": pose_name}},
+        "pz": {"class_type": "ImageScale", "inputs": {"image": ["pi", 0], "upscale_method": "lanczos", "width": W, "height": H, "crop": "center"}},
+        "pk": {"class_type": "SDPoseKeypointExtractor", "inputs": {"model": ["ps", 0], "vae": ["ps", 2], "image": ["pz", 0], "batch_size": 16}},
+        "pd": {"class_type": "SDPoseDrawKeypoints", "inputs": {
+            "keypoints": ["pk", 0], "draw_body": True, "draw_hands": True, "draw_face": True, "draw_feet": False, "stick_width": 4,
+            "face_point_size": 3, "score_threshold": 0.3, "draw_head": True}},
+        "pe": {"class_type": "VAEEncode", "inputs": {"pixels": ["pd", 0], "vae": ["103", 0]}},
+        "106": {"class_type": "EmptySD3LatentImage", "inputs": {"width": W, "height": H, "batch_size": 1}},
+        "p": {"class_type": "Krea2EditModelPatch", "inputs": {
+            "model": ["pl", 0], "source_latent": ["pe", 0], "vae": ["103", 0], "source_image": ["pd", 0], "target_latent": ["106", 0],
+            "ref_boost": float(t.get("boost") or 1.0), "ref_boost_a": 1.0, "fit_mode": "fit",
+            "ref_position": t.get("place") or "aligned (trained)", "ref_position_a": "aligned (trained)"}},
+        "104": {"class_type": "Krea2EditGroundedEncode", "inputs": {"clip": ["102", 0], "prompt": words, "image": ["pd", 0],
+                                                                    "grounding_px": 768, "system_prompt": ""}},
+        "105": {"class_type": "Krea2EditGroundedEncode", "inputs": {"clip": ["102", 0], "prompt": "", "image": ["pd", 0],
+                                                                    "grounding_px": 768, "system_prompt": ""}},
+        "107": {"class_type": "KSampler", "inputs": {
+            "model": ["p", 0], "positive": ["104", 0], "negative": ["105", 0], "latent_image": ["106", 0],
+            "seed": seed, "steps": m["steps"].get(p["quality"], m["steps"]["fast"]), "cfg": m["cfg"],
+            "sampler_name": m["sampler"], "scheduler": m["scheduler"], "denoise": 1.0}},
+        "108": {"class_type": "VAEDecode", "inputs": {"samples": ["107", 0], "vae": ["103", 0]}},
+        "9": {"class_type": "SaveImage", "inputs": {"images": ["108", 0], "filename_prefix": "studio"}},
+    }
+    if p.get("lora"):  # the request's own LoRA (who she is), under the pose
+        g["lora"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["101", 0], "lora_name": p["lora"],
+                                                                      "strength_model": float(p.get("lora_strength") or 1.0)}}
+        g["pl"]["inputs"]["model"] = ["lora", 0]
+    if t.get("encode") == "plain":
+        g["104"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["102", 0], "text": words}}
+        g["105"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["102", 0], "text": ""}}
+    if t.get("skeleton"):
+        for k in ("101", "pl", "lora", "102", "103", "pe", "106", "p", "104", "105", "107", "108"):
+            g.pop(k, None)
+        g["9"]["inputs"]["images"] = ["pd", 0]
+    return g
+
+
 # How much a Model that reads no pictures repaints the picture another Model placed its references into: enough to
 # give it this Model's own line and colour, little enough that the faces, clothes and places stay the ones read. At
 # 0.4, with the likeness add-on following both references at once, WAI gave two people each other's hair and clothes
@@ -424,6 +479,9 @@ def run_image(job, p=None, run=None, label="", span=(0.0, 1.0)):
                                                                  stage=f"{label}Generating{said}, step {value}/{top}"), label)
         return saved_image(job, h)
 
+    if p.get("pose"):  # the Model's own person, in the pose of the person in this picture (pose.py)
+        update(job["id"], stage=f"{label}Uploading the pose picture")
+        return media.image_result(draw(posed_graph(p, job["seed"], run["prompt"], comfy.upload(p["pose"])), lo, hi))
     reader = models.reader_for(p.get("model")) if run.get("read") and refs else None
     if reader and reads_ready(reader):  # an image from Elements or reference images, a picture a pass
         passes, made = read_passes(run["prompt"], run["read"], refs), None

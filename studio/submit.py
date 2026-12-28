@@ -4,7 +4,7 @@ it is on this Mac and the adults-only rule are checked as for any Job. Backlot's
 Elements first and then queues the same kind of Job (generations.make)."""
 from pathlib import Path
 
-from . import lora, models, pictures
+from . import lora, models, pictures, pose
 from .errors import Refused
 from .jobs import enqueue
 from .presets import PROMPT_MAX, check_image_settings, check_video_settings
@@ -12,7 +12,8 @@ from .presets import PROMPT_MAX, check_image_settings, check_video_settings
 COUNT = (1, 4)  # how many Generations one request can ask for
 MAX_BEATS = 11  # with the first part, a clip of twelve parts: a minute at five seconds each
 # the pictures a request can name, with the sentence for one that is not there
-PICTURES = {"video": (("image", "Start image"), ("end_image", "End frame"), ("look_image", "Look reference"))}
+PICTURES = {"video": (("image", "Start image"), ("end_image", "End frame"), ("look_image", "Look reference")),
+            "image": (("pose", "Pose picture"),)}
 
 
 def exact(kind, params):
@@ -52,6 +53,7 @@ def submit(kind, request, count=1, note=None):
     params, changes = models.admit(kind, asked)
     if kind == "image":
         lora.check(params)
+        pose.check(params)
         if params["size"] == "ref":
             raise Refused(400, "Choose a shape: a request to the Kernel names its own size.")
         for f in params.get("refs") or []:

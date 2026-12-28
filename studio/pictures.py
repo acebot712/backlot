@@ -23,7 +23,7 @@ from .jobs import OWN, app_of, asking, jobs, lock, readable
 from .settings import IMAGE_DIR, UPLOAD_DIR, VIDEO_DIR
 
 NAME = re.compile(r"(job|upload):([A-Za-z0-9][A-Za-z0-9._-]{0,79})")
-ONE = ("image", "end_image", "look_image")  # the settings that name one picture
+ONE = ("image", "end_image", "look_image", "pose")  # the settings that name one picture
 MANY = ("refs", "guides")  # and those that name several (a Job's "run" holds the same under these)
 HOW = "Name a picture by what made it: job:<id> for one a Job made, or upload:<id> for one you uploaded. A path on this Mac is not taken here."
 

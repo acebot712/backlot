@@ -99,3 +99,9 @@ LIKENESS_FILES = (("controlnet", LIKENESS_CONTROLNET), ("ipadapter", LIKENESS_AD
 # and a place from pictures of them (conradlocke/krea2-identity-edit, version 2, free for personal non-commercial
 # use). It needs the add-on comfyui-krea2edit. Optional: setup/add_likeness.sh.
 KREA2_EDIT_LORA = "krea2_identity_edit_v2_r128.safetensors"
+
+# A pose for the Krea 2 image models (FinePorn): a LoRA that makes the model draw a person in the pose of a skeleton
+# drawing (thedeoxen/Krea-2-pose-controlnet, Apache 2.0), and the model that finds the skeleton in a picture for
+# ComfyUI's own SDPose nodes (Comfy-Org/SDPose, MIT). Neither is part of setup.
+POSE_LORA = "krea2_turbo_openpose_controlnet.safetensors"   # in loras
+POSE_READER = "sdpose_wholebody_fp16.safetensors"           # in checkpoints
