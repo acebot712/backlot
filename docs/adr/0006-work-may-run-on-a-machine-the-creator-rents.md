@@ -69,3 +69,17 @@ Chosen with the Creator the same day: Google Cloud, one A100 to begin with (the 
 ## Filling the bucket (2026-12-27)
 
 The Creator asked that setting up cost little time, since time spent setting up produces nothing. The bucket was to be filled by copying every model file from this Mac, about 150 GB over a home connection. It is now filled from two sides: a file with a public source that needs no login (`setup/sources.py`, each checked by its size against the copy here) is fetched inside Google Cloud by a small helper machine with no graphics card, which exists for those minutes and deletes itself; the rest is copied from this Mac. That is about 54 GB fetched and about 98 GB copied: the fine-tunes from Civitai and FLUX Klein's own files, which are most of the bulk, have no source a machine can fetch without the Creator's logins. Naming the Models wanted (`BACKLOT_ONLY`) cuts it further: FinePorn and DaSiWa alone are about 10 GB fetched and 53 GB copied. Filling the bucket rents no graphics machine. Not yet run.
+
+## A Job may say where it runs, and the rented machine has a lane of its own (2026-12-27)
+
+This changes "one switch for everything" above. The Creator wanted a long Film to run on the rented machine while his nightly Jobs kept running on this Mac. One switch could not do that: it sent everything away together, and the queue ran one Job at a time wherever the work happened, so a three minute Film would have stood in front of every Job behind it.
+
+- A request for an image, a video or a motion transfer may carry `place`: `"rented"` or `"mac"`. A Film carries it for all its pictures and clips. A Job that says nothing runs where the switch says, as before.
+- The queue has two Lanes. Jobs whose work runs on the rented machine are in its Lane and run one at a time there; everything else is in this Mac's Lane and runs one at a time here. The two run beside each other. Jobs still run one at a time for the reason ADR 0001 gives, shared memory, and that reason holds for each machine apart.
+- What must hold wherever the work runs is unchanged: the queue, the Library, both Apps and the adults-only check stay on this Mac. Only work ComfyUI does can go; a Film's planning, its sound and its joins are made here.
+- A Job that asks for the rented machine while none is set up, or for work it cannot do, is refused as it is queued. One that loses the machine fails and says so. Nothing falls back to this Mac: a Film landing unasked on this Mac's Lane is what the Creator wanted to avoid.
+- The machine is not deleted while a Job for it waits or runs. It is deleted fifteen minutes after the last call to it, or two minutes after the switch is turned back by hand.
+- With the switch itself on the rented machine, this Mac's ComfyUI is still told to unload, since that switch is for when this Mac is short of memory. A Job that asked by itself leaves this Mac's ComfyUI alone: other Jobs are using it.
+- A Director Shot, which draws with FLUX Klein and films with LTX-2.5, is one Job of this Mac's Lane and now runs here whole, whatever the switch says.
+
+Not yet run on a real machine. What the Queue shows as the order of waiting Jobs is worked out as if there were one Lane, so the wait shown for a Job in the other Lane can be too long.

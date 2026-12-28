@@ -1,5 +1,6 @@
 """The Job store: every Job by id, the queue, saving to jobs.json, and the worker loop that runs Jobs one at a time.
 The worker keeps Jobs for the model that is already loaded together (next_job), so models are loaded less often."""
+import contextlib
 import contextvars
 import json
 import os
@@ -77,7 +78,10 @@ def update(job_id, **kw):
 def enqueue(kind, params, seed, run=None, front=False, workflow=None, changes=None, note=None):
     """Queue a Job. workflow ({"id", "name", "step", "group", "total", "plan"}) marks it as one step of a workflow (see
     workflows). changes: sentences saying what was changed to make the request runnable. A Job whose Model is not on this Mac is refused here, before it is queued (models.py)."""
-    models.require(kind, params)
+    if check_place:
+        check_place(kind, params)
+    with (placed(kind, params) if placed else contextlib.nullcontext()):  # is its Model where it will run
+        models.require(kind, params)
     models.keep_adult(kind, params, run)  # the words as they will reach the Model, whoever asked and by whichever way in
     job_id = uuid.uuid4().hex
     job = {"id": job_id, "app": asking.get(), "type": kind, "params": params, "status": "queued", "created": time.time(),
@@ -163,6 +167,17 @@ def announce(job):
 
 
 interrupt_engine = None  # stops what the image engine is making; pipeline.py sets it (the queue does not know ComfyUI)
+interrupt_far = None  # the same for the Job in the other lane
+# The queue has lanes: Jobs of one lane run one at a time, and the lanes run beside each other. Everything is in the
+# lane "mac" unless the Kernel says otherwise (lane_of): it gives work for a rented machine a lane of its own, since
+# that work takes none of this Mac's memory. The queue knows nothing of what a lane is.
+MAIN, FAR = "mac", "rented"
+lane_of = lambda job: MAIN  # the lane a Job runs in
+in_lane = None  # a context a Job of a lane is run in: in_lane(lane)
+check_place = None  # refuses a Job that asks to run where it cannot: check_place(kind, params)
+placed = None  # a context a Job is queued in, for the place it will run at: placed(kind, params)
+current_far = {"id": None}  # the Job running in the other lane
+last_far = {"name": None}  # the model the last Job of the other lane left in memory there
 
 
 def cancel(job):
@@ -176,6 +191,8 @@ def cancel(job):
             os.killpg(current["proc"].pid, signal.SIGTERM)
         elif interrupt_engine:
             interrupt_engine()
+    elif job["status"] == "running" and current_far["id"] == job["id"] and interrupt_far:
+        interrupt_far()
 
 
 def drop_waiting(job_id):
@@ -306,21 +323,26 @@ def expected(ids):
     return {jid: estimates.expected_seconds(jobs[jid], history) for jid in ids}
 
 
-def next_job():
-    """Take the next Job off the queue (call with the lock held): the shortest waiting one (see _pick). The Jobs it
-    overtakes are counted, so a long Job is never passed more than MAX_PASSED times."""
-    passed = {jid: jobs[jid].get("passed", 0) for jid in queue}
-    pick = _pick(queue, last_engine["name"], passed, expected(queue))
-    for jid in queue[:pick]:
+def next_job(lane=MAIN):
+    """Take the next Job of this lane off the queue (call with the lock held), or None when it has none waiting: the
+    shortest waiting one (see _pick). The Jobs it overtakes are counted, so a long Job is never passed more than
+    MAX_PASSED times."""
+    ids = [jid for jid in queue if lane_of(jobs[jid]) == lane]
+    if not ids:
+        return None
+    passed = {jid: jobs[jid].get("passed", 0) for jid in ids}
+    pick = _pick(ids, (last_engine if lane == MAIN else last_far)["name"], passed, expected(ids))
+    for jid in ids[:pick]:
         jobs[jid]["passed"] = jobs[jid].get("passed", 0) + 1
-    return queue.pop(pick)
+    queue.remove(ids[pick])
+    return ids[pick]
 
 
 def line():
     """Everything running or waiting, from every App, in the order it will run (call with the lock held): what the
     Queue shows. Each is {"id", "app", "type", "what", "status", "expected", "started", "progress"} and nothing of what
     was asked for: an App sees that another App's Job is ahead of its own, and how long it will take, not what it is."""
-    ids = [jid for jid in ([current.get("id")] if current.get("id") else []) if jobs.get(jid, {}).get("status") == "running"] + planned_order()
+    ids = [jid for jid in (current.get("id"), current_far.get("id")) if jid and jobs.get(jid, {}).get("status") == "running"] + planned_order()
     seconds = expected(ids)
     return [{"id": jid, "app": app_of(jobs[jid]), "type": jobs[jid]["type"], "what": kinds.get(jobs[jid]["type"]).get("words", "a step"),
              "status": jobs[jid]["status"], "expected": max(1, round(seconds[jid])), "started": jobs[jid].get("started"),
@@ -346,37 +368,41 @@ def planned_order():
     return order
 
 
-def worker(runners):
-    """Run queued Jobs one at a time, forever: runners maps a Job type to its runner, read afresh for each Job (the
-    kinds this process has added: kinds.runners). Every failure is stored on the Job
-    for the Creator to see, and every Job that ends is announced to whatever owns it (on_ended)."""
+def worker(runners, lane=MAIN):
+    """Run this lane's queued Jobs one at a time, forever: runners maps a Job type to its runner, read afresh for each
+    Job (the kinds this process has added: kinds.runners). Every failure is stored on the Job for the Creator to see,
+    and every Job that ends is announced to whatever owns it (on_ended). One worker runs for each lane."""
+    running, loaded = (current, last_engine) if lane == MAIN else (current_far, last_far)
     while True:
         wake.wait()
         with lock:
-            job_id = next_job() if queue else None
+            job_id = next_job(lane) if queue else None
             if not queue:
                 wake.clear()
         if not job_id:
+            if queue:  # only the other lane's Jobs are waiting
+                time.sleep(0.3)
             continue
         job = jobs[job_id]
         if job.get("cancel"):
             continue
-        current["id"] = job_id
-        last_engine["name"] = engine(job)
+        running["id"] = job_id
+        loaded["name"] = engine(job)
         update(job_id, status="running", started=time.time(), stage="Starting", progress=0.0)
         awake = keep_awake()
         mark = asking.set(app_of(job))  # anything this Job queues while it runs is the same App's
         try:
             if job["type"] not in runners:
                 raise RuntimeError(f"Nothing here runs a Job of the kind \"{job['type']}\".")
-            result = runners[job["type"]](job)
+            with (in_lane(lane) if in_lane else contextlib.nullcontext()):
+                result = runners[job["type"]](job)
             update(job_id, status="done", finished=time.time(), result=result, progress=1.0, stage="Done")
         except Exception as e:  # noqa: BLE001 - every failure is shown to the user
             update(job_id, status="cancelled" if job.get("cancel") else "failed",
                    finished=time.time(), error=str(e)[:2000])
         finally:
             asking.reset(mark)
-            current["id"] = None
+            running["id"] = None
             if awake:
                 awake.terminate()
                 awake.wait()

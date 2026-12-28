@@ -55,6 +55,12 @@ curl -s -X POST http://127.0.0.1:8765/api/kernel/image -H 'content-type: applica
 | `GET /api/kernel/health` | who is answering |
 | `GET /api/kernel/place` | where ComfyUI work runs (`"mac"` or `"rented"`), whether a rented machine is set up and on, and what it has cost. Only Backlot's own page changes it, with `POST /api/place` |
 
+- A request for an image, a video or a motion transfer may say where its work runs: `"place": "rented"` for the rented
+  machine, `"mac"` for this Mac. Left out, it runs where the switch on Backlot's page says, which is this Mac unless
+  changed. Work for the rented machine has its own lane: it runs beside this Mac's Jobs, one at a time there. Only
+  what ComfyUI draws can go: LTX-2.5, Extend, sound and planning are refused there with a sentence, as is any request
+  while no rented machine is set up. A Job never falls back to this Mac: if the machine is lost, it fails and says so.
+  A Film takes the same field for all its pictures and clips (`POST /api/films`).
 - No Preset field is read, and an `@Name` is only text.
 - A picture is named by what made it, never by a path: `job:<id>` for one a Job of yours made (an image, or the last
   frame of a video that kept it), `upload:<id>` for one you uploaded (`POST /api/upload` answers `{"id": "upload:..."}`).

@@ -16,6 +16,7 @@ class KernelImage(BaseModel):
     lora_strength: float | None = None  # how strongly, above 0 and at most 2; 1.0 when left out
     pose: str | None = None  # a picture of a person in the pose wanted, named like any picture (pose.py); FinePorn from text only
     pose_strength: float | None = None  # how firmly the pose is held, above 0 and at most 2; 1.0 when left out
+    place: str | None = None  # where its work runs: "mac" or "rented" (places.py); left out, where Backlot's switch says
     count: int = 1
     note: dict | None = None  # the asking App's own data for these Jobs: kept and given back, never read
 
@@ -41,6 +42,7 @@ class KernelVideo(BaseModel):
     sound: bool = False  # a clip from a Model with no sound is given a soundtrack once it is done
     beats: list[Beat] = []
     negative: str = ""  # as for an image; no video Model reads one yet, so it is left out with a sentence
+    place: str | None = None  # where its work runs: "mac" or "rented" (places.py); left out, where Backlot's switch says
     count: int = 1
     note: dict | None = None
 
@@ -73,6 +75,7 @@ class KernelAnimate(BaseModel):
     seconds: str = "auto"  # 1 to 5; auto is as much of the video as there is, up to 5
     start: float = 0  # seconds into the video where the movement to follow begins
     sound: bool = True  # the clip keeps the sound of the part of the video it followed; false leaves it silent
+    place: str | None = None  # where its work runs: "mac" or "rented" (places.py); left out, where Backlot's switch says
     seed: int = -1
     note: dict | None = None
 

@@ -46,6 +46,7 @@ if [ ! -x "$home/ComfyUI/.venv/bin/python" ]; then
     get https://github.com/Comfy-Org/ComfyUI.git "$comfy_commit" "$home/ComfyUI" \
       && get https://github.com/cubiq/ComfyUI_IPAdapter_plus.git "$ipadapter_commit" "$home/ComfyUI/custom_nodes/ComfyUI_IPAdapter_plus" \
       && get https://github.com/lbouaraba/comfyui-krea2edit.git "$krea_commit" "$home/ComfyUI/custom_nodes/comfyui-krea2edit" \
+      && get https://github.com/ostris/ComfyUI-Krea2-Ostris-Edit.git 7756566160c4a1b24bb1bd9f0ff3ced1a83d7547 "$home/ComfyUI/custom_nodes/comfyui-krea2-ostris-edit" \
       && cd "$home/ComfyUI" \
       && "$uv" venv --quiet --python 3.13 .venv \
       && "$uv" pip install --quiet --python .venv/bin/python torch torchvision torchaudio \
@@ -87,7 +88,7 @@ After=network-online.target
 [Service]
 User=comfy
 WorkingDirectory=$home/ComfyUI
-ExecStart=$home/ComfyUI/.venv/bin/python main.py --listen 127.0.0.1 --port 8188 --output-directory $home/made --disable-auto-launch --disable-all-custom-nodes --whitelist-custom-nodes ComfyUI_IPAdapter_plus comfyui-krea2edit
+ExecStart=$home/ComfyUI/.venv/bin/python main.py --listen 127.0.0.1 --port 8188 --output-directory $home/made --disable-auto-launch --disable-all-custom-nodes --whitelist-custom-nodes ComfyUI_IPAdapter_plus comfyui-krea2edit comfyui-krea2-ostris-edit
 Restart=on-failure
 RestartSec=5
 

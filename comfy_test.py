@@ -204,7 +204,7 @@ def run():
     comfy.make_room("flux")
     said = error_of(lambda: comfy.run(a_job("j-drop"), graph, lambda *a: None))
     results.append(check("comfy: when ComfyUI dies mid-run the error says so in plain words, and nothing counts as loaded",
-                         said == comfy.GONE and comfy._held["model"] is None, said))
+                         said == comfy.GONE and comfy._held["mac"] is None, said))
 
     # ---- stopping
     fake.set("slow")

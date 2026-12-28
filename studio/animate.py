@@ -95,7 +95,8 @@ def animate_params(r):
         raise Refused(400, f"The video of the movement has {left:.1f} s from {start:g} s on: ask for that or less.")
     seconds = (frames_for(asked) - 1) / FPS
     return {"prompt": prompt, "motion": motion, "image": r["image"], "video": r["video"], "size": size, "res": res, "fps": FPS,
-            "seconds": int(seconds) if float(seconds).is_integer() else seconds, "start": start, "sound": bool(r.get("sound", True))}
+            "seconds": int(seconds) if float(seconds).is_integer() else seconds, "start": start, "sound": bool(r.get("sound", True)),
+            **({"place": r["place"]} if r.get("place") else {})}
 
 
 def animate_graph(p, seed, ref_name, drive_name, frames, prefix="animate/studio"):

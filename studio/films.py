@@ -30,6 +30,7 @@ from . import library, media, models, sound
 from .elements import mentioned, plain_names
 from .errors import Refused
 from .extend import extend_params, unavailable
+from . import jobs as queue_
 from .jobs import cancel, drop_waiting, enqueue, jobs, on_ended
 from .outline import CHAIN_ACTIONS, MAX_SECONDS, MIN_SECONDS, SHOT_MAX, SHOT_MIN, actions, asked_for, chains, shot_faults
 from .presets import check_video_settings, pictured
@@ -441,6 +442,8 @@ def queue_step(film, st, workflow):
 
     def image(prompt, refs, size, quality, model="flux", over=None, strength=None, likeness=(), reads=None, read_as=None):
         params = {"prompt": prompt, "size": size, "quality": quality, "model": model, "seed": -1, "refs": refs, "film": ref}
+        if set_.get("place"):  # the Film's pictures are made where the Film says
+            params["place"] = set_["place"]
         if reads:
             params.update(reads=list(reads), read_as=read_as)
         if over:  # likeness: the cast's pictures, which a Model that can follow pictures is held to (flux.likeness_ready)
@@ -505,7 +508,8 @@ def queue_step(film, st, workflow):
             beats[-1]["end_image"], ending = ending, None
         params = {"prompt": prompt, "size": set_["size"], "res": set_["res"], "fps": set_["fps"], "quality": set_["quality"],
                   "seconds": f"{each:g}", "model": set_["video_model"], "seed": -1, "image": image_of(film, f"start:{at}"),
-                  "end_image": ending, "look_image": None, "beats": beats, "film": ref}
+                  "end_image": ending, "look_image": None, "beats": beats, "film": ref,
+                  **({"place": set_["place"]} if set_.get("place") else {})}
         params, changes = models.admit("video", params)  # the same check as a single video (POST /api/video)
         return enqueue("video", params, -1, run={"prompt": prompt, "guides": []}, workflow=workflow, changes=changes)
 
@@ -713,6 +717,8 @@ def check_start(prompt, settings):
         models.admit("image", {"model": settings["image_model"], "prompt": prompt, "quality": "fast"})
     if not 0 <= float(settings.get("redraw") or 0) <= 0.9:
         raise Refused(400, "Redraw is from 0 (not at all) to 0.9.")
+    if settings.get("place") and queue_.check_place:  # a Film's clips are what is asked to run there: can they
+        queue_.check_place("video", {"place": settings["place"], "model": model})
 
 
 def create(prompt, settings, name="", collections=None):

@@ -9,6 +9,7 @@ Which Models and add-ons are there is not asked here yet: that is still read fro
 import atexit
 import json
 import shutil
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -33,6 +34,11 @@ GONE = ("ComfyUI stopped while making this, most likely because the Mac ran out 
         "Close other apps, or use a smaller size, and try again.")
 
 
+# Each lane of the queue has its own ComfyUI (ADR 0006): this Mac's for Jobs here, the rented machine's for Jobs there,
+# and the two run at once. The one a Job's work goes to is kept for the thread that runs it (ensure).
+_here = threading.local()
+
+
 def use(engine):
     """Take this as this Mac's ComfyUI from now on (a test's own, or one at another address)."""
     global MAC
@@ -41,14 +47,24 @@ def use(engine):
 
 
 def _go(engine):
-    """Send ComfyUI work to this one from now on: this Mac's, or the rented machine's."""
+    """Send this thread's ComfyUI work to this one from now on: this Mac's, or the rented machine's. A thread that has
+    been sent nowhere uses this Mac's. (COMFYUI is the last one any thread was sent to, kept for what reads it.)"""
     global COMFYUI
-    COMFYUI = engine
-    _held["model"] = None
+    COMFYUI = _here.engine = engine
+    _held[_lane()] = None
+
+
+def _engine():
+    """The ComfyUI this thread's work goes to."""
+    return getattr(_here, "engine", None) or MAC
+
+
+def _lane():
+    return places.MAC if _engine() is MAC else places.RENTED
 
 
 def call(path, body=None):
-    return COMFYUI.call(path, body)
+    return _engine().call(path, body)
 
 
 def up():
@@ -63,12 +79,13 @@ def ensure(job):
     def say(stage):
         update(job["id"], stage=stage)
     engine = places.engine(job, say) or MAC
-    if engine is not COMFYUI:
-        if COMFYUI is MAC:
-            free_mac()  # this Mac's ComfyUI keeps nothing loaded while the work is elsewhere
+    if engine is not MAC and places.switched() == places.RENTED and (engine is not _engine() or _held[places.MAC] is not None):
+        free_mac()  # the switch sends everything away: this Mac's ComfyUI keeps nothing loaded meanwhile. A Job that
+        # asked for the rented machine by itself leaves this Mac's ComfyUI alone: other Jobs are using it
+    if engine is not _engine():
         _go(engine)
-    update(job["id"], ran_on=places.MAC if COMFYUI is MAC else places.RENTED)
-    COMFYUI.ensure(on_stage=say)
+    update(job["id"], ran_on=_lane())
+    engine.ensure(on_stage=say)
 
 
 def stop():
@@ -79,15 +96,14 @@ def stop():
 
 def free():
     """Ask the ComfyUI in use to unload its models; quiet when it is not there."""
-    _unload(COMFYUI)
+    _unload(_engine())
 
 
 def free_mac():
     """Ask this Mac's ComfyUI to unload its models, so LTX or the planner get the memory, wherever ComfyUI work is
     going; quiet when it is not running."""
     _unload(MAC)
-    if COMFYUI is MAC:
-        _held["model"] = None
+    _held[places.MAC] = None
 
 
 def _unload(engine):
@@ -101,7 +117,7 @@ def _unload(engine):
 
 # The Model ComfyUI last loaded for a Job, by its id. FLUX Klein's Best detail loads a different file (the base model)
 # under the same id, so a Quick picture after a Best detail one would not free it; that base model is not installed here.
-_held = {"model": None}
+_held = {places.MAC: None, places.RENTED: None}  # for each lane's ComfyUI
 
 
 def make_room(model):
@@ -109,15 +125,18 @@ def make_room(model):
     in memory after a Job, and on Apple silicon it does not drop one to make room for the next: FLUX Klein kept beside
     both Wan 2.2 experts grew past 55 GB on a 48 GB Mac, and macOS stopped ComfyUI in the middle of a Film's first clip.
     Jobs for the same Model in a row keep it loaded."""
-    if _held["model"] not in (None, model):
+    if _held[_lane()] not in (None, model):
         free()
-    _held["model"] = model
+    _held[_lane()] = model
 
 
-def interrupt():
-    """Stop what ComfyUI is generating, if anything; quiet when ComfyUI is not there."""
+def interrupt(far=False):
+    """Stop what ComfyUI is generating, if anything; quiet when ComfyUI is not there. far: the rented machine's, for
+    whoever cancels a Job of that lane from another thread."""
     try:
-        call("/interrupt", {})
+        engine = places.far() if far else _engine()
+        if engine is not None:
+            engine.call("/interrupt", {})
     except Exception:
         pass
 
@@ -130,7 +149,7 @@ def upload(path) -> str:
     body = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"{name}\"\r\n"
             f"Content-Type: application/octet-stream\r\n\r\n").encode() + data + \
            f"\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"overwrite\"\r\n\r\ntrue\r\n--{boundary}--\r\n".encode()
-    req = urllib.request.Request(COMFYUI.url + "/upload/image", data=body,
+    req = urllib.request.Request(_engine().url + "/upload/image", data=body,
                                  headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
     with urllib.request.urlopen(req, timeout=60) as r:
         res = json.loads(r.read())
@@ -146,15 +165,15 @@ def run(job, graph, on_progress, label=""):
     try:
         return _run(job, graph, on_progress, label)
     except (ConnectionClosed, OSError) as e:
-        if COMFYUI.up():
+        if _engine().up():
             raise
-        _held["model"] = None  # the next ComfyUI starts with nothing loaded
-        raise RuntimeError(getattr(COMFYUI, "gone", GONE)) from e
+        _held[_lane()] = None  # the next ComfyUI starts with nothing loaded
+        raise RuntimeError(getattr(_engine(), "gone", GONE)) from e
 
 
 def _run(job, graph, on_progress, label):
     client = uuid.uuid4().hex
-    with ws_connect(f"{COMFYUI.ws_url}?clientId={client}", open_timeout=10) as ws:
+    with ws_connect(f"{_engine().ws_url}?clientId={client}", open_timeout=10) as ws:
         check_cancel(job)  # cancelled while ComfyUI was starting or a frame was uploading: queue nothing
         res = call("/prompt", {"prompt": graph, "client_id": client})
         pid = res["prompt_id"]
@@ -187,8 +206,8 @@ def _run(job, graph, on_progress, label):
 
 def _used():
     """A long upload or fetch counts as the rented machine being used, like every call to it."""
-    if hasattr(COMFYUI, "touch"):
-        COMFYUI.touch()
+    if hasattr(_engine(), "touch"):
+        _engine().touch()
 
 
 def made(history, ext):
@@ -215,18 +234,18 @@ def save(history, dest):
     part = dest.with_name(dest.name + ".part")
     _used()
     try:
-        with urllib.request.urlopen(f"{COMFYUI.url}/view?{query}", timeout=600) as r, open(part, "wb") as f:
+        with urllib.request.urlopen(f"{_engine().url}/view?{query}", timeout=600) as r, open(part, "wb") as f:
             shutil.copyfileobj(r, f)
         if not part.stat().st_size:
             raise OSError("the file came back empty")
         part.replace(dest)
     except (urllib.error.URLError, OSError) as e:
         part.unlink(missing_ok=True)
-        raise RuntimeError(f"ComfyUI made {what}, but it could not be fetched from {COMFYUI.url}: {e}") from e
-    if COMFYUI.own and it.get("type", "output") == "output":  # its copy, in the folder Backlot gave it
-        (COMFYUI.output / it.get("subfolder", "") / it["filename"]).unlink(missing_ok=True)
-    elif hasattr(COMFYUI, "wipe"):  # the rented machine keeps nothing that was made
-        COMFYUI.wipe()
+        raise RuntimeError(f"ComfyUI made {what}, but it could not be fetched from {_engine().url}: {e}") from e
+    if _engine().own and it.get("type", "output") == "output":  # its copy, in the folder Backlot gave it
+        (_engine().output / it.get("subfolder", "") / it["filename"]).unlink(missing_ok=True)
+    elif hasattr(_engine(), "wipe"):  # the rented machine keeps nothing that was made
+        _engine().wipe()
     return dest
 
 

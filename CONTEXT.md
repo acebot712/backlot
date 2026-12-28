@@ -14,6 +14,10 @@ _Avoid_: User account, member, team, customer
 Everything happens on machines the Creator controls: this Mac, which always holds the queue, the Library and every rule about what may be made, and, for a Job's work only, a machine the Creator rents. No service of another company is called.
 _Avoid_: Offline mode, cloud (a rented machine is the Creator's own for the time it is rented, not a service)
 
+**Lane**:
+One line of the queue whose Jobs run one at a time. This Mac has one, and the Rented machine has one; the two run beside each other, since work there takes none of this Mac's memory.
+_Avoid_: Worker, thread, pool
+
 **Rented machine**:
 A computer with a GPU that the Creator rents and controls, where the work of a Job that ComfyUI runs can be done when the Creator switches to it. It holds no queue, no Library and no rule: it is given one Job's words and pictures, and what it makes comes home.
 _Avoid_: Cloud, server, remote, worker

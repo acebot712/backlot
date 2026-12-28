@@ -1,8 +1,10 @@
 """Where a Job's ComfyUI work runs (ADR 0006): on this Mac, or on a machine the Creator rents and controls.
 
-One switch says which (place.json in the Library). While it is on the rented machine, every Job that uses ComfyUI goes
-there: an image, an Edit, a Wan 2.2 or MiniMax H3 video. What runs on Apple's MLX (LTX-2.5, Extend, Add sound, the
-planner) stays on this Mac whatever the switch says. The queue, the Library and the adults-only check never leave it.
+One switch says which for a Job that does not say itself (place.json in the Library), and a Job may say: "place" in its
+settings, "mac" or "rented". On the rented machine goes work ComfyUI does: an image, an Edit, a Wan 2.2 or MiniMax H3
+video, a motion transfer. What runs on Apple's MLX (LTX-2.5, Extend, Add sound, the planner) stays on this Mac whatever
+is said. The queue, the Library and the adults-only check never leave it. Work for the rented machine has a lane of its
+own in the queue, one Job at a time, beside this Mac's one at a time: it takes none of this Mac's memory.
 
 The rented machine is reached over an SSH tunnel and nothing else: its ComfyUI listens on that machine's own localhost,
 and Backlot calls it at a 127.0.0.1 address here. A Machine says how one provider's machine is turned on and off and
@@ -16,6 +18,8 @@ two minutes after the switch goes back to this Mac; the machine turns itself off
 minutes; and Google Cloud deletes it after "max_hours" whatever happens.
 A Job never falls back to this Mac when the machine does not answer: it fails and says so."""
 import atexit
+import contextlib
+import contextvars
 import json
 import shlex
 import shutil
@@ -45,7 +49,11 @@ UNREACHED = ("The rented machine did not answer, so this was not made. Nothing r
 GONE = ("The rented machine stopped answering while making this. Nothing ran on this Mac instead. "
         "Try again, or switch back to this Mac.")
 # One node of each ComfyUI add-on Backlot uses: the far ComfyUI has the add-on when it knows the node
-ADDON_NODES = {"comfyui-krea2edit": "Krea2EditModelPatch", "ComfyUI_IPAdapter_plus": "IPAdapterAdvanced"}
+ADDON_NODES = {"comfyui-krea2edit": "Krea2EditModelPatch", "ComfyUI_IPAdapter_plus": "IPAdapterAdvanced",
+               "comfyui-krea2-ostris-edit": "Krea2OstrisEditModelPatch"}
+ASKED_NOT_SET_UP = "No rented machine is set up yet, so nothing can be asked to run there. Leave the place out, or set one up."
+MAC_ONLY = ("This runs on this Mac only: the rented machine does the work ComfyUI does (an image, a Wan 2.2 or MiniMax H3 "
+            "video, a motion transfer). Leave the place out.")
 
 
 class Machine:
@@ -337,8 +345,71 @@ def machine():
         return _made["machine"]
 
 
-def current():
+# ---------------------------------------------------------------- where one Job runs
+# The switch says where a Job runs that does not say itself. A Job may say ("place" in its settings: "mac" or
+# "rented"), so a long piece of work can go to the rented machine while everything else stays on this Mac. Work for the
+# rented machine has a lane of its own in the queue (jobs.worker): one Job at a time there, beside one at a time here.
+_asked = contextvars.ContextVar("place", default=None)  # the place of the Job being queued or run on this thread
+_left = {"soon": False}  # the switch was just turned back to this Mac: the machine goes after two minutes, not fifteen
+busy = lambda: False  # whether a Job for the rented machine is waiting or running (the Kernel says: it has the queue)
+
+
+def far():
+    """The rented machine's ComfyUI as Backlot calls it, or None when no machine is set up."""
+    machine()
+    return _made["engine"]
+
+
+def switched():
+    """What the switch says: where a Job runs that does not say itself."""
     return _state["place"]
+
+
+def current():
+    """Where the work of the Job at hand runs: its own place while one is being queued or run (at), else the switch."""
+    return _asked.get() or _state["place"]
+
+
+@contextlib.contextmanager
+def at(place):
+    """Queue or run what is inside for this place, whatever the switch says."""
+    mark = _asked.set(place if place in (MAC, RENTED) else None)
+    try:
+        yield
+    finally:
+        _asked.reset(mark)
+
+
+def far_work(kind, params=None):
+    """Whether everything a Job of this kind loads is ComfyUI's, so that it can run on the rented machine."""
+    keys = models.loads(kind, params or {})
+    return bool(keys) and all(k in FAR_KEYS for k in keys)
+
+
+def lane(job):
+    """The lane a Job runs in: "rented" when it asked for the rented machine, or said nothing while the switch is
+    there, and ComfyUI does all of its work; else "mac"."""
+    p = job.get("params") or {}
+    place = p.get("place") if p.get("place") in (MAC, RENTED) else switched()
+    return RENTED if place == RENTED and far_work(job["type"], p) else MAC
+
+
+def check(kind, params):
+    """Refuse, as a Job is queued, a place it cannot run at (HTTP 400, a plain sentence)."""
+    place = (params or {}).get("place")
+    if place in (None, ""):
+        return
+    if place not in (MAC, RENTED):
+        raise Refused(400, 'A place is "mac" or "rented".')
+    if place == RENTED and machine() is None:
+        raise Refused(400, ASKED_NOT_SET_UP)
+    if place == RENTED and not far_work(kind, params):
+        raise Refused(400, MAC_ONLY)
+
+
+def placed(kind, params):
+    """The place a Job of this kind with these settings will run at, to queue it for (at)."""
+    return at(lane({"type": kind, "params": params or {}}))
 
 
 def touch():
@@ -355,6 +426,7 @@ def switch(to):
     with _lock:
         _state.update(place=to, error=None)
         _save()
+    _left["soon"] = to == MAC
     touch()
     if to == RENTED:
         warm()
@@ -415,6 +487,7 @@ def engine(job, on_stage=None):
         return None
     if machine() is None:
         raise RuntimeError(NOT_SET_UP.replace(", so work runs on this Mac", "") + " Switch back to this Mac.")
+    _left["soon"] = False  # a Job is using it
     far = _connect(on_stage)
     key = models.missing(job["type"], job.get("params"))
     if key and key in FAR_KEYS:
@@ -503,12 +576,13 @@ def stop_machine():
 
 def tick(now=None):
     """Turn the machine off when nobody has called it for long enough: its idle minutes, or two minutes once the
-    switch is back on this Mac. A Job in the far ComfyUI calls it every few seconds, so one in progress is never idle."""
+    switch has just been turned back to this Mac. A Job in the far ComfyUI calls it every few seconds, so one in
+    progress is never idle, and it is never turned off while a Job for it is waiting or running."""
     m = machine()
-    if m is None or not _state["since"] or _joining.locked():
+    if m is None or not _state["since"] or _joining.locked() or busy():
         return False
     idle = (now or time.time()) - _used["at"]
-    if idle < (LEAVE_SECONDS if current() == MAC else m.idle_minutes * 60):
+    if idle < (LEAVE_SECONDS if switched() == MAC and _left["soon"] else m.idle_minutes * 60):
         return False
     try:
         stop_machine()
@@ -552,7 +626,7 @@ def leave():
 def status():
     """Where work runs, and the rented machine as far as Backlot knows it: on since when, and what that has cost."""
     m = machine()
-    out = {"place": current(), "set_up": m is not None, "stays_here": STAYS_HERE, "machine": None}
+    out = {"place": switched(), "set_up": m is not None, "stays_here": STAYS_HERE, "machine": None}
     if m is not None:
         on = bool(_state["since"])
         hours = (time.time() - _state["since"]) / 3600 if on else 0.0
