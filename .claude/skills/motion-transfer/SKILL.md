@@ -31,6 +31,15 @@ A motion transfer copies a real performance, so the movement is a person's and e
 - **Do not trim, cross-fade or interpolate at the hand-overs between runs.** They are the Model's own consecutive frames. Measure instead: the frame difference across each hand-over should be no larger than between ordinary frames.
 - Check the first second for a doubled body and the whole clip for clothes that come and go, for hair painted onto her back or hip as she turns, and for her face drifting rounder: all three were in the first 720p transfer.
 
+## Check that she reads as an adult, at full size, before anyone sees it
+
+Do this for every transfer that shows a body, before sending it to the Creator and before anything else is done with it.
+
+- Take a frame every two seconds and look at each with her face at 500 pixels wide or more. A sheet of small frames is not a check: the first long transfer passed three looks at thumbnail size, and at full size a four second stretch (on all fours, a wide grin, her face rounder and freckled) did not read clearly as an adult. A second session and the site's own tagger both saw it.
+- The risk is where her face leaves the reference picture: a wide grin, a head tilted down or turned, her face low in the frame. Those are the frames to look at hardest.
+- A clip with any stretch that does not read clearly as an adult is not kept: remove the Job and every copy, say so plainly, and remake it. Do not trim the stretch out and keep the rest.
+- To make it hold: a reference picture drawn from her LoRA at the same angle as the hardest part of the clip, her face large in it, and the words "an adult woman in her twenties" in the prompt. Leave out source clips where the face is turned down or away for long.
+
 ## Her voice
 
 - Convert the source's own speech to her voice (Seed-VC V1, `--length-adjust 1.0`): the timing is kept exactly, so the lips that were copied from the source still fit.
