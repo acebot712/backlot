@@ -302,6 +302,16 @@ class GoogleCloud(Machine):
         self.ip = None
         self.instances("delete", "--delete-disks", "all", fine=("was not found",), timeout=600)
 
+    def sweep(self, keep_first=False):
+        """Remove every machine of Backlot's that is found, wherever it was made, in one look: what is left over when
+        Backlot starts. keep_first: all but the first machine, which Backlot was restarted with."""
+        out = self.tool("compute", "instances", "list", "--filter", "labels.purpose=backlot-comfyui",
+                        "--format", "value(name,zone.basename())") or ""
+        for line in out.splitlines():
+            name, _, zone = line.partition("\t")
+            if name.startswith(self.cfg["instance"]) and zone and not (keep_first and name == self.cfg["instance"]):
+                self.tool("compute", "instances", "delete", name, "--zone", zone, "--delete-disks", "all", fine=("was not found",), timeout=600)
+
     def clear(self):
         """Remove a machine found left over when Backlot starts, in whichever zone it was made."""
         for zone in self.zones():
@@ -596,6 +606,8 @@ waiting = lambda: 0.0  # seconds of work for the rented machines, waiting or run
 coming = []  # each: seconds of work for the rented machines that is known but not queued yet (a Film's later steps)
 _seat = contextvars.ContextVar("seat", default=0)  # which rented machine the Job on this thread runs on
 _seats = {}  # n -> Seat, for the further machines
+_swept = threading.Event()  # what was left over from before has been removed (start_watch); until then no seat starts
+_swept.set()
 _spent = {"hours": 0.0, "cost": 0.0}  # what further machines that are gone again cost, since Backlot started
 
 
@@ -661,7 +673,7 @@ def ready(lane, n):
     started here, which takes minutes, when the waiting work is worth it. Nothing of a Job is lost if it does not come."""
     if n == 0 or lane != RENTED:
         return True
-    if machine() is None or n >= limit():
+    if machine() is None or n >= limit() or not _swept.is_set():
         return False
     s = seat(n)
     if s.since and s.machine.connected():
@@ -808,6 +820,8 @@ def tick(now=None):
 
 
 def start_watch(every=20):
+    _swept.clear()
+
     def loop():
         try:  # a machine left over from before (it turned itself off, or Backlot stopped badly) is removed
             m = machine()
@@ -820,12 +834,15 @@ def start_watch(every=20):
             forget_gone()
         except Exception:
             pass
-        try:  # further machines left over from before
+        try:  # further machines left over from before. No further machine is started until this is done: the look
+            # used to go seat by seat and zone by zone, minutes long, and deleted a machine a seat had just been given
             m = machine()
-            for n in range(1, limit()) if m is not None and hasattr(m, "clear") else ():
-                m.another(n).clear()
+            if m is not None and hasattr(m, "sweep"):
+                m.sweep(keep_first=bool(_state["since"]))
         except Exception:
             pass
+        finally:
+            _swept.set()
         while True:
             time.sleep(every)
             for step in (tick, tick_seats):

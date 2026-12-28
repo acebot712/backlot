@@ -85,6 +85,19 @@ def run():
     r.append(check("fleet: a machine left over is removed in whichever zone it was made",
                    [z for v, z in asked if v == "delete"] == ["west-b", "east-a", "south-c"], str(asked)))
 
+    asked.clear()
+    listed = "box\twest-b\nbox-3\tsouth-c\nother\twest-b\n"
+    first.tool = lambda *words, **how: (asked.append(words[2:6]) or (listed if words[2] == "list" else None))
+    first.sweep(keep_first=True)
+    r.append(check("fleet: when Backlot starts, its machines left over are removed in one look, wherever they are, and the first is kept if it was restarted with it",
+                   [a for a in asked if a[0] == "delete"] == [("delete", "box-3", "--zone", "south-c")], str(asked)))
+    places._swept.clear()
+    places.waiting = lambda: 61 * m
+    held = places.ready(places.RENTED, 1)
+    places._swept.set()
+    places.waiting = lambda: 0.0
+    r.append(check("fleet: no further machine is started until what was left over has been removed", held is False and stand.log == []))
+
     # ---- which may take a Job
     places.waiting = lambda: 0.0
     r.append(check("fleet: the first machine's worker may always take a Job, and so may this Mac's",
