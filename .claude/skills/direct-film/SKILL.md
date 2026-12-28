@@ -37,6 +37,8 @@ Everything else you decide.
 - **Give her face something to do in every Shot, and say it plainly.** A Shot keeps the face its first frame has, and a character's LoRA has one default face. Write an expression that changes within the Shot ("grins, glances down at her hands, then looks up and laughs"), and put expressions in the `start` and `end` pictures too. Mild words: "a small smile" gives a small smile; "runs her tongue along her lip" gave a cartoon.
 - **Say her skin is clear; never ask for "skin texture".** Asked for natural skin texture at full size, the picture Model gave her freckles and marks she does not have. Real pores come from the upscaling at the end, not from words.
 - **Never write "slowly".** This video Model already moves as if in slow motion. Write brisk actions, with enough in each five seconds to fill it, and set `"speed": 1.25`.
+- **Bright even light keeps her face; low golden light loses it.** Asked for "golden evening light", the picture Model gave deep shadow across half her face, a tan and freckles, and a different woman. Ask for bright clean daylight with her whole face evenly lit, and get warmth from a lamp and the room. Do not add "tanned" to a character's description: it brought the freckles with it. Warm the finished Film in the grade if the mood needs it.
+- **A close Shot is drawn from her LoRA alone, and that is her truest face.** A Shot of size `close-up` is drawn with no reference picture; any other size is drawn by copying the Outfit's picture, and the copying adds freckles and marks. In an upright 9:16 Film every Shot comes out close whatever the words say, so make them all `close-up` and describe what she wears in each Shot's own `start`. The first intro made this way passed the storyboard in one round after two rounds of copied pictures did not.
 - **No props** unless the story needs one, and then it is in the frame from the start.
 - **Light**: say it is bright enough to see the face clearly, in the look and in every scene's `light`.
 - **No moving water**, smoke on a body, or other fluid physics.
@@ -84,6 +86,10 @@ A higher frame rate makes movement smoother, not livelier: it does not fix this.
 - A 5 second clip: about 1 minute at 480p, 5 minutes at 720p, about $0.30 at 720p.
 - A machine: about 4 minutes to start, $3.75 an hour, gone 15 minutes after its last Job. Backlot starts more of them when the work is worth it, in other zones when one has none free.
 - Follow it at `/static/watch.html?film=<id>`.
+
+## A short intro or teaser (15 to 30 seconds)
+
+What worked first time once the light was right (2026-12-28): upright 9:16 at 720p, six Shots of five seconds each cut to about 3.4, every one `close-up` from her LoRA, in one bright place, looking into the camera, her lips together in every `start` and `action`, two Outfits (three Shots each), no `end` pictures and no Continuing Shots. The clips measured 1.7 to 4.6 for movement against 1.4 to 2.4 for a long fixed take. Then music at `bpm = 240 / 3.43 = 70`, one bar a Shot. For a page anyone can see, clothed throughout.
 
 ## Music
 

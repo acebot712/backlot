@@ -10,7 +10,7 @@ A motion transfer copies a real performance, so the movement is a person's and e
 ## Before anything
 
 - Look at the source clip yourself: one adult, the framing, whether it has cuts, what the mouth does. A clip with cuts is transferred cut by cut.
-- A clip made by someone else is a private test unless the Creator has the right to post it. Say so once.
+- A clip made by someone else is a private test unless the Creator has the right to post it. Say so once. The movement is copied and, when the voice is converted from the clip's own speech, so are the words and their timing: the picture is new, the performance is not. For something to post, use a clip the Creator filmed or may use, and give it words of its own.
 - No running water, splashes or other fluid as the action: the Model cannot draw it. Wet hair and skin are fine.
 
 ## The picture of the character decides most of it
@@ -29,7 +29,7 @@ A motion transfer copies a real performance, so the movement is a person's and e
 ## After it comes back
 
 - **Do not trim, cross-fade or interpolate at the hand-overs between runs.** They are the Model's own consecutive frames. Measure instead: the frame difference across each hand-over should be no larger than between ordinary frames.
-- Check the first second for a doubled body and the whole clip for clothes that come and go.
+- Check the first second for a doubled body and the whole clip for clothes that come and go, for hair painted onto her back or hip as she turns, and for her face drifting rounder: all three were in the first 720p transfer.
 
 ## Her voice
 
@@ -39,5 +39,6 @@ A motion transfer copies a real performance, so the movement is a person's and e
 
 ## What it costs and takes (an A100, December 2026)
 
-- 5 seconds at 720p: about 4 minutes once the machine is up. 47 seconds at 480p: about 20 minutes; at 720p about 35.
+- 5 seconds at 720p: about 4 minutes once the machine is up. 47 seconds at 480p: about 20 minutes; at 720p about 70 (measured: 7 minutes for each 5 second run after the first, since each carries on from the one before; scaling up from a 5 second test gives half the real time).
+- While a long transfer runs, count its finished pieces on the machine to know how far it is: the Job's own progress shows only the steps of the current run.
 - A machine takes about 5 minutes to start and is gone 15 minutes after its last Job.
