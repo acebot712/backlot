@@ -1,0 +1,124 @@
+<!doctype html>
+<!-- A small page that follows named Jobs and Films as they are made: /static/watch.html?job=<id>&film=<id>
+     (either may be given more than once). It reads only the ids in its own address, each by its own id. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backlot: watching</title>
+<style>
+  :root { color-scheme: light dark; --ink: #1c1b19; --soft: #6b6862; --line: #dcd8cf; --bg: #f6f4ef; --card: #fff; --go: #2f6f4f; --bad: #a8332b; }
+  @media (prefers-color-scheme: dark) { :root { --ink: #ece9e2; --soft: #9b978e; --line: #37352f; --bg: #161512; --card: #201f1b; --go: #6fbf95; --bad: #e0736a; } }
+  body { margin: 0; padding: 24px; background: var(--bg); color: var(--ink); font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
+  main { max-width: 620px; margin: 0 auto; display: grid; gap: 14px; }
+  h1 { font-size: 15px; font-weight: 600; margin: 0 0 4px; color: var(--soft); letter-spacing: 0.02em; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  .top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .name { font-weight: 600; }
+  .state { color: var(--soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .state.done { color: var(--go); } .state.failed { color: var(--bad); }
+  .bar { height: 8px; border-radius: 4px; background: var(--line); margin: 12px 0 8px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: var(--go); border-radius: 4px; transition: width 0.6s ease; }
+  .card.failed .bar i { background: var(--bad); }
+  .note { color: var(--soft); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .note b { color: var(--ink); font-weight: 600; }
+  .err { color: var(--bad); font-size: 13px; margin-top: 6px; }
+  video, img { width: 100%; max-height: 70vh; object-fit: contain; border-radius: 6px; margin-top: 12px; background: #000; }
+</style>
+</head>
+<body>
+<main id="list"><h1>Backlot is making</h1></main>
+<script>
+const q = new URLSearchParams(location.search), list = document.getElementById('list');
+const span = s => { s = Math.max(0, Math.round(s)); const m = Math.floor(s / 60); return m ? `${m} min ${String(s % 60).padStart(2, '0')} s` : `${s} s`; };
+const card = (key, name) => {
+  const el = document.createElement('section');
+  el.className = 'card';
+  el.innerHTML = `<div class="top"><span class="name"></span><span class="state"></span></div><div class="bar"><i></i></div><div class="note"></div><div class="err"></div>`;
+  el.querySelector('.name').textContent = name;
+  list.append(el);
+  return el;
+};
+const show = (el, v) => {
+  el.classList.toggle('failed', v.state === 'failed');
+  const st = el.querySelector('.state');
+  st.textContent = v.label; st.className = 'state ' + v.state;
+  el.querySelector('.bar i').style.width = Math.round(100 * Math.min(1, Math.max(0, v.part))) + '%';
+  el.querySelector('.note').innerHTML = v.note;
+  el.querySelector('.err').textContent = v.error || '';
+  if (v.file && !el.querySelector('video, img')) {
+    const m = document.createElement(v.file.endsWith('.mp4') ? 'video' : 'img');
+    m.src = v.file; if (m.tagName === 'VIDEO') { m.controls = true; m.loop = true; m.muted = true; m.playsInline = true; }
+    el.append(m);
+  }
+};
+const ended = s => ['done', 'failed', 'cancelled', 'stopped'].includes(s);
+const esc = s => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+
+function watchJob(id) {
+  const el = card(id, 'Job');
+  const tick = async () => {
+    let j;
+    try { j = await (await fetch(`/api/kernel/jobs/${id}`)).json(); } catch { return setTimeout(tick, 3000); }
+    if (!j || !j.status) { show(el, { state: 'failed', label: 'not found', part: 0, note: '' }); return; }
+    el.querySelector('.name').textContent = { animate: 'Motion transfer', image: 'Picture', video: 'Clip' }[j.type] || j.type;
+    const now = Date.now() / 1000, ran = j.started ? (j.finished || now) - j.started : 0, p = j.progress || 0;
+    const left = j.status === 'running' && p > 0.03 ? ran * (1 - p) / p : (j.expected && j.status !== 'done' ? Math.max(0, j.expected - ran) : null);
+    const bits = [`<b>${esc(j.stage || j.status)}</b>`, j.started ? `${span(ran)} so far` : 'waiting its turn'];
+    if (left !== null && !ended(j.status)) bits.push(`about ${span(left)} left`);
+    if (j.ran_on) bits.push(j.ran_on === 'rented' ? 'on the rented machine' : 'on this Mac');
+    const file = j.status === 'done' && j.result && j.result.file ? `/api/kernel/jobs/${id}/file` + (String(j.result.file).endsWith('.mp4') ? '#.mp4' : '') : null;
+    show(el, { state: j.status, label: j.status === 'done' ? 'done' : j.status === 'running' ? Math.round(100 * p) + '%' : j.status,
+               part: j.status === 'done' ? 1 : p, note: bits.join(' &middot; '), error: j.error, file });
+    if (!ended(j.status)) setTimeout(tick, 2000);
+  };
+  tick();
+}
+
+function watchFilm(id) {
+  const el = card(id, 'Film'), seen = [];
+  const tick = async () => {
+    let f;
+    try { f = await (await fetch(`/api/films/${id}`)).json(); } catch { return setTimeout(tick, 4000); }
+    if (!f || !f.status) { show(el, { state: 'failed', label: 'not found', part: 0, note: '' }); return; }
+    el.querySelector('.name').textContent = f.name || 'Film';
+    const c = f.counts || {}, fr = c.frames || [0, 0], vi = c.videos || [0, 0];
+    const total = fr[1] + 4 * vi[1] + 1, made = fr[0] + 4 * vi[0] + (f.status === 'done' ? 1 : 0);  // a clip is about four pictures' work
+    const part = f.status === 'done' ? 1 : f.status === 'planning' ? 0.02 : total > 1 ? made / total : 0;
+    const now = Date.now() / 1000;
+    seen.push([now, part]); while (seen.length > 2 && now - seen[0][0] > 240) seen.shift();
+    const rate = seen.length > 1 && part > seen[0][1] ? (part - seen[0][1]) / (now - seen[0][0]) : 0;
+    const what = { planning: 'Writing the plan', script: 'Waiting at the script', drawing: 'Drawing the storyboard', storyboard: 'Waiting at the storyboard',
+                   rendering: 'Filming', done: 'Finished', failed: 'Failed', stopped: 'Stopped' }[f.status] || f.status;
+    const bits = [`<b>${esc(what)}</b>`, `pictures ${fr[0]} of ${fr[1]}`, `clips ${vi[0]} of ${vi[1]}`];
+    if (rate > 0 && !ended(f.status)) bits.push(`about ${span((1 - part) / rate)} left`);
+    show(el, { state: f.status, label: f.status === 'done' ? 'done' : Math.round(100 * part) + '%', part, note: bits.join(' &middot; '), error: f.error,
+               file: f.status === 'done' && f.video ? f.video : null });
+    if (!ended(f.status) || f.status === 'stopped') setTimeout(tick, 4000);
+  };
+  tick();
+}
+
+function watchMachines() {
+  const el = card('place', 'Rented machines');
+  const tick = async () => {
+    try {
+      const d = await (await fetch('/api/kernel/place')).json(), m = d.machine, o = d.more || {};
+      if (!m) { el.remove(); return; }
+      const on = (m.on ? 1 : 0) + (o.on || 0), cost = (m.cost || 0) + (o.cost || 0), gone = (o.spent || 0) + ((m.last || {}).cost && !m.on ? m.last.cost : 0);
+      show(el, { state: on ? 'running' : 'off', label: on ? `${on} on` : 'none on', part: on / Math.max(1, o.limit || 1),
+                 note: [`<b>$${cost.toFixed(2)}</b> for the ones on now`, o.starting ? `${o.starting} starting` : '', gone ? `$${gone.toFixed(2)} for the ones gone again` : '']
+                   .filter(Boolean).join(' &middot; '), error: m.error || '' });
+    } catch { /* Backlot is restarting: ask again */ }
+    setTimeout(tick, 5000);
+  };
+  tick();
+}
+
+q.getAll('film').forEach(watchFilm);
+q.getAll('job').forEach(watchJob);
+watchMachines();
+if (!q.getAll('film').length && !q.getAll('job').length) list.insertAdjacentHTML('beforeend', '<p class="note">Name what to watch in the address: ?job=&lt;id&gt; or ?film=&lt;id&gt;.</p>');
+</script>
+</body>
+</html>

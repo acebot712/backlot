@@ -278,6 +278,26 @@ Afterwards `POST /api/films/{id}/take-again` `{"scene", "shot"}` renders one Sho
 Only what depends on a change is made again. `POST /api/films/{id}/stop` and `/resume` stop and carry on;
 `DELETE /api/films/{id}` removes the Film and keeps what it made.
 
+### A Film from a plan you wrote
+
+`POST /api/films` with `"plan"` makes the Film from your own plan, and nothing is planned by a model. The planner writes a Film scene by scene and does not remember from one scene to the next what a character is wearing; a plan written whole does.
+
+```json
+{"prompt": "@Mira at home", "video_model": "dasiwa", "image_model": "fineporn", "lora": "mira.safetensors",
+ "plan": {"title": "A night in", "look": "live action, warm lamp light.",
+          "places": [{"name": "Bedroom", "spec": "a small bedroom with a double bed"}],
+          "looks": [{"cast": "Mira", "name": "dressed", "spec": "an adult woman in a white blouse and a black skirt"},
+                    {"cast": "Mira", "name": "nightdress", "spec": "an adult woman in a long white nightdress"}],
+          "scenes": [{"title": "Home", "place": "Bedroom", "light": "warm lamp light", "summary": "She comes in.",
+                      "shots": [{"seconds": 5, "size": "wide", "camera": "static frame", "cast": ["Mira"], "wears": "dressed",
+                                 "start": "Wide shot of Mira in the doorway, one hand on the frame", "action": "she steps in and looks around"}]}]}}
+```
+
+- A Shot is written as the planner writes one: `seconds`, `size`, `camera`, `cast`, `start` (the first frame as a still picture), `action`, and optionally `then` and `end`. The planner's own rules are applied, and a plan that breaks one is refused with the reason.
+- `looks` are the states a character passes through, in story order. A picture is drawn of each, and a Shot with `wears` has its frames drawn from that look's picture, so a cut does not reset what a character is wearing.
+- A plan in which a character goes back to an earlier look is refused, and says where. `"wardrobe": "free"` in the plan allows it.
+- `lora` and `lora_strength` put one LoRA on every picture the Film's own image Model draws (who a character is), with or without a plan.
+
 ### A Film with speech
 
 `POST /api/films` with `"speech": true` lets the planner give a Shot one line for one character to say. Such a Shot is filmed by the talking Model (MiniMax H3), which makes the voice and moves the lips with it; the rest of the Film is filmed by the Film's own video Model as before. `"voice"` says in a few words how the voices sound ("warm, low and soft"), since the Model makes the voice anew for each clip and is told the same words every time.

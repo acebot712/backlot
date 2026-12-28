@@ -470,6 +470,89 @@ def clean_shots(d, n, seconds, names, action_limit=400, chain=False):
 
 # Rules a plan must keep, checked without a model. Each is worded for the planner (it is sent back with the reason) and
 # for the Creator (the Storyboard shows what a Shot still breaks, worked out from the plan as it stands). Only wordings that cannot mean anything else count.
+# ---------------------------------------------------------------- a plan the Creator wrote
+# The planner writes a Film scene by scene, and does not remember from one scene to the next what a character is
+# wearing: in the first long Film it planned (2026-12-27) she undressed six times. A Creator, or whoever directs for
+# them, may hand the whole plan in instead: the look, the cast, the places, and every Shot. Such a plan can also say
+# what each character looks like in each state it passes through (its looks: dressed, then in lingerie, then nude) and
+# which of them a Shot shows (wears). A picture is drawn of each look, and a Shot's frames are drawn from the picture of
+# the look it shows, so nothing is reset at a cut. The looks are in story order, and a plan that goes back to an
+# earlier one is refused unless it says that is meant ("wardrobe": "free").
+
+def given_plan(plan, given=()):
+    """An Outline from a plan written by hand: {"title", "look", "cast": [{"name", "kind", "spec"}], "places": [{"name",
+    "spec"}], "looks": [{"cast", "name", "spec"}], "scenes": [{"title", "summary", "place": a place's name, "light",
+    "shots": [a Shot as the planner writes one, with "wears": the name of a look]}]}. Refuses, with every fault in one
+    sentence each, a plan a Film cannot be made from. given: the Creator's Elements the prompt named, always in the cast."""
+    from .errors import Refused
+    if not isinstance(plan, dict):
+        raise Refused(400, "A plan is an object with a look, places and scenes.")
+    cast = []
+    for c in plan.get("cast") or []:
+        name = re.sub(r"[^A-Za-z0-9_]", "", str((c or {}).get("name", "")))[:32] if isinstance(c, dict) else ""
+        if name and name.lower() not in (x["name"].lower() for x in cast):
+            cast.append({"name": name, "kind": cast_kind(c.get("kind")), "spec": "" if name in given else text(c.get("spec"), 320)})
+    cast += [{"name": n, "kind": "person", "spec": ""} for n in given if n.lower() not in (x["name"].lower() for x in cast)]
+    names = [c["name"] for c in cast]
+    places = [{"name": text(p.get("name"), 80), "spec": text(p.get("spec"), 400)} for p in plan.get("places") or [] if isinstance(p, dict) and text(p.get("name"), 80)]
+    looks = []
+    for lk in plan.get("looks") or []:
+        who, name = str((lk or {}).get("cast") or ""), re.sub(r"[^a-z0-9_ -]", "", str((lk or {}).get("name") or "").lower()).strip()[:32]
+        if who in names and name and text(lk.get("spec"), 500) and (who, name) not in ((x["cast"], x["name"]) for x in looks):
+            looks.append({"cast": who, "name": name, "spec": text(lk.get("spec"), 500)})
+    faults = []
+    if not text(plan.get("look")):
+        faults.append("The plan has no look.")
+    if not places:
+        faults.append("The plan has no places.")
+    scenes = []
+    for s, sc in enumerate(plan.get("scenes") or []):
+        if not isinstance(sc, dict):
+            continue
+        at = next((i for i, p in enumerate(places) if p["name"].lower() == str(sc.get("place") or "").lower()), None)
+        if at is None:
+            faults.append(f"Scene {s + 1} is set in a place the plan does not have.")
+            continue
+        asked = [x for x in sc.get("shots") or [] if isinstance(x, dict)]
+        total = sum(min(CHAIN_ACTIONS * SHOT_MAX, max(SHOT_MIN, int(x.get("seconds") or SHOT_TARGET))) for x in asked)
+        shots = clean_shots({"shots": asked}, len(asked), total, names, action_limit=600, chain=True) if asked else None
+        if not shots or len(shots) != len(asked):
+            faults.append(f"Scene {s + 1}: every Shot needs a first frame (start) and an action.")
+            continue
+        for shot, said in zip(shots, asked):
+            wears = said.get("wears")
+            wears = {n: str(wears).lower() for n in shot["cast"]} if isinstance(wears, str) else {str(k): str(v).lower() for k, v in (wears or {}).items()}
+            wears = {n: w for n, w in wears.items() if (n, w) in ((x["cast"], x["name"]) for x in looks)}
+            if wears:
+                shot["wears"] = wears
+        faults += [f"Scene {s + 1}, {f}" for f in plan_faults([], shots, cast)]
+        scenes.append({"title": text(sc.get("title"), 80) or f"Scene {s + 1}", "summary": text(sc.get("summary"), 400), "place": at,
+                       "light": text(sc.get("light"), 200), "seconds": sum(x["seconds"] for x in shots), "shots": shots})
+    if not scenes and not faults:
+        faults.append("The plan has no scenes.")
+    if plan.get("wardrobe") != "free":
+        faults += wardrobe_faults(looks, scenes)
+    if faults:
+        raise Refused(400, " ".join(faults)[:1500])
+    return {"title": text(plan.get("title"), 80) or "Untitled film", "logline": text(plan.get("logline"), 300), "look": text(plan.get("look"), 400),
+            "cast": cast[:8], "places": places, "looks": looks, "scenes": scenes}
+
+
+def wardrobe_faults(looks, scenes):
+    """Where a character goes back to an earlier look: the looks are in story order, so each Shot shows the same look as
+    the Shot before with that character, or a later one."""
+    order = {(lk["cast"], lk["name"]): i for i, lk in enumerate(looks)}
+    last, faults = {}, []
+    for s, sc in enumerate(scenes):
+        for n, shot in enumerate(sc["shots"]):
+            for who, look in (shot.get("wears") or {}).items():
+                if who in last and order[(who, look)] < order[(who, last[who])]:
+                    faults.append(f"Scene {s + 1}, Shot {n + 1}: {who} is {look} again after being {last[who]}. "
+                                  "A look comes back only when the plan says the wardrobe is free.")
+                last[who] = look
+    return faults
+
+
 CAUSE_WORDS = re.compile(r"\b(?:causing|which (?:makes|causes|sets off|triggers)|so that|triggering)\b", re.I)
 STILL_WORDS = re.compile(r"\b(?:holds? (?:perfectly |very )?still|stands? (?:perfectly )?(?:still|motionless)|remains? (?:still|motionless|frozen|in place|unmoving)|"
                          r"stays? (?:still|frozen)|hold(?:s|ing) the pose)\b", re.I)

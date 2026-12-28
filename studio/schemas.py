@@ -122,6 +122,9 @@ class FilmReq(BaseModel):
     sound: bool = True  # a Film whose video Model is silent gets sound mixed from layers (MMAudio): effects for each Shot, ambience for each scene
     collections: list[str] = []  # Collections every Generation of the Film goes into
     script: bool = False  # wait once the Outline is written, for the Creator to read, change and approve it before anything is drawn
+    plan: dict | None = None  # the Outline, written by the Creator instead of the planner: the look, the cast, the places, each character's looks, and every Shot with the look it shows (docs/api.md)
+    lora: str = ""  # a LoRA for every picture the Film's own image Model draws: who a character is (a file in model storage's loras folder)
+    lora_strength: float | None = None
     speech: bool = False  # the planner may give a Shot a line to say; such a Shot is filmed by the talking Model (MiniMax H3), with lip sync
     voice: str = ""  # with speech: how the voices sound, in a few words ("warm, low and soft"); every line is spoken that way
     place: str | None = None  # where the Film's pictures and clips are made: "mac" or "rented"; left out, where the switch says.

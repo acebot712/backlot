@@ -32,7 +32,7 @@ from .errors import Refused
 from .extend import extend_params, unavailable
 from . import jobs as queue_
 from .jobs import cancel, drop_waiting, enqueue, jobs, on_ended
-from .outline import CHAIN_ACTIONS, MAX_SECONDS, MIN_SECONDS, SHOT_MAX, SHOT_MIN, actions, asked_for, chains, shot_faults
+from .outline import CHAIN_ACTIONS, MAX_SECONDS, MIN_SECONDS, SHOT_MAX, SHOT_MIN, actions, asked_for, chains, given_plan, shot_faults
 from .presets import check_video_settings, pictured
 from .settings import IMAGE_DIR, STATE_FILE, VIDEO_DIR
 from .storage import write_json
@@ -297,13 +297,17 @@ def step_list(film):
     for i, pl in enumerate(o["places"]):
         if not given_place(film, i):
             steps.append({"key": f"place:{i}", "kind": "place", "phase": "draw", "deps": [], "group": "Cast and places", "label": pl["name"], "i": i})
+    for k, lk in enumerate(o.get("looks") or []):  # a picture of each look a character passes through (outline.given_plan)
+        steps.append({"key": f"look:{k}", "kind": "look", "phase": "draw", "deps": [], "group": "Cast and places",
+                      "label": f"{lk['cast']}, {lk['name']}", "i": k})
     names = [c["name"] for c in o["cast"]]
     videos = []
     for s, sc in enumerate(o["scenes"]):
         for n, shot in enumerate(sc["shots"]):
             at, group = f"{s}.{n}", f"Scene {s + 1}: {sc['title']}"
             deps = ([] if given_place(film, sc["place"]) else [f"place:{sc['place']}"]) + [
-                f"cast:{names.index(x)}" for x in shot["cast"] if x not in film["given"]]
+                f"look:{look_at(film, shot, x)}" if look_at(film, shot, x) is not None else f"cast:{names.index(x)}"
+                for x in shot["cast"] if x not in film["given"] or look_at(film, shot, x) is not None]
             if over:  # FLUX Klein lays the frame out from the cast and place pictures, then the Film's own Model redraws it
                 steps.append({"key": f"layout:{at}", "kind": "layout", "phase": "draw", "deps": deps, "group": group,
                               "label": f"Shot {n + 1} first frame, layout by FLUX Klein", "s": s, "n": n})
@@ -375,9 +379,24 @@ def place_image(film, i):
     return given_place(film, i) or image_of(film, f"place:{i}")
 
 
-def cast_images(film, names):
+def look_at(film, shot, name):
+    """Which of the Film's looks this Shot shows this character in (its number), or None: the character's own picture."""
+    want = ((shot or {}).get("wears") or {}).get(name)
+    return next((k for k, lk in enumerate(film["outline"].get("looks") or []) if (lk["cast"], lk["name"]) == (name, want)), None)
+
+
+def cast_images(film, names, shot=None):
+    """The picture each character is drawn from: in a Shot that says what they wear, the picture of that look."""
     index = [c["name"] for c in film["outline"]["cast"]]
-    return [film["given"].get(n) or image_of(film, f"cast:{index.index(n)}") for n in names]
+    pick = lambda n: look_at(film, shot, n)
+    return [image_of(film, f"look:{pick(n)}") if pick(n) is not None else film["given"].get(n) or image_of(film, f"cast:{index.index(n)}")
+            for n in names]
+
+
+def look_prompt(film, look):
+    """A character in one look, alone and at rest, lit evenly: what every Shot that shows the look is drawn from."""
+    return (f"{look['spec'].rstrip(' .')}. One person, standing, facing the camera, arms relaxed at the sides, seen from head to "
+            "knees, in front of a plain light grey wall, in even soft light. Photograph.")
 
 
 def picture_model(film):
@@ -421,7 +440,8 @@ def anchor(sc, n):
     # the same people, or more: a Shot of one person in a two-person scene is drawn from the frame that has both. Drawn
     # afresh from the place and that one person, with a caption that names the other, it showed the one person twice
     # (a real run, 2026-12-25)
-    return next((m for m in range(n) if cast and cast <= set(shots[m]["cast"])), None)
+    # and in the same look: a frame drawn from one where she is dressed would dress her again
+    return next((m for m in range(n) if cast and cast <= set(shots[m]["cast"]) and shots[m].get("wears") == shots[n].get("wears")), None)
 
 
 def reads_step(film, sc, shot, kind, at):
@@ -430,7 +450,7 @@ def reads_step(film, sc, shot, kind, at):
     "layout" step puts the first into the place, alone, and its first frame then adds the second beside them.
     A third character and beyond are drawn from their descriptions alone. The last frame is the first one, changed."""
     o, cast = film["outline"], cast_of(film, shot["cast"])
-    pictures = cast_images(film, shot["cast"])
+    pictures = cast_images(film, shot["cast"], shot)
     place = place_image(film, sc["place"])
     # a reader that is not the Film's own Model is told the look to keep: the pictures show it, the words confirm it
     draws = (models.MODELS.get(picture_model(film), {}).get("can") or {}).get("draws")
@@ -490,6 +510,8 @@ def queue_step(film, st, workflow):
         if over:  # likeness: the cast's pictures, which a Model that can follow pictures is held to (flux.likeness_ready)
             params.update(over=over, strength=strength or (st.get("s") is not None and o["scenes"][st["s"]]["shots"][st["n"]].get("redraw"))
                           or redraw_strength(film), likeness=list(likeness))
+        if model != "flux" and set_.get("lora"):  # the Film's own LoRA (who a character is), on every picture its Model draws
+            params.update(lora=set_["lora"], lora_strength=set_.get("lora_strength") or 1.0)
         changes = []
         if model != "flux":  # the same check as a single image (POST /api/image)
             params, changes = models.admit("image", params)
@@ -497,6 +519,8 @@ def queue_step(film, st, workflow):
 
     if kind == "castlayout" or (kind == "cast" and picture_model(film) == "flux"):
         return image(cast_prompt(film, o["cast"][st["i"]]), [], "3:4", "fast")
+    if kind == "look":
+        return image(look_prompt(film, o["looks"][st["i"]]), [], "3:4", "fast", picture_model(film))
     if kind == "cast":
         return image(cast_prompt(film, o["cast"][st["i"]]), [], "3:4", "fast", picture_model(film),
                      image_of(film, f"castlayout:{st['i']}"), CAST_REDRAW)
@@ -530,17 +554,17 @@ def queue_step(film, st, workflow):
         return image(prompt, [], set_["size"], "draft", reader(picture_model(film)), reads=pictures, read_as=read_as)
     over = redraw_strength(film) > 0  # then FLUX Klein's frame is the layout, and the Film's own Model redraws it
     if kind == ("layout" if over else "start"):
-        return image(start_prompt(film, sc, shot), cast_images(film, shot["cast"]) + [place_image(film, sc["place"])],
+        return image(start_prompt(film, sc, shot), cast_images(film, shot["cast"], shot) + [place_image(film, sc["place"])],
                      set_["size"], "draft")
     if kind == ("endlayout" if over else "end"):
-        return image(end_prompt(film, sc, shot), [image_of(film, f"start:{at}")] + cast_images(film, shot["cast"]),
+        return image(end_prompt(film, sc, shot), [image_of(film, f"start:{at}")] + cast_images(film, shot["cast"], shot),
                      set_["size"], "draft")
     if kind == "start":
         return image(over_prompt(film, sc, shot, shot["start"]), [], set_["size"], "fast", picture_model(film), image_of(film, f"layout:{at}"),
-                     likeness=cast_images(film, shot["cast"]))
+                     likeness=cast_images(film, shot["cast"], shot))
     if kind == "end":
         return image(over_prompt(film, sc, shot, shot["end"]), [], set_["size"], "fast", picture_model(film), image_of(film, f"endlayout:{at}"),
-                     likeness=cast_images(film, shot["cast"]))
+                     likeness=cast_images(film, shot["cast"], shot))
     if kind == "video" and spoken(film, shot):  # a line: the talking Model, shown this Shot's first frame as its look
         prompt = talk_prompt(film, shot)
         params = {"prompt": prompt, "size": set_["size"], "res": set_["res"], "fps": 24, "quality": set_["quality"],
@@ -777,16 +801,26 @@ def check_start(prompt, settings):
         queue_.check_place("video", {"place": settings["place"], "model": model})
 
 
-def create(prompt, settings, name="", collections=None):
+def create(prompt, settings, name="", collections=None, plan=None):
     """Start a Film: its Outline is written first, at the front of the queue. Refuses a Film that cannot be made
-    (check_start)."""
+    (check_start). plan: the Outline, written by the Creator (outline.given_plan); nothing is planned then."""
     check_start(prompt, settings)
+    given = [e["name"] for e in mentioned(prompt) if e["kind"] in ("character", "prop")]
+    written = given_plan(plan, given) if plan else None
     now = time.time()
     film = {"id": uuid.uuid4().hex, "name": name.strip()[:120], "prompt": prompt.strip(), "created": now, "updated": now,
             "status": "planning", "error": "", "settings": settings, "approved": False, "outline": None, "brief": None,
             "given": {e["name"]: e["image"] for e in mentioned(prompt) if e["kind"] in ("character", "prop")},
             "given_places": {e["name"]: e["image"] for e in mentioned(prompt) if e["kind"] == "location"}, "steps": {}, "video": None,
             "collections": library.collection_names(collections or [])}  # every Generation the Film makes is filed in them
+    if written:
+        if not takes_end(film):
+            for sc in written["scenes"]:
+                for shot in sc["shots"]:
+                    shot["end"] = ""
+        film.update(outline=written, name=film["name"] or written["title"], status="script" if waits_at_script(film) else "drawing")
+        film["settings"]["seconds"] = sum(sc["seconds"] for sc in written["scenes"])
+        film["steps"]["outline"] = {"tries": 1, "job": None, "file": "outline"}
     with flock:
         films[film["id"]] = film
     advance(film)

@@ -210,6 +210,10 @@ def reads_graph(p, seed, prompt, names):
         "108": {"class_type": "VAEDecode", "inputs": {"samples": ["107", 0], "vae": ["103", 0]}},
         "9": {"class_type": "SaveImage", "inputs": {"images": ["108", 0], "filename_prefix": "studio"}},
     }
+    if p.get("lora"):  # the request's own LoRA (who she is), under the one that reads the pictures
+        g["lora"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["l", 0], "lora_name": p["lora"],
+                                                                      "strength_model": float(p.get("lora_strength") or 1.0)}}
+        g["p"]["inputs"]["model"] = ["lora", 0]
     if two:
         g["r1"] = {"class_type": "LoadImage", "inputs": {"image": names[1]}}
         g["e1"] = {"class_type": "VAEEncode", "inputs": {"pixels": ["r1", 0], "vae": ["103", 0]}}

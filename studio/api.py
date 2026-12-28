@@ -127,8 +127,9 @@ def create_film(r: FilmReq):
     """Start a Film from one prompt: Outline, cast and places, Storyboard, then (once approved) video and the join."""
     settings = {"seconds": r.seconds, "size": r.size, "res": r.res, "fps": r.fps, "quality": r.quality,
                 "video_model": r.video_model, "image_model": r.image_model, "redraw": r.redraw, "auto": r.auto, "sound": r.sound, "script": r.script,
-                **({"place": r.place} if r.place else {}), **({"speech": True, "voice": r.voice} if r.speech else {})}
-    return films.film_view(films.create(r.prompt, settings, r.name, r.collections))
+                **({"place": r.place} if r.place else {}), **({"speech": True, "voice": r.voice} if r.speech else {}),
+                **({"lora": r.lora, "lora_strength": r.lora_strength or 1.0} if r.lora else {})}
+    return films.film_view(films.create(r.prompt, settings, r.name, r.collections, r.plan))
 
 
 @app.get("/api/films")
