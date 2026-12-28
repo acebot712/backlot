@@ -6,14 +6,19 @@
 #     setup/rented_gcloud.sh <project> <zone> <image-family>
 #
 # It says what it will do and what that costs, and asks first. What it does:
-#   1. makes a storage bucket in your project, closed to the public, and copies into it the model files ComfyUI loads,
-#      from this Mac's model storage. No picture and no prompt ever goes there. This is the one thing that stays at
-#      Google Cloud, and the only standing cost: storage for those files;
+#   1. makes a storage bucket in your project, closed to the public, and puts into it the model files ComfyUI loads.
+#      A file with a public source (setup/sources.py) is fetched inside Google Cloud, at its speed, by a small helper
+#      machine with no graphics card, which exists for those minutes and deletes itself; the rest (the fine-tunes from
+#      Civitai, FLUX Klein's files, a Character's own LoRAs) are copied from this Mac's model storage. No picture and
+#      no prompt ever goes there. The bucket is the one thing that stays at Google Cloud, and the only standing cost;
 #   2. makes an SSH key for Backlot alone, in the Library (.rented/id_ed25519);
 #   3. writes rented.json beside config.json, which says what machine to create when you switch.
 # Run it again to carry on after a stop, or after adding a Model: files already in the bucket are skipped.
 #
 # To be rid of it all: gcloud storage rm -r gs://<the bucket>   and delete rented.json.
+#
+# To put in only what some Models need, name them: BACKLOT_ONLY="fineporn dasiwa" setup/rented_gcloud.sh ...
+# (their ids as GET /api/kernel/options lists them). Run it again later with more, or with none for everything.
 #
 # Other choices, as environment variables: BACKLOT_BUCKET, BACKLOT_MACHINE (the machine's name), BACKLOT_MACHINE_TYPE,
 # BACKLOT_DISK_GB, BACKLOT_MAX_HOURS (Google Cloud deletes a machine after this long whatever happens),
@@ -44,27 +49,30 @@ keep="$library/.rented"
 key="$keep/id_ed25519"
 mkdir -p "$keep"
 
-# The model files ComfyUI loads, each as <folder>/<name> under model storage, for the ones that are on this Mac
+# The model files the bucket should hold, each as <folder>/<name> under model storage, for the ones on this Mac:
+# those with a public source are fetched inside Google Cloud, the rest are copied from here
 list="$keep/files.txt"
-"$uv" run --quiet python - "$models" > "$list" <<'PY'
+fetch="$keep/fetch.tsv"
+"$uv" run --quiet python - "$models" "$list" "$fetch" ${BACKLOT_ONLY:-} <<'PY'
 import sys
 from pathlib import Path
-import comfyui
-from model_files import FILES, KREA2_EDIT_LORA, LIKENESS_FILES
-root, seen = Path(sys.argv[1]), []
-want = [(f, name) for files in FILES.values() for kind, name in files for f in comfyui.MODEL_FOLDERS[kind]]
-want += list(LIKENESS_FILES) + [("loras", KREA2_EDIT_LORA)]
-for folder, name in want:
-    rel = f"{folder}/{name}"
-    if (root / rel).is_file() and rel not in seen:
-        seen.append(rel)
-print("\n".join(seen))
+sys.path.insert(0, "setup")
+import sources
+models, mine, theirs, only = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
+there, here = sources.split(sources.wanted(models, only))
+Path(mine).write_text("".join(r + "\n" for r in here))
+Path(theirs).write_text("".join(f"{r}\t{u}\n" for r, u in there))
 PY
-size=$(cd "$models" && tr '\n' '\0' < "$list" | xargs -0 du -ck 2>/dev/null | tail -1 | awk '{printf "%.0f", $1 / 1048576}')
+gb() { (cd "$models" && tr '\n' '\0' | xargs -0 du -ck 2>/dev/null | tail -1 | awk '{printf "%.0f", $1 / 1048576}'); }
+size=$(gb < "$list")
+fetched=$(cut -f1 "$fetch" | gb)
+helper=${BACKLOT_HELPER:-backlot-fill}
 
 say "This sets up the rented machine for Backlot in project $project. It creates no machine and leaves nothing running."
-say "  now      a storage bucket, gs://$bucket in $region, closed to the public, with $(wc -l < "$list" | tr -d ' ') model"
-say "           files from $models, about $size GB. No picture and no prompt ever goes there."
+say "  now      a storage bucket, gs://$bucket in $region, closed to the public. No picture and no prompt ever goes there."
+say "           $(wc -l < "$fetch" | tr -d ' ') model files, about $fetched GB, are fetched inside Google Cloud from their public sources by a small"
+say "           helper machine with no graphics card (a few cents an hour), which deletes itself when it is done."
+say "           $(wc -l < "$list" | tr -d ' ') model files, about $size GB, are copied from $models: the long part."
 say "  cost     storage for those files, a few dollars a month at Google Cloud's standard rate (check it there)."
 say "           That is the only thing you pay for while you are not using the machine."
 say "  later    when you switch to it in Backlot's page: one machine ($type, image $family, a $disk GB disk)"
@@ -81,11 +89,39 @@ else
     --uniform-bucket-level-access --public-access-prevention
 fi
 
-say "Copying the model files (about $size GB). This is the long part; run the script again if it stops."
+if [ -s "$fetch" ]; then
+  say "Starting the helper machine $helper, which fetches about $fetched GB into the bucket while this Mac copies its part."
+  gcloud storage rm "gs://$bucket/setup/fill.done" --project "$project" >/dev/null 2>&1 || true
+  gcloud storage cp "$fetch" "gs://$bucket/setup/fetch.tsv" --project "$project"
+  gcloud compute instances describe "$helper" --project "$project" --zone "$zone" >/dev/null 2>&1 || \
+    gcloud compute instances create "$helper" --project "$project" --zone "$zone" --machine-type e2-standard-2 \
+      --image-family debian-12 --image-project debian-cloud --boot-disk-size 20GB --scopes storage-rw,compute-rw \
+      --max-run-duration 3h --instance-termination-action DELETE \
+      --metadata "backlot-bucket=$bucket" --metadata-from-file startup-script=setup/rented_fill.sh
+fi
+
+say "Copying the model files from this Mac (about $size GB). This is the long part; run the script again if it stops."
 while IFS= read -r rel; do
   [ -n "$rel" ] || continue
   gcloud storage cp --no-clobber "$models/$rel" "gs://$bucket/models/$rel" --project "$project"
 done < "$list"
+
+if [ -s "$fetch" ]; then
+  say "Waiting for the helper machine to finish (it deletes itself; Google Cloud deletes it after 3 hours whatever happens)."
+  for _ in $(seq 1 180); do
+    gcloud storage ls "gs://$bucket/setup/fill.done" --project "$project" >/dev/null 2>&1 && break
+    sleep 20
+  done
+  missed=$(gcloud storage cat "gs://$bucket/setup/fill.done" --project "$project" 2>/dev/null || echo "its report")
+  gcloud compute instances delete "$helper" --project "$project" --zone "$zone" --quiet >/dev/null 2>&1 || true
+  if [ -n "$(printf '%s' "$missed" | tr -d ' \n')" ]; then
+    say "The helper machine could not fetch: $missed"
+    say "Copying those from this Mac instead."
+    cut -f1 "$fetch" | while IFS= read -r rel; do
+      gcloud storage cp --no-clobber "$models/$rel" "gs://$bucket/models/$rel" --project "$project"
+    done
+  fi
+fi
 
 [ -f "$key" ] || ssh-keygen -q -t ed25519 -N "" -C backlot-rented -f "$key"
 

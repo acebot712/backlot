@@ -65,3 +65,7 @@ Chosen with the Creator the same day: Google Cloud, one A100 to begin with (the 
 - A time estimate is still this Mac's, whichever place the work runs.
 - The rule that unloads ComfyUI's models between different Models is this Mac's (48 GB, Apple silicon) and is applied to the machine too, where it only costs a reload.
 - LTX-2.5, every Extend, Add sound and the planner run on Apple chips only.
+
+## Filling the bucket (2026-12-27)
+
+The Creator asked that setting up cost little time, since time spent setting up produces nothing. The bucket was to be filled by copying every model file from this Mac, about 150 GB over a home connection. It is now filled from two sides: a file with a public source that needs no login (`setup/sources.py`, each checked by its size against the copy here) is fetched inside Google Cloud by a small helper machine with no graphics card, which exists for those minutes and deletes itself; the rest is copied from this Mac. That is about 54 GB fetched and about 98 GB copied: the fine-tunes from Civitai and FLUX Klein's own files, which are most of the bulk, have no source a machine can fetch without the Creator's logins. Naming the Models wanted (`BACKLOT_ONLY`) cuts it further: FinePorn and DaSiWa alone are about 10 GB fetched and 53 GB copied. Filling the bucket rents no graphics machine. Not yet run.
