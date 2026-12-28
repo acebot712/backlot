@@ -90,6 +90,12 @@ def run():
     places._state.update(kept)
     models.use(models.everything)
 
+    big = dict(CLIP, res="480p")
+    results.append(check("lanes: DaSiWa makes a larger clip only when the Job runs on the rented machine",
+                         models.admit("video", dict(big, place="rented"))[0]["res"] == "480p"
+                         and refusal(lambda: models.admit("video", dict(big))).endswith("at 320p.")
+                         and refusal(lambda: models.admit("video", dict(big, place="mac"))).endswith("at 320p.")))
+
     # ---- the queue picks by lane
     def put(jid, kind, p, created):
         jobs.jobs[jid] = {"id": jid, "type": kind, "params": p, "status": "queued", "created": created, "seed": 1, "progress": 0.0, "stage": "Queued"}

@@ -713,7 +713,7 @@ def check_start(prompt, settings):
     # The Model is asked now about a clip like the Film's Shots (a start frame, this size) and about the Creator's own
     # words; each Shot's video is asked again when it is queued, with the prompt the planner wrote for it (queue_step).
     models.admit("video", {"model": model, "res": settings.get("res"), "seconds": str(MIN_SECONDS), "image": "storyboard",
-                           "prompt": prompt})
+                           "prompt": prompt, **({"place": settings["place"]} if settings.get("place") else {})})
     models.require("outline")  # a Film is planned by the planner and drawn by FLUX Klein: said now, not hours in
     models.require("image")
     if (settings.get("image_model") or "flux") != "flux":  # the Model for the cast and place pictures: known, here, and given these words

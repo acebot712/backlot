@@ -103,6 +103,10 @@ MODELS = {
 }
 # adults_only (on a record): an unfiltered Model that can run where its negative prompt is not read, so nothing in the
 # graph keeps its characters adult. Such a Model is never given a prompt with one of these words (refused_word).
+# The sizes a video Model also makes when its Job runs on the rented machine (a request's "place": "rented"). On this
+# Mac's 48 GB DaSiWa's two experts leave room for the Draft size only; a 40 GB graphics card has room for more.
+RENTED_SIZES = {"dasiwa": ["480p", "720p"]}
+
 REFUSED_WORDS = ("loli", "lolicon", "shota", "shotacon", "child", "children", "toddler", "aged down", "kid", "kids", "minor",
                  "underage", "preteen", "young girl", "young boy", "little girl", "little boy", "schoolgirl", "schoolboy",
                  "elementary school", "middle school", "kindergarten", "infant")
@@ -573,8 +577,9 @@ def _admit_video(p):
         seconds = 0.0 if p.get("seconds", "auto") == "auto" else float(p["seconds"])
     except (TypeError, ValueError):
         seconds = 0.0  # not a number: the caller's own check says so
-    if (p.get("res") or "720p") not in can["sizes"] or seconds > can["max_seconds"]:
-        raise Refused(400, f"{name} makes clips of up to {can['max_seconds']} seconds, at {' or '.join(can['sizes'])}.")
+    sizes = can["sizes"] + (RENTED_SIZES.get(model, []) if p.get("place") == "rented" else [])
+    if (p.get("res") or "720p") not in sizes or seconds > can["max_seconds"]:
+        raise Refused(400, f"{name} makes clips of up to {can['max_seconds']} seconds, at {' or '.join(sizes)}.")
     rates = can["fps"]
     if len(rates) == 1:  # a Model with one frame rate makes its clips at it whatever is asked, so that is what is stored
         p["fps"] = rates[0]
