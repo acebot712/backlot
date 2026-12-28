@@ -76,7 +76,7 @@ class Machine:
         """One more machine like this one, the nth beside it (1, 2, ...): its own name, its own local port and its own
         host key, and nothing else different."""
         m = copy.copy(self)
-        m.cfg, m.port, m.tag, m.tunnel, m.ip = dict(self.cfg, seat=n), self.port + n, f"-{n + 1}", None, None
+        m.cfg, m.port, m.tag, m.tunnel, m.ip, m.made_in = dict(self.cfg, seat=n), self.port + n, f"-{n + 1}", None, None, None
         return m
 
     # ---- the provider's part
@@ -225,6 +225,20 @@ class GoogleCloud(Machine):
     that many hours whatever happens, and the machine turns itself off when nothing has been connected for 30 minutes
     (setup/rented_boot.sh, which it runs as it starts)."""
     wait_up = 1500  # a new machine installs its drivers and unpacks ComfyUI before it answers; the first one ever builds it
+    NONE_FREE = ("STOCKOUT", "does not have enough resources", "Quota", "QUOTA")  # what Google Cloud says when a zone will not give one
+    made_in = None  # the zone this machine was made in, when it is not the first of zones()
+
+    @property
+    def zone(self):
+        return self.made_in or self.cfg["zone"]
+
+    def zones(self):
+        """The zones this machine may be made in, in order: the one rented.json names, and for a further machine the
+        others it lists ("zones"). On the first night one zone had no A100 free for half an hour, and a second machine
+        was refused twice while other regions had them. The first machine stays in its own zone, where the bucket is:
+        a machine elsewhere pays Google Cloud to copy its Models across regions, a dollar or so each time it starts."""
+        more = [z for z in self.cfg.get("zones") or [] if z != self.cfg["zone"]]
+        return [self.cfg["zone"]] + (more if self.tag else [])
 
     def tool(self, *words, timeout=180, fine=()):
         """Run the Creator's own gcloud, under his sign-in. fine: what Google Cloud may say that is not a fault."""
@@ -238,7 +252,7 @@ class GoogleCloud(Machine):
         return done.stdout
 
     def instances(self, verb, *words, **how):
-        return self.tool("compute", "instances", verb, self.cfg["instance"] + self.tag, "--zone", self.cfg["zone"], *words, **how)
+        return self.tool("compute", "instances", verb, self.cfg["instance"] + self.tag, "--zone", self.zone, *words, **how)
 
     def seen(self):
         out = self.instances("describe", "--format=json", fine=("was not found",))
@@ -264,20 +278,36 @@ class GoogleCloud(Machine):
         (KEEP_DIR / ("known_hosts" + self.tag)).unlink(missing_ok=True)  # a new machine has a new host key
         keys = KEEP_DIR / "ssh-keys.txt"
         keys.write_text(f"{c.get('user') or 'backlot'}:{Path(str(c['key']) + '.pub').read_text().strip()}\n")
-        self.instances("create", "--machine-type", c["machine_type"], "--image-family", c["image_family"],
-                       "--image-project", c["image_project"], "--boot-disk-size", f"{int(c['disk_gb'])}GB",
-                       "--boot-disk-type", "pd-ssd", "--maintenance-policy", "TERMINATE", "--scopes", "storage-rw",
-                       "--metadata", f"install-nvidia-driver=True,backlot-bucket={c['bucket']}",
-                       "--metadata-from-file", f"startup-script={BOOT_SCRIPT},ssh-keys={keys}",
-                       "--max-run-duration", f"{int(c.get('max_hours') or 8)}h", "--instance-termination-action", "DELETE",
-                       "--labels", "purpose=backlot-comfyui,temporary=true", timeout=600)
+        refused = None
+        for zone in self.zones():  # the next zone when this one has none free
+            self.made_in = zone
+            try:
+                self.instances("create", "--machine-type", c["machine_type"], "--image-family", c["image_family"],
+                               "--image-project", c["image_project"], "--boot-disk-size", f"{int(c['disk_gb'])}GB",
+                               "--boot-disk-type", "pd-ssd", "--maintenance-policy", "TERMINATE", "--scopes", "storage-rw",
+                               "--metadata", f"install-nvidia-driver=True,backlot-bucket={c['bucket']}",
+                               "--metadata-from-file", f"startup-script={BOOT_SCRIPT},ssh-keys={keys}",
+                               "--max-run-duration", f"{int(c.get('max_hours') or 8)}h", "--instance-termination-action", "DELETE",
+                               "--labels", "purpose=backlot-comfyui,temporary=true", timeout=600)
+                return
+            except RuntimeError as e:
+                if not any(w in str(e) for w in self.NONE_FREE):
+                    raise
+                refused = e
+        self.made_in = None
+        raise refused
 
     def turn_off(self):
         """Delete the machine and its disk. Nothing is kept of it."""
         self.ip = None
         self.instances("delete", "--delete-disks", "all", fine=("was not found",), timeout=600)
 
-    clear = turn_off  # also what removes a machine found left over when Backlot starts
+    def clear(self):
+        """Remove a machine found left over when Backlot starts, in whichever zone it was made."""
+        for zone in self.zones():
+            self.made_in = zone
+            self.turn_off()
+        self.made_in = None
 
     def address(self):
         if not getattr(self, "ip", None):

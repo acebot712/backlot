@@ -56,6 +56,35 @@ def run():
     cloud.seen()
     r.append(check("fleet: at Google Cloud a further machine is asked for by its own name", "box-3" in said[0], str(said)))
 
+    key = tmp / "id"
+    Path(str(key) + ".pub").write_text("ssh-ed25519 AAAA test")
+    cfg = {"project": "p", "zone": "west-b", "zones": ["west-b", "east-a", "south-c"], "instance": "box", "machine_type": "m", "image_family": "f",
+           "image_project": "ip", "disk_gb": 10, "bucket": "b", "key": str(key)}
+    first, more, asked = places.GoogleCloud(cfg), places.GoogleCloud(cfg).another(1), []
+
+    def tool(*words, **how):
+        zone = words[words.index("--zone") + 1]
+        asked.append((words[2], zone))
+        if words[2] == "create" and zone != "south-c":
+            raise RuntimeError("Google Cloud said: sub-state:STOCKOUT, resource type:compute")
+        return None
+    first.tool = more.tool = tool
+    more.turn_on()
+    r.append(check("fleet: a further machine a zone will not give is asked for in the next zone the Creator listed, and is then looked for there",
+                   [z for v, z in asked if v == "create"] == ["west-b", "east-a", "south-c"] and more.zone == "south-c", str(asked)))
+    asked.clear()
+    stopped = ""
+    try:
+        first.turn_on()
+    except RuntimeError as e:
+        stopped = str(e)
+    r.append(check("fleet: the first machine stays in its own zone, where its Models are kept",
+                   [z for v, z in asked if v == "create"] == ["west-b"] and "STOCKOUT" in stopped and first.zone == "west-b", f"{asked} {stopped}"))
+    asked.clear()
+    more.clear()
+    r.append(check("fleet: a machine left over is removed in whichever zone it was made",
+                   [z for v, z in asked if v == "delete"] == ["west-b", "east-a", "south-c"], str(asked)))
+
     # ---- which may take a Job
     places.waiting = lambda: 0.0
     r.append(check("fleet: the first machine's worker may always take a Job, and so may this Mac's",
