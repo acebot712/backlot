@@ -183,6 +183,17 @@ def run():
     results.append(check("lanes: a machine that is gone is no longer said to be on, and what it cost is kept",
                          was is True and places.forget_gone() is True and places.status()["machine"]["on"] is False
                          and places.status()["machine"]["last"] is not None and places.forget_gone() is False))
+    places.use(stand)
+    models.use(models.everything)
+    places._state["has"] = {"diffusion_models": []}  # seen while it had nothing
+    places._looked["at"] = 0.0
+    stand.stock = lambda: {"diffusion_models": ["FinePorn_V7_FP8.safetensors"], "text_encoders": ["qwen3vl_4b_bf16.safetensors"], "vae": ["qwen_image_vae.safetensors"]}
+    models.use(places.probe(lambda key: False))
+    before = places.has("image", dict(IMAGE))
+    places.check("image", dict(IMAGE, place="rented"))
+    results.append(check("lanes: a Model put where the machines get their files while one is on is found when a Job asks for it",
+                         before is False and places.has("image", dict(IMAGE)) is True))
+    models.use(models.everything)
     return results
 
 

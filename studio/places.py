@@ -420,6 +420,29 @@ def check(kind, params):
         raise Refused(400, ASKED_NOT_SET_UP)
     if place == RENTED and not far_work(kind, params):
         raise Refused(400, MAC_ONLY)
+    if place == RENTED:
+        restock(kind, params)
+
+
+_looked = {"at": 0.0}
+
+
+def restock(kind, params):
+    """Ask again what the machines can have when a Job for them needs a Model they were not seen to have: files put
+    where they are kept (the bucket) while a machine is on were not known until it had been turned off and on again.
+    At most once a minute."""
+    with at(RENTED):
+        if _state["has"] is None or models.missing(kind, params or {}) is None or time.time() - _looked["at"] < 60:
+            return
+    _looked["at"] = time.time()
+    try:
+        stock = machine().stock()
+    except Exception:
+        return
+    if stock is not None:
+        with _lock:
+            _state["has"] = stock
+            _save()
 
 
 def has(kind, params=None):
