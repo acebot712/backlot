@@ -195,7 +195,7 @@ curl -s -X POST http://127.0.0.1:8765/api/kernel/animate -H 'content-type: appli
 - One Job makes at most 5 seconds. Following a longer video part by part is not built yet.
 - The words are held to the adults-only rule like any Job's. Words cannot say who is in a video: that the person in it is an adult, and that you may use it, is yours to know before you upload it.
 - Wan Animate 2 is not part of setup. It needs `wan_animate_2_distill_int8_convrot.safetensors` in model storage's `diffusion_models` folder and `clip_vision_h.safetensors` in `clip_vision` (both from Comfy-Org/Wan-Animate-2 on Hugging Face), beside Wan 2.2's text encoder and VAE. `GET /api/kernel/options` says under `animate` whether it is installed, its sizes and its limits.
-- Not yet run on the real model: how long it takes and how much memory it needs on this Mac are not known.
+- It is slow on this Mac. The one real run so far (2026-12-27) made 2 seconds at `320p` in 26 minutes, with the Mac deep in swap; a 5 second clip at `480p` is expected to take hours until that is understood. Ask `POST /api/kernel/estimate` with kind `animate` before queuing one.
 
 ## An edit of a finished image
 

@@ -11,8 +11,11 @@ for, fitted to the clip's size and set to 16 frames a second with ffmpeg before 
 clip answers a frame of the movement. The clip itself is silent: it is given the sound of the part of the video it
 followed, so a dance stays on its beat, or a silent track when that is not wanted.
 
-Never run on a real model yet (2026-12-27): the graph follows Comfy-Org's own distilled workflow, and the time it takes
-is a guess.
+Run once on the real model (2026-12-27, a 48 GB M5 Pro): a 2 s clip at 320x576 from two drawn pictures took 1580 s, about
+310 s of it loading and about 130 s for each of the ten steps, while the Mac had 32 GB in swap. The character, her
+clothes and the place in the words all held, and the movement was followed closely. That is far slower than its size
+explains, so memory is the suspect; where the video's own run is kept between steps (WanAnimate2Cache, "cpu" here, "gpu"
+in Comfy-Org's workflow) has not been compared.
 """
 import subprocess
 
@@ -40,14 +43,14 @@ def frames_for(seconds):
 
 
 def guess(p):
-    """A starting guess in seconds, until this Mac has finished one: loading, then ten steps over the frames. Never
-    timed; MiniMax H3's figures at the same size stand in, and finished runs correct it (learns)."""
+    """A starting guess in seconds, until this Mac has finished some: loading, then ten steps over the frames, scaled
+    from the one real run (see above), which was slow. Finished runs correct it (learns)."""
     try:
         w, h = video_dims(p)
         n = frames_for(p.get("seconds") or MAX_SECONDS)
     except (KeyError, TypeError, ValueError):
         w, h, n = 480, 864, 81
-    return 280 + 900 * (w * h * n) / (480 * 864 * 81)
+    return 310 + 1270 * (w * h * n) / (320 * 576 * 33)
 
 
 def unavailable():

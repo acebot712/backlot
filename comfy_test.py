@@ -252,6 +252,11 @@ def run():
                          loaded["comfyui_url"] == "http://127.0.0.1:8191" and fresh["comfyui_url"] == "" and fresh["comfyui_port"] == 8190,
                          f"{loaded['comfyui_url']!r} {fresh['comfyui_url']!r}"))
     fake.server.should_exit = True
+    seen = {"outputs": {"drive": {"images": [{"filename": "studio_ref_1.mp4", "subfolder": "", "type": "input"}]},
+                        "save": {"images": [{"filename": "studio_1_00001_.mp4", "subfolder": "animate", "type": "output"}]}}}
+    results.append(check("comfy: the video a graph was given, which its loader reports as a preview, is never taken for what it made",
+                         comfy.made(seen, ".mp4")["filename"] == "studio_1_00001_.mp4"
+                         and comfy.made({"outputs": {"drive": seen["outputs"]["drive"]}}, ".mp4") is None))
     return results
 
 

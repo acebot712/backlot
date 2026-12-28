@@ -192,11 +192,13 @@ def _used():
 
 
 def made(history, ext):
-    """The first file of this kind (".png", ".mp4") a finished graph saved, as ComfyUI names it, or None."""
+    """The first file of this kind (".png", ".mp4") a finished graph saved, as ComfyUI names it, or None. A node that
+    loads a video also reports that video, as a preview of what it was given (type "input"): that is never what was
+    made. The first real motion transfer came home as its own video of the movement before this was told apart."""
     for out in history["outputs"].values():
         for items in out.values():
             for it in items if isinstance(items, list) else []:
-                if isinstance(it, dict) and str(it.get("filename", "")).lower().endswith(ext):
+                if isinstance(it, dict) and it.get("type", "output") != "input" and str(it.get("filename", "")).lower().endswith(ext):
                     return it
     return None
 
