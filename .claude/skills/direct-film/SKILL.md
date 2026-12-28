@@ -30,6 +30,7 @@ Everything else you decide.
 - **A change of pose has an `end` too, with `"moves": true`.** Sitting down, lying down, stepping closer: the end picture is then drawn with the room and the camera kept and her position free. Without a picture at the far end the camera wanders and the room changes, however often the words say the camera is fixed. Free movement with no `end` is five seconds at most.
 - **When she moves away from the camera, move the camera.** On the bed she is small from the foot of the bed: start a new Setup closer in (the phone moved to the nightstand), behind a dissolve.
 - **Write the whole body moving, not one gesture.** "Tilts her head and smiles" gives a still figure with a moving head, which reads as slow motion. Give every Shot weight shifting, hands travelling, shoulders and hair moving, a step: "sways her hips, runs both hands up through her hair, and steps toward the camera".
+- **Give her face something to do in every Shot, and say it plainly.** A Shot keeps the face its first frame has, and a character's LoRA has one default face. Write an expression that changes within the Shot ("grins, glances down at her hands, then looks up and laughs"), and put expressions in the `start` and `end` pictures too. Mild words: "a small smile" gives a small smile; "runs her tongue along her lip" gave a cartoon.
 - **Never write "slowly".** This video Model already moves as if in slow motion. Write brisk actions, with enough in each five seconds to fill it, and set `"speed": 1.25`.
 - **No props** unless the story needs one, and then it is in the frame from the start.
 - **Light**: say it is bright enough to see the face clearly, in the look and in every scene's `light`.
@@ -47,13 +48,14 @@ Everything else you decide.
 
 ## Check the Storyboard, every frame, before filming
 
-Fetch each frame (`start_url`, `end_url`) and look at it. Each must pass all five:
+Fetch each frame (`start_url`, `end_url`) and look at it. Each must pass all six:
 
 1. The right Outfit.
 2. The framing shows the action the Shot is for (a skirt coming off needs hips in frame).
 3. The same room as its neighbours.
 4. Light that matches its neighbours.
 5. The whole face in frame, and one person only.
+6. Her face does something in this Shot: the picture's expression is the one the Shot starts or ends on, not the default stare.
 
 Redraw what fails (`POST /api/films/{id}/redraw`, one at a time) with blunter words, at most three tries; then change the Shot. Approve only when all pass.
 
