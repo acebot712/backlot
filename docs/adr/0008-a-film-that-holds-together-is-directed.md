@@ -31,3 +31,14 @@ The first long Films made from one prompt were good clips that did not make a fi
 - Where a character is (standing, on the bed) is kept right by the writer, not checked as Outfits are.
 - A Setup is a word in the Outline, not something the studio holds: frames of different Outfits are still drawn from different first pictures, and the room shifts a little between them.
 - Sound for such a Film, a face pass for wide Shots, and a dissolve in the join.
+
+## Addition, 2026-12-28: decision 7 is overturned. Cuts hold a likeness; one long take loses it
+
+Decision 7 chose a fixed camera and one continuous take per Setup as the easier way to film one person. It is the harder way with these Models, and the Creator judged the result a downgrade from the cut Film made before it.
+
+- A Shot that begins after a cut is drawn fresh from the character's LoRA, close in, so the likeness resets every few seconds and the cut hides what drifted. A long take is a run of Continuing Shots, each picture drawn by editing the one before: the face, the skin and the body drift a little at every step and nothing hides it. At knees-up in 16:9 at 720p the face is about 90 pixels wide, too few to hold.
+- The reasoning behind decision 7 was a film crew's (one camera and one take is the cheapest thing a crew can do). Here a cut costs nothing and a long take costs the likeness.
+- So a Film is made of many Shots with cuts, each from its own picture. A Continuing run is kept for what needs it: a garment coming off, in two to four Shots and one position.
+- Footage meant to look like one fixed camera and one performance is a motion transfer from a real clip, which copies the performance and draws every frame from one picture of the character.
+
+Also learned in the same takes, and written into the `direct-film` skill: an Outfit's picture must show the body the Shots will show (decision 2 said each Outfit has a picture; it did not say what the picture must show); a change of pose inside a Continuing run loses the room even with a picture at its far end, which narrows decision 9 to changes that keep her position.

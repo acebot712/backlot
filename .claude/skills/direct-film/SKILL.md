@@ -21,13 +21,17 @@ Everything else you decide.
 
 ## Write the Outline
 
-- **One place, two or three Setups.** A fixed camera (a phone on a dresser), described once in the Film's look and the place. The character comes toward it; it does not move.
-- **Outfits in story order**, each described alone and at rest. A Shot names the Outfit it shows (`wears`).
+- **Many Shots with cuts between them, each from its own picture.** This is what holds her face. A Shot that starts after a cut is drawn fresh from her LoRA and framed close, so her likeness resets every few seconds and the cut hides any drift. One long take from a fixed camera is drawn by copying picture after picture, so her face and skin drift with nothing to hide it: the Creator judged a cut Film "actually postable" and a 27 second fixed-camera take, after five storyboards, a downgrade (2026-12-28). For footage that should look like a cam, use a motion transfer (the `motion-transfer` skill), not a Film.
+- **One place, a few Setups, the camera still within each.** Describe the place once. Change Setup (angle, distance) at a cut; never write a camera move.
+- **Outfits in story order**, each described alone and at rest, **and showing the body the Shots will show.** Every later picture copies her body from the Outfit's own picture. An Outfit drawn covered (a shirt mostly closed) gives the Model nothing of hers to copy when the garment opens, and it invents a heavier, more muscular, darker body the moment skin shows; four rounds of "slender, slim arms" in the words changed nothing, and describing the Outfit as worn wide open with her torso visible fixed it at once. Same wrong result twice means the reference is wrong, not the words. A Shot names the Outfit it shows (`wears`).
 - **One action a Shot, five seconds a Shot.** No `then` unless the body is moving through several things in one take.
 - **Framing in plain words in every `start`**: "seen from the waist up, in the centre of the frame, her head near the top". Knees up or closer; no wide Shot of a face.
-- **A garment comes off in Continuing Shots**: the first has `start` and `end`, each next one `"continues": true` and its own `end`. Every `end` states the result bluntly ("Her shirt is gone. She is topless in black panties.") and ends "The camera has not moved: the same room, the same light, as bright as before."
+- **A garment comes off in Continuing Shots, two to four of them, in one position**: the first has `start` and `end`, each next one `"continues": true` and its own `end`. Every `end` states the result bluntly ("Her shirt is gone. She is topless in black panties.") and ends "The camera has not moved: the same room, the same light, as bright as before."
 - **Nothing to undo first.** A shirt worn open, a strap, a towel held. Not a tied belt, a zip, a clasp behind the back.
-- **A change of pose has an `end` too, with `"moves": true`.** Sitting down, lying down, stepping closer: the end picture is then drawn with the room and the camera kept and her position free. Without a picture at the far end the camera wanders and the room changes, however often the words say the camera is fixed. Free movement with no `end` is five seconds at most.
+- **No change of pose inside a Continuing run.** Kneeling to leaning forward, or to lying down, lost the room every time it was tried, with `"moves": true` as well: the lamp vanished, the window changed sides, her face slipped. Kneeling to lying in one Shot also warped the picture. Put a change of pose at a cut, as a new Shot with its own picture.
+- **In a picture where her hands hold a garment, say where both hands are and nothing about her arms' reach.** "Arms spread wide" beside "holding the shirt" drew four hands. Add "She has exactly two arms" to every `end`.
+- **In an `end` picture, name what her arms are not doing** ("both arms down, no hand near her head") when the picture before has an arm raised: otherwise three ends in a row copy the same pose and the Shots between them do not move.
+- **When nothing is said, say her mouth is closed.** "Laughing" and "open-mouthed smile" in every Shot make her mouth words that are not there, which shows against music. Keep open-mouthed expressions to one or two Shots and write "her lips together, not speaking" in the rest.
 - **When she moves away from the camera, move the camera.** On the bed she is small from the foot of the bed: start a new Setup closer in (the phone moved to the nightstand), behind a dissolve.
 - **Write the whole body moving, not one gesture.** "Tilts her head and smiles" gives a still figure with a moving head, which reads as slow motion. Give every Shot weight shifting, hands travelling, shoulders and hair moving, a step: "sways her hips, runs both hands up through her hair, and steps toward the camera".
 - **Give her face something to do in every Shot, and say it plainly.** A Shot keeps the face its first frame has, and a character's LoRA has one default face. Write an expression that changes within the Shot ("grins, glances down at her hands, then looks up and laughs"), and put expressions in the `start` and `end` pictures too. Mild words: "a small smile" gives a small smile; "runs her tongue along her lip" gave a cartoon.
@@ -81,6 +85,15 @@ A higher frame rate makes movement smoother, not livelier: it does not fix this.
 - A machine: about 4 minutes to start, $3.75 an hour, gone 15 minutes after its last Job. Backlot starts more of them when the work is worth it, in other zones when one has none free.
 - Follow it at `/static/watch.html?film=<id>`.
 
+## Music
+
+A Film cut to music is timed after it is made; the video Model cannot hear.
+
+- Measure the track's pulse and which pulses are strong (`librosa.beat.beat_track`, then the mean onset strength of every second or third beat). Do not assume four beats to a bar: the first track used swings in threes, a strong beat every 1.5 seconds.
+- Set the Film's pace so a Shot lasts a whole number of strong beats. Shots of 4.6875 seconds played 4 percent faster are 4.5 seconds, three strong beats; check afterwards that every cut lands on the grid (`select='gt(scene,0.25)'`).
+- Start the track on a strong beat where it swells, fade in under half a second, fade out over two.
+- A commercial recording makes a private version only: sites match audio against rights holders. Say so once and offer a track the Creator may use at the same tempo.
+
 ## Not built yet: say so, do not pretend
 
-Sound and speech in such a Film; a face pass for wide Shots; dissolves; where a character is, as a checked thing; one room picture shared by every Outfit.
+Speech in such a Film; a face pass for wide Shots; dissolves; where a character is, as a checked thing; one room picture shared by every Outfit; every later picture of a Continuing run drawn from one master picture instead of from the one before (the cause of skin darkening over a run).
