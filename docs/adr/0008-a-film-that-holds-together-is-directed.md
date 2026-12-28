@@ -1,0 +1,30 @@
+# 8. A Film that holds together is directed: a Written Outline, Outfits, and pictures at both ends of a change
+
+Date: 2026-12-28
+
+## What happened
+
+The first long Films made from one prompt were good clips that did not make a film. In a three minute Film of one character undressing, she undressed six times; each cut put her clothes back; a phone, a mirror and a camera appeared from nowhere; and in the wider Shots she stopped looking like herself. Three more cuts the same night found the causes one at a time. This records what was decided, so the next Film is made that way from the start.
+
+## What was decided
+
+1. **The Film is written whole, by a director.** The studio's planner writes a Film scene by scene and knows only a one-line summary of the scene before, so it cannot remember what a character is wearing. A request may carry a Written Outline, and then nothing is planned. Teaching the planner to keep state is left for later; a director who writes the whole Outline is what worked.
+2. **A character has Outfits, in story order, and each has a picture.** A Shot names the Outfit it shows and its frames are drawn from that Outfit's picture. An Outline that goes back to an earlier Outfit is refused unless it says that is meant. Before this, every later frame of a scene was drawn from the scene's first frame and told "the same clothes", which reset her at every cut.
+3. **A garment comes off between two pictures; a body moves by itself.** The video Model, given only a first frame, moves fingers over a button and opens nothing. Given the picture the Shot must end on, it gets there. The end picture is drawn by changing the first one, which keeps the face, the pose and the room exactly; the next Shot is a Continuing Shot that starts on it. This works for what is worn and not for how a body is posed: asked twice to redraw her sitting, the picture came back standing. So a change of pose is left to the video, each part carrying on from the last frame of the one before.
+4. **Nothing has to be undone first.** A tied belt stayed tied. Garments are written so that they come off in one movement (a shirt worn open, a strap, a towel held), and where a fastener cannot be avoided the end picture states the result and not the act.
+5. **The character is kept close, and a close-up is drawn from the LoRA alone.** A face in a wide Shot at 480p is forty pixels tall, and no likeness survives that. Shots are framed from the knees or the waist up, frames are drawn at full size, and the Film is made at 720p. A close-up drawn from the scene's first frame had the face cut off at the edge three times in five; drawn from the character's LoRA and words it is whole, centred and better lit.
+6. **One action to a Shot, five seconds to a Shot.** Asked for six things in nine seconds the video Model skipped to the end. Carrying a clip on from its own last frame for longer wears the likeness and darkens the picture.
+7. **A fixed camera, and few Setups.** For a Film of one person the camera stands still, as a phone on a dresser does, and the person supplies the variety by coming closer. Every Shot of a Setup then shows the same room. A cut is for a change of Setup, with a short dissolve.
+8. **The Storyboard is checked before any clip is made.** Each frame against the same five things: the right Outfit, a framing that shows the action, the same room, light that matches its neighbours, the whole face in frame. Faults found after filming had each been visible in a frame that was approved.
+
+## What was given up
+
+- A Film from one sentence. That still works and still makes what it made. A Film that must hold together needs its Outline written, which today means a director, a person or a stronger model than the local planner.
+- Wide Shots of a character, until the face in them can be drawn again large and put back.
+- Long takes with a moving camera.
+
+## Not yet done
+
+- Where a character is (standing, on the bed) is kept right by the writer, not checked as Outfits are.
+- A Setup is a word in the Outline, not something the studio holds: frames of different Outfits are still drawn from different first pictures, and the room shifts a little between them.
+- Sound for such a Film, a face pass for wide Shots, and a dissolve in the join.

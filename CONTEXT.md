@@ -88,6 +88,22 @@ _Avoid_: Script, screenplay, treatment, Plan (that is one Shot's)
 The first frame of every Shot of a Film, and a last frame where a Shot must end on an exact picture, drawn for review before any video is rendered. The Creator can redraw any frame from a new caption.
 _Avoid_: Plan, shot list, keyframes
 
+**Written Outline**:
+An Outline the Creator, or whoever directs for them, wrote whole and handed in, so that nothing is planned by the studio. It can say what the studio's own planning cannot keep track of from one scene to the next: each character's Outfits, and which Shots continue.
+_Avoid_: plan (that is one Shot's), script, shot list
+
+**Outfit**:
+What a character wears at one point of a Film's story, nothing at all included. A Film's Outfits are in story order, each has a picture of the character in it, and a Shot that names one has its frames drawn from that picture, so a cut does not change what a character is wearing.
+_Avoid_: look (that is the Film's visual style), state, costume
+
+**Continuing Shot**:
+A Shot that starts on the very picture the Shot before it ends on, so that the two play as one take with no cut. Where the Shot before ends on a drawn picture, a change the video cannot make by itself (a garment coming off) is shown between the two pictures.
+_Avoid_: chained shot (a Beat is a part of one video), extension
+
+**Setup**:
+One place the camera stands in a Film. Every Shot from the same Setup shows the same room from the same side; a Film of one person usually has two or three.
+_Avoid_: angle, scene (that is a stretch of story)
+
 **Edit**:
 A change to an existing image that keeps everything else, saved as a new version of the same Generation with undo and redo.
 _Avoid_: Variation (that is a new Generation with a new seed)
