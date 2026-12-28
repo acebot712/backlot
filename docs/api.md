@@ -44,6 +44,7 @@ curl -s -X POST http://127.0.0.1:8765/api/kernel/image -H 'content-type: applica
 | `POST /api/kernel/jobs/{id}/extend` | `seconds`, `prompt`, `seed`, `keep_last_frame`, `note`: a finished video made longer |
 | `POST /api/kernel/jobs/{id}/sound` | `prompt`, `seed`, `note`: a soundtrack for a finished video |
 | `POST /api/kernel/animate` | `prompt`, `motion`, `image`, `video`, `size`, `res`, `seconds`, `start`, `sound`, `seed`, `note`: a motion transfer (see below) |
+| `POST /api/kernel/music` | `video`, `prompt`, `bpm`, `bar`, `key`, `place`, `seed`, `note`: music for a video (see below) |
 | `POST /api/kernel/lipsync` | `video`, `sound`, `place`, `seed`, `note`: a lip sync, on the rented machine only (see below) |
 | `POST /api/kernel/upload` | a picture, or a video of movement for a motion transfer, as form field `file`; answers `{"id": "upload:...", "kind": "image"}` or `"video"` |
 | `GET /api/kernel/jobs` and `/api/kernel/jobs/{id}` | your own Jobs, and one of them: poll it until `status` is `done`, `failed` or `cancelled` |
@@ -220,6 +221,27 @@ curl -s -X POST http://127.0.0.1:8765/api/kernel/animate -H 'content-type: appli
 - Wan Animate 2 is not part of setup. It needs `wan_animate_2_distill_int8_convrot.safetensors` in model storage's `diffusion_models` folder and `clip_vision_h.safetensors` in `clip_vision` (both from Comfy-Org/Wan-Animate-2 on Hugging Face), beside Wan 2.2's text encoder and VAE. `GET /api/kernel/options` says under `animate` whether it is installed, its sizes and its limits.
 - It needs this Mac's memory to itself. Two real runs of the same 2 second clip at `320p` (2026-12-27): 26 minutes with another App's chat model and a virtual machine loaded beside it, and under 16 minutes with the chat model unloaded, of which the ten steps took 4. Expect a 5 second clip at `480p` to take about half an hour when nothing else large is loaded, and several times that when something is. Ask `POST /api/kernel/estimate` with kind `animate` before queuing one.
 
+
+## Music for a video
+
+`POST /api/kernel/music` gives a video a track of instrumental music made for it (ACE-Step 1.5). The answer is one Job of type `music`, and its result is a new clip with the same picture: the video is not changed, and any sound it had is not kept.
+
+```bash
+curl -s -X POST http://127.0.0.1:8765/api/kernel/music -H 'content-type: application/json' \
+  -d '{"video": "job:<id>", "prompt": "slow, sultry, deep bass, soft electric piano", "bpm": 70}'
+```
+
+| Field | Meaning |
+|---|---|
+| `video` | the video, 3 to 240 seconds: `job:<id>` or `upload:<id>`. The track is exactly as long |
+| `prompt` | what the music is like, in a few words. It is always instrumental: nothing is sung |
+| `bpm` | beats a minute, 40 to 200; 90 unless told |
+| `bar` | beats to a bar: `2`, `3`, `4` or `6`; `4` unless told |
+| `key` | a note and `major` or `minor`, such as `E minor` (the default) or `Bb major` |
+
+- The music does not follow the picture by itself. To cut a video to it, choose `bpm` so that a Shot lasts a whole number of bars: with four beats to a bar, a Shot of 3.43 seconds is one bar at 70 beats a minute (`bpm = 240 / seconds of a bar`).
+- It needs one file, `ace_step_1.5_turbo_aio.safetensors` (Comfy-Org/ACE-Step-1.5 on Hugging Face, Apache 2.0, 9.3 GB), in `checkpoints/` of model storage. Setup does not install it. `GET /api/kernel/options` says under `music` whether it is installed.
+- It runs on this Mac or on the rented machine (`place`), like any work ComfyUI does.
 
 ## A lip sync
 

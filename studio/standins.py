@@ -5,7 +5,7 @@ adds brings a stand-in of its own (a Plan's in director.py, an Outline's in outl
 import subprocess
 import uuid
 
-from . import animate, assembly, lipsync, media
+from . import animate, assembly, lipsync, media, music
 from .errors import Refused
 from .jobs import record_inputs, update
 from .presets import IMAGE_SIZES, extend_frames, job_run, video_dims, video_fps, video_frames
@@ -116,6 +116,17 @@ def run_animate(job):
         raw.write_bytes(drive.read_bytes())
         return raw
     return animate.run_animate(job, render)
+
+
+def run_music(job):
+    """The real saving of a music Job (plain ffmpeg), with a tone standing in for the track the model would make."""
+    def render(job, p):
+        record_inputs(job, "", {"prompt": p["prompt"], "video": p["video"], "bpm": p["bpm"], "bar": p["bar"], "key": p["key"], "seconds": p["seconds"],
+                                "graph": sorted(music.music_graph(p, job["seed"]))})
+        track = VIDEO_DIR / f".music_{job['id'][:6]}.mp3"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=f=220:d={float(p['seconds']) + 2:.2f}", str(track)], check=True)
+        return track
+    return music.run_music(job, render)
 
 
 def run_lipsync(job):

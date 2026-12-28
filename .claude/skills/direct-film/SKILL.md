@@ -87,7 +87,9 @@ A higher frame rate makes movement smoother, not livelier: it does not fix this.
 
 ## Music
 
-A Film cut to music is timed after it is made; the video Model cannot hear.
+A Film cut to music is timed after it is made; the video Model cannot hear. Backlot makes the track itself (`POST /api/kernel/music`, `docs/api.md`): instrumental, at the beats a minute you give, as long as the video, and the Creator's to post.
+
+- For a track made here, choose the tempo from the Shots: with four beats to a bar, `bpm = 240 / seconds a Shot lasts`, so a Shot is one bar. Ask for three with different seeds and measure each (`librosa.beat.beat_track`): one in three ran at another tempo. The first beat is not at the start of the track; move the track so a beat lands on the first cut.
 
 - Measure the track's pulse and which pulses are strong (`librosa.beat.beat_track`, then the mean onset strength of every second or third beat). Do not assume four beats to a bar: the first track used swings in threes, a strong beat every 1.5 seconds.
 - Set the Film's pace so a Shot lasts a whole number of strong beats. Shots of 4.6875 seconds played 4 percent faster are 4.5 seconds, three strong beats; check afterwards that every cut lands on the grid (`select='gt(scene,0.25)'`).

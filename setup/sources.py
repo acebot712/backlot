@@ -29,6 +29,7 @@ SOURCES = {
     "loras/krea2_turbo_openpose_controlnet.safetensors": f"{HF}/thedeoxen/Krea-2-pose-controlnet/resolve/main/krea2_turbo_openpose_controlnet.safetensors",
     "checkpoints/sdpose_wholebody_fp16.safetensors": f"{HF}/Comfy-Org/SDPose/resolve/main/checkpoints/sdpose_wholebody_fp16.safetensors",
     "latentsync/latentsync_unet.pt": f"{HF}/ByteDance/LatentSync-1.6/resolve/main/latentsync_unet.pt",
+    "checkpoints/ace_step_1.5_turbo_aio.safetensors": f"{HF}/Comfy-Org/ACE-Step-1.5/resolve/main/checkpoints/ace_step_1.5_turbo_aio.safetensors",
     "latentsync/whisper_tiny.pt": f"{HF}/ByteDance/LatentSync-1.6/resolve/main/whisper/tiny.pt",
 }
 
@@ -40,9 +41,9 @@ def wanted(models_root, only=()):
     from pathlib import Path
 
     import comfyui
-    from model_files import FILES, KREA2_EDIT_LORA, LIKENESS_FILES, POSE_LORA, POSE_READER, RENTED_ONLY
+    from model_files import FILES, KREA2_EDIT_LORA, LIKENESS_FILES, POSE_LORA, POSE_READER, BUCKET_ALWAYS
     root, only = Path(models_root), set(only)
-    far = {f"{f}/{name}" for k in RENTED_ONLY for kind, name in FILES[k] for f in comfyui.MODEL_FOLDERS[kind]} & set(SOURCES)
+    far = {f"{f}/{name}" for k in BUCKET_ALWAYS for kind, name in FILES[k] for f in comfyui.MODEL_FOLDERS[kind]} & set(SOURCES)
     keys = [k for k in FILES if not only or k in only]
     want = [(f, name) for k in keys for kind, name in FILES[k] for f in comfyui.MODEL_FOLDERS[kind]]
     if not only or only & {"wai", "noobai", "realvis"}:

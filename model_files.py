@@ -70,6 +70,9 @@ LIPSYNC_FILES = {
     "model": ("latentsync", "latentsync_unet.pt"),
     "speech": ("latentsync", "whisper_tiny.pt"),
 }
+# Music (Comfy-Org/ACE-Step-1.5 on Hugging Face, Apache 2.0): instrumental music from a few words, at a tempo the
+# request gives. One file holds the Model, its two text models and its VAE (studio/music.py).
+MUSIC_FILES = {"model": ("checkpoints", "ace_step_1.5_turbo_aio.safetensors")}
 WAN5B_FILES = {
     "model": ("diffusion_models", "wan2.2_ti2v_5B_fp16.safetensors"),
     "lora": ("loras", "Wan2_2_5B_FastWanFullAttn_lora_rank_128_bf16.safetensors"),
@@ -93,8 +96,10 @@ FILES = {
     "h3": list(H3_FILES.values()),
     "animate": list(ANIMATE_FILES.values()),  # not a Model a request picks: what the animate kind of Job loads (studio/animate.py)
     "lipsync": list(LIPSYNC_FILES.values()),  # the same for the lipsync kind (studio/lipsync.py)
+    "music": list(MUSIC_FILES.values()),  # and for the music kind (studio/music.py)
 }
 RENTED_ONLY = ("lipsync",)  # kept in the bucket and never on this Mac: setup fetches their files there whatever this Mac has
+BUCKET_ALWAYS = (*RENTED_ONLY, "music")  # fetched into the bucket from their public source whether or not this Mac has them
 
 
 # Likeness for the SDXL image models (WAI-illustrious and its family): a ControlNet that holds a picture's outlines and

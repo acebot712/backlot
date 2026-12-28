@@ -64,6 +64,18 @@ class KernelExtend(BaseModel):
     note: dict | None = None  # the asking App's own data for this Job: kept and given back, never read
 
 
+class KernelMusic(BaseModel):
+    """Music for a video: the same picture with a track of instrumental music made for it."""
+    video: str  # the video: upload:<id>, or job:<id> for the video a Job made
+    prompt: str  # what the music is like, in a few words: "slow, sultry, deep bass, soft electric piano"
+    bpm: int = 90  # beats a minute, 40 to 200: choose it so a Shot lasts a whole number of bars
+    bar: str = "4"  # beats to a bar: 2, 3, 4 or 6
+    key: str = "E minor"  # a note and major or minor
+    place: str | None = None  # where its work runs: "mac" or "rented" (places.py); left out, where Backlot's switch says
+    seed: int = -1
+    note: dict | None = None
+
+
 class KernelLipsync(BaseModel):
     """A lip sync: a video with its mouth drawn again to match speech. Runs on the rented machine only."""
     video: str  # the video: upload:<id>, or job:<id> for the video a Job made

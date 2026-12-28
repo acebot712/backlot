@@ -328,7 +328,7 @@ def here(key):
 
 def needs_said(key):
     """A missing Model in a few words, for a step that cannot be taken: Needs FLUX Klein, not installed yet."""
-    name = MODELS[key]["name"] if key in MODELS else {"flux_base": "FLUX Klein's Best detail model", "planner": "the planner", "mmaudio": "MMAudio", "animate": "Wan Animate 2", "lipsync": "the lip-sync model"}.get(key, key)
+    name = MODELS[key]["name"] if key in MODELS else {"flux_base": "FLUX Klein's Best detail model", "planner": "the planner", "mmaudio": "MMAudio", "animate": "Wan Animate 2", "lipsync": "the lip-sync model", "music": "ACE-Step 1.5"}.get(key, key)
     return f"Needs {name}, not installed yet"
 
 
@@ -351,6 +351,9 @@ def message(key):
     if key == "animate":
         return ("Wan Animate 2, which moves a character the way a video moves, is not installed on this Mac, and setup does not "
                 "install it. docs/api.md says which files it needs.")
+    if key == "music":
+        return ("ACE-Step 1.5, which makes music for a video, is not installed on this Mac, and setup does not install it. "
+                "docs/api.md says which file it needs.")
     if key == "lipsync":
         return ("The lip-sync model is not in the rented machine's bucket, and lip sync runs there only. "
                 "setup/rented_gcloud.sh puts it there.")

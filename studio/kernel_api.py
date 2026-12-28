@@ -15,12 +15,12 @@ import time
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
-from . import animate, estimates, extend, lipsync, lora, media, models, pictures, places, pose, sound, submit
-from . import kernel  # noqa: F401 (the Kernel's seven kinds of Job are added as it loads)
+from . import animate, estimates, extend, lipsync, lora, music, media, models, pictures, places, pose, sound, submit
+from . import kernel  # noqa: F401 (the Kernel's eight kinds of Job are added as it loads)
 from .errors import Refused
 from .jobs import APP_NAME, NOTE_MAX, OWN, asking, enqueue, expected, jobs, line, lock, mine, on_changed, readable
 from .jobs import cancel as cancel_job
-from .kernel_schemas import EstimateReq, KernelAnimate, KernelExtend, KernelImage, KernelLipsync, KernelSound, KernelVideo
+from .kernel_schemas import EstimateReq, KernelAnimate, KernelExtend, KernelImage, KernelLipsync, KernelMusic, KernelSound, KernelVideo
 from .presets import ASPECTS, CLIP_SECONDS, IMAGE_SIZES, PROMPT_MAX, VIDEO_SIZES
 from .settings import IMAGE_DIR, NAME, PORT, TEST_MODE, VERSION, VIDEO_DIR
 
@@ -119,6 +119,14 @@ def kernel_animate(r: KernelAnimate):
     """Move the character in a picture the way a video moves (a motion transfer). Only the movement is taken from the
     video; who is in the clip comes from the picture, the place from the words. Answers the Job it queued."""
     return enqueue("animate", animate.animate_params(r.model_dump(exclude={"seed", "note"})), r.seed, note=note_of(r))
+
+
+@app.post("/api/kernel/music")
+def kernel_music(r: KernelMusic):
+    """Give a video a track of instrumental music made for it, as long as the video, at the tempo asked for. The result
+    is a new Job with the same picture; the video is not changed, and any sound it had is not kept. Answers the Job it
+    queued."""
+    return enqueue("music", music.music_params(r.model_dump(exclude={"seed", "note"})), r.seed, note=note_of(r))
 
 
 @app.post("/api/kernel/lipsync")
@@ -314,6 +322,8 @@ def kernel_options():
             "video_sizes": VIDEO_SIZES, "reads_negative": list(models.READS_NEGATIVE), "takes_lora": lora.takers(), "loras": lora.names(), "takes_pose": pose.takers(),
             "animate": {"name": animate.NAME, "installed": models.here(animate.KEY), "sizes": list(animate.SIZES), "fps": animate.FPS,
                         "seconds": [1, animate.MAX_SECONDS], "video_mb": pictures.VIDEO_MAX_MB, "video_seconds": pictures.VIDEO_MAX_SECONDS},
+            "music": {"name": music.NAME, "installed": models.here(music.KEY), "bpm": list(music.BPM), "bars": list(music.BARS),
+                      "keys": list(music.KEYS), "seconds": [3, music.MAX_SECONDS]},
             "lipsync": {"name": "LatentSync 1.6", "available": lipsync.unavailable() is None, "why_not": lipsync.unavailable(),
                         "place": places.RENTED, "seconds": [1, lipsync.MAX_SECONDS]},
             "limits": {"count": list(submit.COUNT), "prompt": PROMPT_MAX, "clip_seconds": list(CLIP_SECONDS), "beats": submit.MAX_BEATS}}
