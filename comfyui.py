@@ -34,7 +34,7 @@ MODEL_FOLDERS = {
 # The ComfyUI add-ons Backlot lets load (every other custom node stays off), both for following reference pictures,
 # which core ComfyUI has no node for: IP-Adapter for the SDXL image models, and the Krea 2 edit nodes that let a
 # Krea 2 model (FinePorn) read pictures of a person and a place. Installed by setup/add_likeness.sh.
-ADDONS = ["ComfyUI_IPAdapter_plus", "comfyui-krea2edit"]
+ADDONS = ["ComfyUI_IPAdapter_plus", "comfyui-krea2edit", "comfyui-krea2-ostris-edit"]
 
 
 def extra_model_paths(models_dir):

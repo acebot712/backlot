@@ -38,8 +38,8 @@ def run():
     for folder, name in (("loras", POSE_LORA), ("checkpoints", POSE_READER), ("loras", "mira.safetensors")):
         (storage / folder).mkdir(parents=True, exist_ok=True)
         (storage / folder / name).write_bytes(b"a file")
-    addon = comfy.MAC.code / "custom_nodes" / "comfyui-krea2edit"
-    results.append(check("pose: without the Krea 2 edit add-on no Model is said to take one", pose.takers() == [], str(pose.takers())))
+    addon = comfy.MAC.code / "custom_nodes" / pose.ADDON
+    results.append(check("pose: without the Krea 2 Ostris edit add-on no Model is said to take one", pose.takers() == [], str(pose.takers())))
     addon.mkdir(parents=True, exist_ok=True)
 
     asking.set("probe")  # an App of its own, with its own uploads
@@ -59,19 +59,26 @@ def run():
     results.append(check("pose: the name is turned into its file as the Job runs", found["pose"] == str((folder / "stance.png").resolve()), found.get("pose")))
 
     g = flux.posed_graph(dict(job["params"], pose_strength=0.8), 5, "words", "stance.png")
-    results.append(check("pose: the picture is fitted to the new one's shape, its skeleton found and drawn, and the pose LoRA held to that drawing",
+    results.append(check("pose: the picture is fitted to the new one's shape, its skeleton found and drawn, and the drawing given to the Model beside the words",
                          g["pz"]["inputs"]["image"] == ["pi", 0] and (g["pz"]["inputs"]["width"], g["pz"]["inputs"]["height"]) == (g["106"]["inputs"]["width"], g["106"]["inputs"]["height"])
                          and g["pk"]["class_type"] == "SDPoseKeypointExtractor" and g["pk"]["inputs"]["image"] == ["pz", 0] and g["ps"]["inputs"]["ckpt_name"] == POSE_READER
-                         and g["pd"]["class_type"] == "SDPoseDrawKeypoints" and g["p"]["inputs"]["source_image"] == ["pd", 0]
-                         and g["pl"]["inputs"] == {"model": ["101", 0], "lora_name": POSE_LORA, "strength_model": 0.8}
-                         and g["p"]["inputs"]["model"] == ["pl", 0] and g["107"]["inputs"]["model"] == ["p", 0] and g["107"]["inputs"]["seed"] == 5, str(g["p"])))
+                         and g["pd"]["class_type"] == "SDPoseDrawKeypoints"
+                         and g["104"] == {"class_type": "TextEncodeKrea2OstrisEdit", "inputs": {"clip": ["102", 0], "prompt": "words", "vae": ["103", 0], "image1": ["pd", 0]}}
+                         and g["105"]["inputs"]["image1"] == ["pd", 0] and g["105"]["inputs"]["prompt"] == "", str(g["104"])))
+    results.append(check("pose: the Model is patched to read that drawing, with the pose LoRA over it at the strength asked for",
+                         g["p"] == {"class_type": "Krea2OstrisEditModelPatch", "inputs": {"model": ["101", 0], "kv_cache": False}}
+                         and g["pl"]["inputs"] == {"model": ["p", 0], "lora_name": POSE_LORA, "strength_model": 0.8}
+                         and g["107"]["inputs"]["model"] == ["pl", 0] and g["107"]["inputs"]["seed"] == 5, str(g["pl"])))
     results.append(check("pose: the pose picture itself never reaches the Model, only the drawing of its skeleton",
                          all(["pi", 0] not in list(n["inputs"].values()) and ["pz", 0] not in list(n["inputs"].values())
                              for k, n in g.items() if k not in ("pz", "pk")), ""))
     both = flux.posed_graph(dict(job["params"], lora="mira.safetensors", lora_strength=0.9), 5, "words", "stance.png")
     results.append(check("pose: a LoRA the request named is applied first, and the pose over it",
-                         both["lora"]["inputs"] == {"model": ["101", 0], "lora_name": "mira.safetensors", "strength_model": 0.9}
+                         both["lora"]["inputs"] == {"model": ["p", 0], "lora_name": "mira.safetensors", "strength_model": 0.9}
                          and both["pl"]["inputs"]["model"] == ["lora", 0]))
+    alone = flux.posed_graph(dict(job["params"], pose_try={"skeleton": True}), 5, "words", "stance.png")
+    results.append(check("pose: asked for the skeleton alone, no Model is loaded and the drawing is the picture",
+                         alone["9"]["inputs"]["images"] == ["pd", 0] and "101" not in alone and "107" not in alone))
     with_lora = submit.submit("image", dict(ASK, pose=named, lora="mira.safetensors"))[0]
     results.append(check("pose: a request may ask for a pose and a LoRA together",
                          with_lora["params"]["lora"] == "mira.safetensors" and with_lora["params"]["pose"] == named))
