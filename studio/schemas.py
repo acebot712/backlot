@@ -123,6 +123,7 @@ class FilmReq(BaseModel):
     collections: list[str] = []  # Collections every Generation of the Film goes into
     script: bool = False  # wait once the Outline is written, for the Creator to read, change and approve it before anything is drawn
     frames: str = "draft"  # how each Shot's frames are drawn by the Film's own image Model: "draft" (two thirds the size, quick) or "fast" (full size: more of a face that is far from the camera)
+    speed: float = 1  # how much faster each clip plays in the joined Film (1 to 2): 1.25 for a video Model that moves as if in slow motion
     trim: float = 0  # seconds taken off the end of each clip when the Film is joined (up to 2), so a cut lands while something still moves
     plan: dict | None = None  # the Outline, written by the Creator instead of the planner: the look, the cast, the places, each character's looks, and every Shot with the look it shows (docs/api.md)
     lora: str = ""  # a LoRA for every picture the Film's own image Model draws: who a character is (a file in model storage's loras folder)

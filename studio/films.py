@@ -493,6 +493,10 @@ def reads_step(film, sc, shot, kind, at):
     draws = (models.MODELS.get(picture_model(film), {}).get("can") or {}).get("draws")
     kept = f" Drawn as {draws} illustration, in the same style as the pictures." if draws == "anime" else ""
     told = f"{specs(cast)} {sc['light']}. {o['look']}{kept}"
+    if kind == "end" and shot.get("moves"):  # she ends somewhere else in the frame: the room and the camera stay, her pose does not
+        return (f"The same room as the picture, seen from exactly the same fixed camera: the same walls, furniture, things and light, "
+                f"each where it is in the picture. The same people in the same clothes, a few seconds later, now in a new position: "
+                f"{shot['end']} {specs(cast)}{kept}", [image_of(film, f"start:{at}")], "person")
     if kind == "end":
         return (f"The same picture a few seconds later, with the same people, place, framing and light. Nothing new appears and nothing is "
                 f"copied: a thing that is picked up or moved is no longer where it was. Only this has changed: "
@@ -577,7 +581,8 @@ def queue_step(film, st, workflow):
     if kind == "join":
         keyed = lambda prefix: [str(VIDEO_DIR / film["steps"][k]["file"]) for k in st["deps"] if k.startswith(prefix)]
         files, layers = keyed("video:"), {"fx": keyed("fx:"), "ambience": keyed("amb:")}
-        params = {**({"trim_tail": float(set_["trim"])} if set_.get("trim") else {}), "prompt": f"Film: {film['name']}", "files": files,
+        params = {**({"trim_tail": float(set_["trim"])} if set_.get("trim") else {}), **({"speed": float(set_["speed"])} if set_.get("speed") else {}),
+                  "prompt": f"Film: {film['name']}", "files": files,
                   "shots": [film["steps"][k]["job"] for k in st["deps"] if k.startswith("video:")], "size": set_["size"],
                   "res": set_["res"], "fps": set_["fps"], "seconds": "auto", "film": ref}
         if layers["fx"] or layers["ambience"]:

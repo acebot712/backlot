@@ -17,6 +17,9 @@ The first long Films made from one prompt were good clips that did not make a fi
 7. **A fixed camera, and few Setups.** For a Film of one person the camera stands still, as a phone on a dresser does, and the person supplies the variety by coming closer. Every Shot of a Setup then shows the same room. A cut is for a change of Setup, with a short dissolve.
 8. **The Storyboard is checked before any clip is made.** Each frame against the same five things: the right Outfit, a framing that shows the action, the same room, light that matches its neighbours, the whole face in frame. Faults found after filming had each been visible in a frame that was approved.
 
+9. **A picture at both ends of every Shot, a moving one too.** A Shot given only its first frame and the words "the camera does not move" pulled back as she walked away, and over fifteen seconds grew a mirror on the wall and turned her panties into shorts. What pins a camera is the picture the Shot ends on, drawn from the same camera. For a garment that picture is the first one changed in one thing; for a change of pose it is drawn anew from the first, with the room and the camera kept and her position free.
+10. **The clips are played faster.** This video Model moves as if in slow motion, more so when an action is small or is written as slow. Actions are written brisk, and the join plays each clip a quarter faster.
+
 ## What was given up
 
 - A Film from one sentence. That still works and still makes what it made. A Film that must hold together needs its Outline written, which today means a director, a person or a stronger model than the local planner.

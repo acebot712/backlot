@@ -527,6 +527,8 @@ def given_plan(plan, given=()):
                 shot["wears"] = wears
             if said.get("continues"):
                 shot["continues"] = True
+            if said.get("moves") and shot.get("end"):  # the Shot ends with a character somewhere else in the frame (films.reads_step)
+                shot["moves"] = True
         faults += [f"Scene {s + 1}, {f}" for f in plan_faults([], shots, cast)]
         scenes.append({"title": text(sc.get("title"), 80) or f"Scene {s + 1}", "summary": text(sc.get("summary"), 400), "place": at,
                        "light": text(sc.get("light"), 200), "seconds": sum(x["seconds"] for x in shots), "shots": shots})

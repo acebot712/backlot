@@ -27,7 +27,9 @@ Everything else you decide.
 - **Framing in plain words in every `start`**: "seen from the waist up, in the centre of the frame, her head near the top". Knees up or closer; no wide Shot of a face.
 - **A garment comes off in Continuing Shots**: the first has `start` and `end`, each next one `"continues": true` and its own `end`. Every `end` states the result bluntly ("Her shirt is gone. She is topless in black panties.") and ends "The camera has not moved: the same room, the same light, as bright as before."
 - **Nothing to undo first.** A shirt worn open, a strap, a towel held. Not a tied belt, a zip, a clasp behind the back.
-- **A change of pose has no `end`.** Sitting down, lying down, walking: write the movement as the action and let the video make it.
+- **A change of pose has an `end` too, with `"moves": true`.** Sitting down, lying down, stepping closer: the end picture is then drawn with the room and the camera kept and her position free. Without a picture at the far end the camera wanders and the room changes, however often the words say the camera is fixed. Free movement with no `end` is five seconds at most.
+- **When she moves away from the camera, move the camera.** On the bed she is small from the foot of the bed: start a new Setup closer in (the phone moved to the nightstand), behind a dissolve.
+- **Never write "slowly".** This video Model already moves as if in slow motion. Write brisk actions, with enough in each five seconds to fill it, and set `"speed": 1.25`.
 - **No props** unless the story needs one, and then it is in the frame from the start.
 - **Light**: say it is bright enough to see the face clearly, in the look and in every scene's `light`.
 - **No moving water**, smoke on a body, or other fluid physics.
@@ -36,7 +38,7 @@ Everything else you decide.
 
 ```json
 {"size": "16:9", "res": "720p", "fps": 16, "quality": "final", "video_model": "dasiwa", "image_model": "fineporn",
- "lora": "<the character's file>", "lora_strength": 0.9, "frames": "fast", "trim": 0.4,
+ "lora": "<the character's file>", "lora_strength": 0.9, "frames": "fast", "trim": 0.4, "speed": 1.25,
  "auto": false, "sound": false, "place": "rented", "collections": ["testing"]}
 ```
 
