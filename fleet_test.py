@@ -78,8 +78,8 @@ def run():
         first.turn_on()
     except RuntimeError as e:
         stopped = str(e)
-    r.append(check("fleet: the first machine stays in its own zone, where its Models are kept",
-                   [z for v, z in asked if v == "create"] == ["west-b"] and "STOCKOUT" in stopped and first.zone == "west-b", f"{asked} {stopped}"))
+    r.append(check("fleet: the first machine is asked for in the next zones too, its own first",
+                   [z for v, z in asked if v == "create"] == ["west-b", "east-a", "south-c"] and stopped == "" and first.zone == "south-c", f"{asked} {stopped}"))
     asked.clear()
     more.clear()
     r.append(check("fleet: a machine left over is removed in whichever zone it was made",

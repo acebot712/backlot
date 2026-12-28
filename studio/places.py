@@ -233,12 +233,11 @@ class GoogleCloud(Machine):
         return self.made_in or self.cfg["zone"]
 
     def zones(self):
-        """The zones this machine may be made in, in order: the one rented.json names, and for a further machine the
-        others it lists ("zones"). On the first night one zone had no A100 free for half an hour, and a second machine
-        was refused twice while other regions had them. The first machine stays in its own zone, where the bucket is:
-        a machine elsewhere pays Google Cloud to copy its Models across regions, a dollar or so each time it starts."""
-        more = [z for z in self.cfg.get("zones") or [] if z != self.cfg["zone"]]
-        return [self.cfg["zone"]] + (more if self.tag else [])
+        """The zones this machine may be made in, in order: the one rented.json names, then the others it lists
+        ("zones"). On the first night one zone had no A100 free for half an hour at a time, and Jobs failed for want of
+        a machine while other regions had their whole allowance unused. A machine outside the bucket's region pays
+        Google Cloud to copy its Models across, a dollar or so each time it starts, so its own zone is asked first."""
+        return [self.cfg["zone"]] + [z for z in self.cfg.get("zones") or [] if z != self.cfg["zone"]]
 
     def tool(self, *words, timeout=180, fine=()):
         """Run the Creator's own gcloud, under his sign-in. fine: what Google Cloud may say that is not a fault."""
@@ -356,7 +355,7 @@ ADAPTERS = {"gcloud": GoogleCloud}  # a provider's name in rented.json -> its Ma
 
 _lock = threading.RLock()  # the state below
 _joining = threading.Lock()  # one connect or turning off at a time; either can take minutes, so never under _lock
-_state = {"place": MAC, "since": None, "has": None, "nodes": None, "error": None, "last": None}
+_state = {"place": MAC, "since": None, "has": None, "nodes": None, "error": None, "last": None, "zone": None}
 _used = {"at": time.time()}
 _made = {"machine": None, "engine": None, "asked": False, "warming": None}
 
@@ -395,6 +394,8 @@ def machine():
             kind = ADAPTERS.get((cfg or {}).get("provider"))
             if kind and not TEST_MODE:
                 use(kind(cfg))
+                if _state["since"] and _state.get("zone"):  # the machine Backlot was restarted with, where it was made
+                    _made["machine"].made_in = _state["zone"]
         return _made["machine"]
 
 
@@ -546,7 +547,7 @@ def _connect(on_stage=None):
         with _lock:
             if started or not _state["since"]:
                 _state["since"] = time.time()
-            _state.update(seen, error=None)
+            _state.update(seen, error=None, zone=getattr(m, "made_in", None))
             _save()
     return far
 
