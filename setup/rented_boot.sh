@@ -129,6 +129,11 @@ OnUnitActiveSec=5min
 WantedBy=timers.target
 UNIT
 
+# Ubuntu installs its security updates soon after a machine starts, then restarts the services that use what changed.
+# That stopped ComfyUI in the middle of a Job twice on 2026-12-28. The updates stay; Backlot's services are left alone.
+mkdir -p /etc/needrestart/conf.d
+echo '$nrconf{override_rc}{qr(^backlot-)} = 0;' > /etc/needrestart/conf.d/backlot.conf
+
 # A connection from a Mac that went to sleep is dropped after three minutes, so it does not count as in use
 mkdir -p /etc/ssh/sshd_config.d
 printf 'ClientAliveInterval 60\nClientAliveCountMax 3\n' > /etc/ssh/sshd_config.d/backlot.conf

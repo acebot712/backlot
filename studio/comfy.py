@@ -179,36 +179,69 @@ def run(job, graph, on_progress, label=""):
 
 
 def _run(job, graph, on_progress, label):
-    client = uuid.uuid4().hex
-    with ws_connect(f"{_engine().ws_url}?clientId={client}", open_timeout=10) as ws:
-        check_cancel(job)  # cancelled while ComfyUI was starting or a frame was uploading: queue nothing
-        res = call("/prompt", {"prompt": graph, "client_id": client})
-        pid = res["prompt_id"]
-        update(job["id"], comfy_prompt_id=pid, stage=f"{label}Loading models")
-        while True:
+    client, pid = uuid.uuid4().hex, None
+    while True:
+        try:
+            with ws_connect(f"{_engine().ws_url}?clientId={client}", open_timeout=10) as ws:
+                if pid is None:
+                    check_cancel(job)  # cancelled while ComfyUI was starting or a frame was uploading: queue nothing
+                    pid = call("/prompt", {"prompt": graph, "client_id": client})["prompt_id"]
+                    update(job["id"], comfy_prompt_id=pid, stage=f"{label}Loading models")
+                _follow(job, ws, pid, on_progress)
+            h = call(f"/history/{pid}")[pid]
+            break
+        except (ConnectionClosed, OSError):
+            # The Mac's own network went for a moment (a phone's hotspot does) and the rented machine works on: join it
+            # again and wait for the same work. A ComfyUI that was started anew no longer has it: that is a failure.
+            if pid is None or not _rejoin(job):
+                raise
             try:
-                msg = ws.recv(timeout=5)
-            except TimeoutError:
-                msg = None
-            if job.get("cancel"):  # Cancel's own interrupt can land before the graph is queued: stop it here too,
-                interrupt()        # so ComfyUI is never still rendering when the next Job starts
-            check_cancel(job)
-            if isinstance(msg, str):
-                m = json.loads(msg)
-                d = m.get("data", {})
-                if m["type"] == "progress" and d.get("prompt_id") == pid:
-                    on_progress(d.get("node"), d["value"], d["max"])
-                elif m["type"] == "execution_error" and d.get("prompt_id") == pid:
-                    raise RuntimeError(d.get("exception_message", "ComfyUI error").strip())
-                elif m["type"] == "executing" and d.get("prompt_id") == pid and d.get("node") is None:
-                    break
-            h = call(f"/history/{pid}")
-            if pid in h and h[pid].get("status", {}).get("completed"):
-                break
-    h = call(f"/history/{pid}")[pid]
+                known = _has(pid)
+            except OSError:
+                continue  # it dropped again: the next turn joins it again
+            if not known:
+                raise RuntimeError(_engine().gone)
     if h.get("status", {}).get("status_str") == "error":
         raise RuntimeError("ComfyUI reported an error for this Job.")
     return h
+
+
+def _rejoin(job):
+    """Reach the rented machine again after its connection dropped: whether it answers. This Mac's own ComfyUI has no
+    connection to lose, so there it is False."""
+    return hasattr(_engine(), "rejoin") and _engine().rejoin(lambda: check_cancel(job))
+
+
+def _has(pid):
+    """Whether the ComfyUI in use still knows this work: finished, being made, or waiting."""
+    if pid in call(f"/history/{pid}"):
+        return True
+    q = call("/queue")
+    return any(pid in item for item in q.get("queue_running", []) + q.get("queue_pending", []))
+
+
+def _follow(job, ws, pid, on_progress):
+    """Wait on this socket until ComfyUI has finished the work, telling on_progress each sampler step."""
+    while True:
+        h = call(f"/history/{pid}")
+        if pid in h and h[pid].get("status", {}).get("completed"):
+            return
+        try:
+            msg = ws.recv(timeout=5)
+        except TimeoutError:
+            msg = None
+        if job.get("cancel"):  # Cancel's own interrupt can land before the graph is queued: stop it here too,
+            interrupt()        # so ComfyUI is never still rendering when the next Job starts
+        check_cancel(job)
+        if isinstance(msg, str):
+            m = json.loads(msg)
+            d = m.get("data", {})
+            if m["type"] == "progress" and d.get("prompt_id") == pid:
+                on_progress(d.get("node"), d["value"], d["max"])
+            elif m["type"] == "execution_error" and d.get("prompt_id") == pid:
+                raise RuntimeError(d.get("exception_message", "ComfyUI error").strip())
+            elif m["type"] == "executing" and d.get("prompt_id") == pid and d.get("node") is None:
+                return
 
 
 def _used():
@@ -243,8 +276,16 @@ def save(history, dest, node=None, keep=False):
     part = dest.with_name(dest.name + ".part")
     _used()
     try:
-        with urllib.request.urlopen(f"{_engine().url}/view?{query}", timeout=600) as r, open(part, "wb") as f:
-            shutil.copyfileobj(r, f)
+        for again in (True, True, False):  # a fetch cut off by the Mac's network is asked for again
+            try:
+                with urllib.request.urlopen(f"{_engine().url}/view?{query}", timeout=600) as r, open(part, "wb") as f:
+                    shutil.copyfileobj(r, f)
+                break
+            except urllib.error.HTTPError:
+                raise
+            except OSError:
+                if not (again and hasattr(_engine(), "rejoin") and _engine().rejoin()):
+                    raise
         if not part.stat().st_size:
             raise OSError("the file came back empty")
         part.replace(dest)

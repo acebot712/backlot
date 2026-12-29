@@ -173,8 +173,22 @@ def run():
     results.append(check("places: a machine that will not turn on fails the Job the same way", said.startswith(places.UNREACHED) and "not on after" in said, said))
     stand.broken = False
     places.Machine.connect = orig
-    far_fake.set(mode="drop")
     stand.state = "on"
+    for mode, name in (("blink", "p-blink"), ("forgot", "p-forgot")):
+        far_fake.set(mode=mode)
+        job = a_job(name)
+        job["type"] = "image"
+        comfy.ensure(job)
+        if mode == "blink":
+            made = comfy.run(job, graph, lambda *a: None)
+            asked = [a for a in far_fake.asked if a[0] == "prompt"]
+            results.append(check("places: when only the connection drops, the Job joins its machine again and waits for the same work",
+                                 bool(made["outputs"]) and len(asked) == 1, f"{made} {len(asked)}"))
+        else:
+            said = error_of(lambda: comfy.run(job, graph, lambda *a: None))
+            results.append(check("places: a machine that no longer knows the work fails the Job in the same words", said == places.GONE, said))
+    places.REJOIN_SECONDS = 1
+    far_fake.set(mode="drop")
     job = a_job("p-drop")
     job["type"] = "image"
     comfy.ensure(job)

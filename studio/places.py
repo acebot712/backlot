@@ -49,6 +49,7 @@ LEAVE_SECONDS = 120  # how long after the switch goes back to this Mac the machi
 NOT_SET_UP = "No rented machine is set up yet, so work runs on this Mac."
 UNREACHED = ("The rented machine did not answer, so this was not made. Nothing ran on this Mac instead. "
              "Try again, or switch back to this Mac.")
+REJOIN_SECONDS = 600  # how long a Job waits for its machine when the connection to it drops (the Mac's own network)
 GONE = ("The rented machine stopped answering while making this. Nothing ran on this Mac instead. "
         "Try again, or switch back to this Mac.")
 # One node of each ComfyUI add-on Backlot uses: the far ComfyUI has the add-on when it knows the node
@@ -251,6 +252,24 @@ class Far(comfyui.ComfyUI):
             return True
         except Exception:
             return False
+
+    def rejoin(self, check=lambda: None, wait=None, pause=3):
+        """Reach a machine that is still on after the connection to it dropped: open the tunnel again until its ComfyUI
+        answers, for up to ten minutes. False when it does not. check: raises to stop waiting (a cancelled Job)."""
+        end, opened = time.time() + (REJOIN_SECONDS if wait is None else wait), time.time()
+        while time.time() < end:
+            check()
+            self.touch()  # still wanted: tick() must not turn the machine off meanwhile
+            if self.up():
+                return True
+            if not self.machine.connected() or time.time() - opened > 30:  # an ssh that is there but passes nothing
+                try:
+                    self.machine.open()
+                except (OSError, RuntimeError, subprocess.SubprocessError):
+                    pass
+                opened = time.time()
+            time.sleep(pause)
+        return False
 
     def ensure(self, on_stage=None, timeout=180):
         if not self.up():

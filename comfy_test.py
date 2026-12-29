@@ -37,7 +37,8 @@ PNG, MP4 = b"\x89PNG a picture", b"\x00\x00\x00\x18ftyp a clip"
 class Fake:
     """A ComfyUI that makes nothing: it remembers what it was asked and answers as told by `mode`.
     ok: finishes with a file. no_output: finishes with none. error: a node fails. drop: it dies mid-run.
-    slow: it never finishes (until interrupted). lost: it finishes, but the file cannot be fetched. empty: the file is empty."""
+    blink: the connection drops and the work goes on. forgot: it drops and
+    the work is no longer known. slow: it never finishes (until interrupted). lost: it finishes, but the file cannot be fetched. empty: the file is empty."""
 
     def __init__(self):
         self.mode, self.kind, self.asked, self.uploads, self.dead, self.done, self.count = "ok", "image", [], {}, False, {}, 0
@@ -72,6 +73,10 @@ class Fake:
         @app.get("/object_info/{node}")
         def object_info(node: str):
             return {node: {}} if node in self.nodes else {}
+
+        @app.get("/queue")
+        def queue():
+            return {"queue_running": [], "queue_pending": []}
 
         @app.post("/interrupt")
         def interrupt():
@@ -113,6 +118,10 @@ class Fake:
                 elif self.mode == "drop":
                     self.dead = True
                     await sock.close()
+                elif self.mode in ("blink", "forgot"):  # only the connection goes: the work is finished, or no longer known
+                    await sock.close()
+                    if self.mode == "blink":
+                        self.done[pid] = True
                 elif self.mode == "slow":
                     while ("interrupt", None) not in self.asked:
                         await sock.send_text(json.dumps({"type": "status", "data": {}}))
