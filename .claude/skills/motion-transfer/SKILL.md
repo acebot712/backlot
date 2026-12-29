@@ -9,7 +9,7 @@ A motion transfer copies a real performance, so the movement is a person's and e
 
 ## A trend video or dance Reel, in order
 
-Worked out on 2026-12-28 with a 39 second full-figure dance. Each step is explained below. Steps 1 to 6 are proven on 5 seconds; the full length was still being made when this was written.
+Worked out on 2026-12-28 with a 39 second full-figure dance. Each step is explained below. All of them have been run on the full 39 seconds.
 
 1. Look at the clip: one adult, cuts, the camera's zoom, what the mouth does, and whether the figure clears Instagram's buttons and caption.
 2. Choose an outfit and a place that suit the moment (a holiday, a season), opaque and simple to draw in motion, with nothing that mirrors her.
@@ -20,7 +20,7 @@ Worked out on 2026-12-28 with a 39 second full-figure dance. Each step is explai
 7. Run the whole length as one Job, and the face pass as another: about an hour for 39 seconds. Then blend, and check every two seconds, the joins, the lips and the sound.
 8. Give a silent copy too: a song inside the file can be muted, and Instagram's own library has the track. Posting is the Creator's decision, and so is the right to the clip.
 
-On the rented machine: keep the Mac awake and on steady Wi-Fi, and the Google Cloud sign-in fresh (without it the machines cannot be turned off by Backlot). One long Job waiting can start several machines, because Backlot counts waiting seconds and not Jobs; the spare ones should go after two idle minutes, so check that they do.
+On the rented machine: keep the Mac awake and on steady Wi-Fi, and the Google Cloud sign-in fresh (without it the machines cannot be turned off by Backlot). One long Job waiting can start several machines, because Backlot counts waiting seconds and not Jobs; the spare ones went by themselves after two idle minutes, but check that they do. The full run with its face pass, side by side on two machines, took about an hour and about $10.
 
 ## Before anything
 
@@ -53,12 +53,14 @@ On the rented machine: keep the Mac awake and on steady Wi-Fi, and the Google Cl
 
 ## A small face in a full-figure dance: the face pass
 
-In a full-figure clip the face is 70 to 110 pixels wide at 720p, and it changes from frame to frame: the likeness wanders, the lips flutter, a frame smears. 720p is the largest size there is, so no setting cures it. A second transfer of the face alone does (one 5 second test, 2026-12-28; not yet run on a long clip):
+In a full-figure clip the face is 70 to 110 pixels wide at 720p, and it changes from frame to frame: the likeness wanders, the lips flutter, a frame smears. 720p is the largest size there is, so no setting cures it. A second transfer of the face alone does (run on 5 seconds and then on 39, 2026-12-28):
 
 1. Find the source person's eyes, nose and mouth in every frame (`scripts/face_marks.swift`, macOS Vision, on frames scaled to twice the size; compile it with `swiftc` as `marks` in the folder the blend runs in, which is the name it looks for) and cut a square, smoothed window that follows the head, three face widths wide (`scripts/face_zoom.py`). The scripts are the working ones of that test: file names and frame counts at their top are to be set for the clip.
 2. Draw the character close from her LoRA (1:1, head and shoulders, same clothes and light), and line up her eyes and mouth with the first frame of that window. No streaks where the picture was extended.
 3. Transfer the square clip onto it: 1:1, 720p, the same `start` and `seconds`. Her face is about 320 pixels wide in it.
 4. Lay that face over the full-figure clip by the features found in both, at 1.5 times the size (`scripts/face_blend.py`): colour matched, soft edge, and where a hand or an arm crosses the chin the full-figure clip is kept, or a ghost of the hand shows.
+
+On the long clip the face was placed in 612 of 625 frames and held throughout. Where a hand passes in front of the face the blend can leave it see-through: use the untouched full-figure frame there (10 frames in 39 seconds), and do not tighten the whole blend, which left patches elsewhere.
 
 It costs a second transfer of the same length. The lips stay motion capture: no lip-sync Job. To have the character not sing along, close the source person's mouth in the clip instead (a closed-mouth frame of theirs laid over each frame): the mouth opened less than half as much, and the fluttering went.
 
@@ -68,6 +70,8 @@ The camera's push-in and pull-back does carry over: a source zoom of 1.6 came ba
 
 - **Do not trim, cross-fade or interpolate at the hand-overs between runs.** They are the Model's own consecutive frames. Measure instead: the frame difference across each hand-over should be no larger than between ordinary frames.
 - Check the first second for a doubled body and the whole clip for clothes that come and go, for hair painted onto her back or hip as she turns, and for her face drifting rounder: all three were in the first 720p transfer.
+
+- **Clothes drift late in a long clip.** After about 28 seconds a strapless top grew dark straps, the shoes changed colour for some steps and the earrings came and went. Compare the outfit in the last ten seconds with the opening picture. A thin thing on plain skin can be painted out on the Mac at no machine cost: mark its two ends every third frame, follow the dark line between them in each frame, and fill each row from the skin on either side. Stop the fill where the skin stops, leave out frames where a hand or hair covers it, and look at consecutive frames, not only samples.
 
 ## Check that she reads as an adult, at full size, before anyone sees it
 
