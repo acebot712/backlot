@@ -123,6 +123,8 @@ def run():
         r.append(check("animate: it is 1 to 60 seconds, no more than the video has, at a size it makes",
                        "1 to 60 seconds" in refused(seconds="90")[1].get("detail", "") and "ask for that or less" in refused(seconds="5")[1].get("detail", "")
                        and "not a second of it" in refused(start=2.5)[1].get("detail", "") and "Unknown size" in refused(res="1080p")[1].get("detail", "")))
+        r.append(check("animate: the movement's strength is above 0 and at most 4",
+                       all("strength is above 0 and at most 4" in refused(strength=s)[1].get("detail", "") for s in (0, -1, 4.5))))
         r.append(check("animate: empty words are refused", "Prompt is empty" in refused(prompt="  ")[1].get("detail", "")))
 
         est = call("POST", "/api/kernel/estimate", {"requests": [{"kind": "animate", "settings": {"size": "9:16", "res": "480p", "seconds": 5}},
@@ -130,11 +132,11 @@ def run():
         r.append(check("animate: before this Mac has finished one, a longer, larger clip is expected to take longer", len(est) == 2 and est[0] > est[1] > 0, str(est)))
 
         # ---- one run, end to end with the stand-in
-        s, job = call("POST", "/api/kernel/animate", dict(ask, motion="a person dancing", start=1, note={"for": "a test"}))
+        s, job = call("POST", "/api/kernel/animate", dict(ask, motion="a person dancing", start=1, strength=2, note={"for": "a test"}))
         p = job.get("params", {})
         r.append(check("animate: a request is queued as a Job of its own kind, with names kept as names and as much of the video as there is",
                        s == 200 and job["type"] == "animate" and job["app"] == ME and p["image"] == pic["id"] and p["video"] == vid["id"]
-                       and p["seconds"] == 2 and p["fps"] == 16 and p["size"] == "9:16" and p["res"] == "480p" and p["sound"] is True and job["note"] == {"for": "a test"}, str(job)))
+                       and p["seconds"] == 2 and p["fps"] == 16 and p["size"] == "9:16" and p["res"] == "480p" and p["sound"] is True and p["strength"] == 2.0 and job["note"] == {"for": "a test"}, str(job)))
         line = call("GET", "/api/kernel/queue", app="other")[1]["line"]
         r.append(check("animate: the Queue calls it a motion transfer to another App, and says nothing more",
                        all(x["what"] == "a motion transfer" for x in line if x["id"] == job["id"]) and "prompt" not in json.dumps(line), str(line)))
@@ -178,7 +180,7 @@ def run():
         opts = call("GET", "/api/kernel/options")[1].get("animate", {})
         r.append(check("animate: the options say whether it is installed, its sizes and its limits",
                        opts.get("installed") is True and opts.get("sizes") == ["320p", "480p", "720p"] and opts.get("seconds") == [1, 60] and opts.get("fps") == 16
-                       and opts.get("video_mb") == 200 and opts.get("video_seconds") == 120, str(opts)))
+                       and opts.get("strength") == [0.0, 4.0] and opts.get("video_mb") == 200 and opts.get("video_seconds") == 120, str(opts)))
     finally:
         proc.terminate()
         proc.wait()
@@ -206,6 +208,9 @@ def run():
     r.append(check("animate: the Model's own negative prompt names a child and a minor", all(w in g["neg"]["inputs"]["text"] for w in ("child", "minor"))))
     r.append(check("animate: the movement in words goes to the video's own run only when given",
                    animate.animate_graph(dict(p, motion="a person dancing"), 7, "a", "b", 81)["a2v"]["inputs"]["positive_pose"] == ["posm", 0]))
+    long = animate.animate_graph(dict(p, strength=2.0), 7, "a", "b", 161)
+    r.append(check("animate: the strength asked for goes to every run of the model, and is 1 when none was",
+                   a["pose_strength"] == 1.0 and [long[k]["inputs"]["pose_strength"] for k in ("a2v", "a2v1")] == [2.0, 2.0]))
     r.append(check("animate: frames sit on the 4k+1 grid at 16 a second, at most a minute's",
                    [animate.frames_for(s) for s in (1, 2, 3.4, 5, 9, 90)] == [17, 33, 57, 81, 145, 961]))
 

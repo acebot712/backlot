@@ -37,6 +37,7 @@ MAX_SECONDS = 60  # a minute: a run of the model is 81 frames, and a longer clip
 RUN = 81  # frames in one run of the model
 CARRIED = 1  # frames of the run before that the next one starts on (WanAnimate2ToVideo.CONTINUE_MOTION_FRAMES)
 SIZES = ("320p", "480p", "720p")
+STRENGTH = (0.0, 4.0)  # how firmly the movement is followed: above the first, at most the second; 1.0 when a request names none
 STEPS = 10  # the distilled model's own count, without guidance
 
 
@@ -94,6 +95,12 @@ def animate_params(r):
     except (TypeError, ValueError):
         raise Refused(400, "Seconds and start are numbers.")
     try:
+        strength = 1.0 if r.get("strength") is None else float(r["strength"])
+    except (TypeError, ValueError):
+        raise Refused(400, "A movement's strength is a number.")
+    if not STRENGTH[0] < strength <= STRENGTH[1]:
+        raise Refused(400, f"A movement's strength is above {STRENGTH[0]:g} and at most {STRENGTH[1]:g}.")
+    try:
         length = media.media_info(pictures.find_video(r["video"]))[0]
     except (subprocess.CalledProcessError, ValueError):
         raise Refused(400, "The video of the movement cannot be read.")
@@ -108,7 +115,7 @@ def animate_params(r):
         raise Refused(400, f"The video of the movement has {left:.1f} s from {start:g} s on: ask for that or less.")
     seconds = (frames_for(asked) - 1) / FPS
     return {"prompt": prompt, "motion": motion, "image": r["image"], "video": r["video"], "size": size, "res": res, "fps": FPS,
-            "seconds": int(seconds) if float(seconds).is_integer() else seconds, "start": start, "sound": bool(r.get("sound", True)),
+            "seconds": int(seconds) if float(seconds).is_integer() else seconds, "start": start, "sound": bool(r.get("sound", True)), "strength": strength,
             **({"place": r["place"]} if r.get("place") else {})}
 
 
@@ -138,7 +145,7 @@ def animate_graph(p, seed, ref_name, drive_name, frames, prefix="animate/studio"
         "a2v": {"class_type": "WanAnimate2ToVideo", "inputs": {
             "positive": ["pos", 0], "negative": ["neg", 0], "vae": ["vae", 0], "width": W, "height": H, "length": runs[0],
             "batch_size": 1, "reference_image": ["ref", 0], "pose_video": ["moves", 0], "clip_vision_output": ["cvref", 0],
-            "clip_vision_output_pose": ["cvpose", 0], "video_frame_offset": 0, "pose_strength": 1.0,
+            "clip_vision_output_pose": ["cvpose", 0], "video_frame_offset": 0, "pose_strength": float(p.get("strength") or 1.0),
             "pose_start_percent": 0.0, "pose_end_percent": 1.0, "reference_image_strength": 1.0}},
         "sampler": {"class_type": "KSamplerSelect", "inputs": {"sampler_name": "lcm"}},
         "sigmas": {"class_type": "BasicScheduler", "inputs": {"model": ["cache", 0], "scheduler": "simple", "steps": STEPS, "denoise": 1.0}},

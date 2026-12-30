@@ -329,7 +329,7 @@ def kernel_options():
     return {"name": NAME, **models.offer(), "aspects": ASPECTS, "image_sizes": {a: IMAGE_SIZES[a] for a in ASPECTS},
             "video_sizes": VIDEO_SIZES, "reads_negative": list(models.READS_NEGATIVE), "takes_lora": lora.takers(), "loras": lora.names(), "takes_pose": pose.takers(),
             "animate": {"name": animate.NAME, "installed": models.here(animate.KEY), "sizes": list(animate.SIZES), "fps": animate.FPS,
-                        "seconds": [1, animate.MAX_SECONDS], "video_mb": pictures.VIDEO_MAX_MB, "video_seconds": pictures.VIDEO_MAX_SECONDS},
+                        "seconds": [1, animate.MAX_SECONDS], "strength": list(animate.STRENGTH), "video_mb": pictures.VIDEO_MAX_MB, "video_seconds": pictures.VIDEO_MAX_SECONDS},
             "music": {"name": music.NAME, "installed": models.here(music.KEY), "bpm": list(music.BPM), "bars": list(music.BARS),
                       "keys": list(music.KEYS), "seconds": [3, music.MAX_SECONDS]},
             "refine": {"smooth": {"name": refine.NAMES["smooth"], "installed": models.here("smooth"), "max_fps": refine.SMOOTH_FPS},

@@ -18,6 +18,7 @@ Worked out on 2026-12-28 with a 39 second full-figure dance. Each step is explai
 5. In a full-figure clip, add the face pass. Keep the lips from motion capture; never a lip-sync Job. Close the source's mouth only if the Creator wants no singing.
 6. Show the Creator the 5 seconds and let them choose.
 7. Run the whole length as one Job, and the face pass as another: about an hour for 39 seconds. Then blend, and check every two seconds, the joins, the lips and the sound.
+   Measure the movement against the source before the Creator sees it, at five seconds and at full length ("Does she move as much", below). Then smooth it, every time ("Smooth it", below), and only then show the full clip.
 8. Give a silent copy too: a song inside the file can be muted, and Instagram's own library has the track. Posting is the Creator's decision, and so is the right to the clip.
 
 On the rented machine: keep the Mac awake and on steady Wi-Fi, and the Google Cloud sign-in fresh (without it the machines cannot be turned off by Backlot). One long Job waiting can start several machines, because Backlot counts waiting seconds and not Jobs; the spare ones went by themselves after two idle minutes, but check that they do. The full run with its face pass, side by side on two machines, took about an hour and about $10.
@@ -50,6 +51,26 @@ On the rented machine: keep the Mac awake and on steady Wi-Fi, and the Google Cl
 - `"sound": false` when the voice will be replaced.
 - **720p when the character speaks.** At 480p her mouth is a few dozen pixels and cannot form the shapes, so the lips look off against the words even though the timing is the source's own.
 - Test a new size on five seconds first, then run the full length. A full-length run at a new size failed after 35 minutes on memory that a five second test could not show; long transfers now save each run as its own piece, but the rule stands.
+
+## Does she move as much as the source, and as smoothly
+
+At the default `strength` of 1 a dance came back calmer than its source: hips 67% as far seen from the side, waist about half, and frames that stuck. Still frames show neither fault; the Creator saw both at once (2026-12-30).
+
+1. Measure: `scripts/moves_match.py CLIP SOURCE --start SECONDS`. It counts stuck frames and compares how far the hips, waist and chest travel. Hips under 85% look calmer than the source.
+2. Raise `strength` (above 0, at most 4) until it matches, and no further. One number does not suit a whole dance. In that one: facing the camera 1.3, from the side 2.5, turned away 2.25, a close ending 1.7. At 2.5 the front moved 137% as far and pushed her face out of the picture, and the ending strained her ribs.
+3. Test the strength on every part in the first round, all queued together. Testing two parts of four cost a second round.
+4. A high strength changes more than the movement: above 2 a low bun became a high knot from behind, and more loose hair flies out. Look at the hair and the framing as well as the numbers.
+5. The transfer runs about 1.5 frames ahead of its source. Start the sound 0.09 seconds in, or she is early on every beat.
+
+## Smooth it: a step of every dance, not an extra
+
+The transfer draws 16 frames a second and a phone films 30, so an unsmoothed dance looks jerky beside its source. The Creator saw it both times and chose the smooth version both times (2026-12-30). Do all of this before showing the full clip:
+
+1. Last of all, after the joins and any painting on the frames: `POST /api/kernel/refine` (docs/api.md, "A smoother, larger video"). Stuck frames are redrawn, 16 frames a second become 32, and the size doubles if asked. 14 seconds at 1080 by 1920, smoothing alone, took 9 minutes on the Mac; `parts` splits it over rented machines.
+2. Look at every new frame: `scripts/smooth_check.py sheets SMOOTH.mp4 FOLDER`. The Job holds the torn ones it finds, 49 of 61 on a fast dance. The rest were hands, a raised foot and hair in the fastest seconds. A stricter limit is no way out: catching them all would have thrown away 154 of 161 good frames.
+3. Hold the ones you found: `scripts/smooth_check.py hold SMOOTH.mp4 OUT.mp4 99 101 ...`.
+4. Measure again with `moves_match.py`: at least 20 different pictures in every second, no hold over 130 ms, and the hips still at 85% or more.
+5. Show old and new in one video, in time, with the sound: `scripts/smooth_check.py beside OLD.mp4 NEW.mp4 OUT.mp4`. Say the measured numbers with it, without being asked.
 
 ## When she turns: a side the picture does not show
 

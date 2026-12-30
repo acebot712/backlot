@@ -107,6 +107,7 @@ class KernelAnimate(BaseModel):
     seconds: str = "auto"  # 1 to 5; auto is as much of the video as there is, up to 5
     start: float = 0  # seconds into the video where the movement to follow begins
     sound: bool = True  # the clip keeps the sound of the part of the video it followed; false leaves it silent
+    strength: float | None = None  # how firmly the movement is followed, above 0 and at most 4; 1.0 when left out
     place: str | None = None  # where its work runs: "mac" or "rented" (places.py); left out, where Backlot's switch says
     seed: int = -1
     note: dict | None = None

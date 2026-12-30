@@ -43,7 +43,7 @@ curl -s -X POST http://127.0.0.1:8765/api/kernel/image -H 'content-type: applica
 | `POST /api/kernel/video` | `prompt`, `model`, `size`, `res`, `fps`, `quality`, `seconds`, `seed`, `image`, `end_image`, `look_image`, `sound`, `beats`, `negative`, `count`, `note` |
 | `POST /api/kernel/jobs/{id}/extend` | `seconds`, `prompt`, `seed`, `keep_last_frame`, `note`: a finished video made longer |
 | `POST /api/kernel/jobs/{id}/sound` | `prompt`, `seed`, `note`: a soundtrack for a finished video |
-| `POST /api/kernel/animate` | `prompt`, `motion`, `image`, `video`, `size`, `res`, `seconds`, `start`, `sound`, `seed`, `note`: a motion transfer (see below) |
+| `POST /api/kernel/animate` | `prompt`, `motion`, `image`, `video`, `size`, `res`, `seconds`, `start`, `sound`, `strength`, `seed`, `note`: a motion transfer (see below) |
 | `POST /api/kernel/music` | `video`, `prompt`, `bpm`, `bar`, `key`, `place`, `seed`, `note`: music for a video (see below) |
 | `POST /api/kernel/refine` | `video`, `smooth`, `enlarge`, `parts`, `place`, `seed`, `note`: a video made smoother, larger, or both (see below) |
 | `POST /api/kernel/lipsync` | `video`, `sound`, `place`, `seed`, `note`: a lip sync, on the rented machine only (see below) |
@@ -214,6 +214,7 @@ curl -s -X POST http://127.0.0.1:8765/api/kernel/animate -H 'content-type: appli
 | `seconds` | 1 to 60; `auto`, the default, is as much of the video as there is, up to 60. A clip over 5 seconds is made five seconds at a time in one Job, each part carrying on from the last frame of the one before, so it is one clip with no joins |
 | `start` | seconds into the video where the movement to follow begins |
 | `sound` | `true`, the default, keeps the sound of the part of the video the clip followed, so a dance stays on its beat; `false` leaves the clip silent |
+| `strength` | how firmly the movement is followed, above 0 and at most 4; 1 when left out. At 1 a fast dance comes out calmer than its video: on one dance the hips travelled 67 to 84 percent as far as the dancer's, and 101 to 105 percent at 2, with fewer frames that stand still (2026-12-30, two six second parts) |
 
 - Only the movement is taken from the video. Who is in the clip comes from the picture. There is no way to ask for the character's face on the video's own footage.
 - The picture and the video are each filled to the clip's shape and cut at the centre, and the video is read at 16 frames a second, so frame the character in the picture as the person is framed in the video (full body to full body).
