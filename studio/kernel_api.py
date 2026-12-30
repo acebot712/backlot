@@ -15,12 +15,12 @@ import time
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
-from . import animate, estimates, extend, lipsync, lora, music, media, models, pictures, places, pose, sound, submit
-from . import kernel  # noqa: F401 (the Kernel's eight kinds of Job are added as it loads)
+from . import animate, estimates, extend, lipsync, lora, music, media, models, pictures, places, pose, refine, sound, submit
+from . import kernel  # noqa: F401 (the Kernel's nine kinds of Job are added as it loads)
 from .errors import Refused
 from .jobs import APP_NAME, NOTE_MAX, OWN, asking, enqueue, expected, jobs, line, lock, mine, on_changed, readable
 from .jobs import cancel as cancel_job
-from .kernel_schemas import EstimateReq, KernelAnimate, KernelExtend, KernelImage, KernelLipsync, KernelMusic, KernelSound, KernelVideo
+from .kernel_schemas import EstimateReq, KernelAnimate, KernelExtend, KernelImage, KernelLipsync, KernelMusic, KernelRefine, KernelSound, KernelVideo
 from .presets import ASPECTS, CLIP_SECONDS, IMAGE_SIZES, PROMPT_MAX, VIDEO_SIZES
 from .settings import IMAGE_DIR, NAME, PORT, TEST_MODE, VERSION, VIDEO_DIR
 
@@ -127,6 +127,14 @@ def kernel_music(r: KernelMusic):
     is a new Job with the same picture; the video is not changed, and any sound it had is not kept. Answers the Job it
     queued."""
     return enqueue("music", music.music_params(r.model_dump(exclude={"seed", "note"})), r.seed, note=note_of(r))
+
+
+@app.post("/api/kernel/refine")
+def kernel_refine(r: KernelRefine):
+    """Make a finished video smoother (stuck frames redrawn, twice as many frames a second), larger (twice the width and
+    the height), or both. Answers the Jobs it queued: one, or one for each part asked for. Parts are joined by one more
+    Job, queued when the last of them is done, with the same "group" in its settings and "join" naming them."""
+    return [enqueue("refine", p, r.seed, note=note_of(r)) for p in refine.refine_params(r.model_dump(exclude={"seed", "note"}))]
 
 
 @app.post("/api/kernel/lipsync")
@@ -324,6 +332,9 @@ def kernel_options():
                         "seconds": [1, animate.MAX_SECONDS], "video_mb": pictures.VIDEO_MAX_MB, "video_seconds": pictures.VIDEO_MAX_SECONDS},
             "music": {"name": music.NAME, "installed": models.here(music.KEY), "bpm": list(music.BPM), "bars": list(music.BARS),
                       "keys": list(music.KEYS), "seconds": [3, music.MAX_SECONDS]},
+            "refine": {"smooth": {"name": refine.NAMES["smooth"], "installed": models.here("smooth"), "max_fps": refine.SMOOTH_FPS},
+                       "enlarge": {"name": refine.NAMES["enlarge"], "installed": models.here("enlarge"), "longest_side": refine.LONGEST_SIDE},
+                       "seconds": list(refine.SECONDS), "parts": [1, refine.PARTS]},
             "lipsync": {"name": "LatentSync 1.6", "available": lipsync.unavailable() is None, "why_not": lipsync.unavailable(),
                         "place": places.RENTED, "seconds": [1, lipsync.MAX_SECONDS]},
             "limits": {"count": list(submit.COUNT), "prompt": PROMPT_MAX, "clip_seconds": list(CLIP_SECONDS), "beats": submit.MAX_BEATS}}

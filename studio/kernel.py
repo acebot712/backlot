@@ -1,4 +1,4 @@
-"""The Kernel as it starts: the eight kinds of Job it runs itself, the one worker that runs every kind one at a time, and
+"""The Kernel as it starts: the nine kinds of Job it runs itself, the one worker that runs every kind one at a time, and
 stopping it all (Quit). Nothing here, or in anything this module loads, knows of an App: not Backlot's own (its Films,
 Scenes, Edits, Director, Elements and Library) nor any other. An App in this process adds its own kinds beside these
 (kinds.add; Backlot's does in pipeline.py) and listens for what it cares about (jobs.on_queued, jobs.on_ended). An App
@@ -8,7 +8,7 @@ import signal
 import threading
 import time
 
-from . import animate, comfy, estimates, jobs, kinds, lipsync, music, media, pictures, places, runners
+from . import animate, comfy, estimates, jobs, kinds, lipsync, music, media, pictures, places, refine, runners
 from .jobs import app_of, current, lock, queue, save_state, update
 from .errors import Refused
 from .settings import IMAGE_DIR, VIDEO_DIR
@@ -46,6 +46,9 @@ kinds.add("animate", runners.run_animate, loads=(animate.KEY,), engine="video:an
 # the words of a music Job describe music, and its Model draws no one: the adults-only rule has nothing to hold here
 kinds.add("music", runners.run_music, loads=(music.KEY,), engine="music", seconds=music.guess, learns=True, words="music for a video")
 kinds.add("lipsync", runners.run_lipsync, loads=(lipsync.KEY,), engine="lipsync", seconds=lipsync.guess, learns=True, words="a lip sync")
+
+# nor has a refine: it takes no words, and draws only what lies between a video's own frames, or the same frames larger
+kinds.add("refine", runners.run_refine, loads=refine.loads, engine="refine", seconds=refine.guess, learns=True, words="a smoother, larger video")
 
 
 def note_freeze(job, file):

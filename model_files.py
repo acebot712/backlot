@@ -82,6 +82,10 @@ WAN5B_FILES = {
 
 # The files that make each Model installed, as (ComfyUI model folder kind, file name). Every one must be in model
 # storage. "flux_base" is FLUX Klein's Best detail. LTX-2.5 and the planner are whole folders, placed by config.json.
+# Refine (studio/refine.py): FILM draws the frames between two frames, Real-ESRGAN doubles a picture's size.
+SMOOTH_FILES = {"model": ("frame_interpolation", "film_net_fp16.safetensors")}  # Comfy-Org/frame_interpolation, 69 MB
+ENLARGE_FILES = {"model": ("upscale_models", "RealESRGAN_x2plus.pth")}  # xinntao/Real-ESRGAN v0.2.1, BSD 3-Clause, 67 MB
+
 FILES = {
     "flux": [("diffusion_models", FLUX_UNET), ("text_encoders", FLUX_TEXT_ENCODER), ("vae", FLUX_VAE)],
     "flux_base": [("diffusion_models", FLUX_BASE_UNET)],
@@ -97,9 +101,11 @@ FILES = {
     "animate": list(ANIMATE_FILES.values()),  # not a Model a request picks: what the animate kind of Job loads (studio/animate.py)
     "lipsync": list(LIPSYNC_FILES.values()),  # the same for the lipsync kind (studio/lipsync.py)
     "music": list(MUSIC_FILES.values()),  # and for the music kind (studio/music.py)
+    "smooth": list(SMOOTH_FILES.values()),  # and the two halves of the refine kind (studio/refine.py)
+    "enlarge": list(ENLARGE_FILES.values()),
 }
 RENTED_ONLY = ("lipsync",)  # kept in the bucket and never on this Mac: setup fetches their files there whatever this Mac has
-BUCKET_ALWAYS = (*RENTED_ONLY, "music")  # fetched into the bucket from their public source whether or not this Mac has them
+BUCKET_ALWAYS = (*RENTED_ONLY, "music", "smooth", "enlarge")  # fetched into the bucket from their public source whether or not this Mac has them
 
 
 # Likeness for the SDXL image models (WAI-illustrious and its family): a ControlNet that holds a picture's outlines and

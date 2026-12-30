@@ -30,6 +30,8 @@ SOURCES = {
     "checkpoints/sdpose_wholebody_fp16.safetensors": f"{HF}/Comfy-Org/SDPose/resolve/main/checkpoints/sdpose_wholebody_fp16.safetensors",
     "latentsync/latentsync_unet.pt": f"{HF}/ByteDance/LatentSync-1.6/resolve/main/latentsync_unet.pt",
     "checkpoints/ace_step_1.5_turbo_aio.safetensors": f"{HF}/Comfy-Org/ACE-Step-1.5/resolve/main/checkpoints/ace_step_1.5_turbo_aio.safetensors",
+    "frame_interpolation/film_net_fp16.safetensors": f"{HF}/Comfy-Org/frame_interpolation/resolve/main/frame_interpolation/film_net_fp16.safetensors",
+    "upscale_models/RealESRGAN_x2plus.pth": "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.1/RealESRGAN_x2plus.pth",
     "latentsync/whisper_tiny.pt": f"{HF}/ByteDance/LatentSync-1.6/resolve/main/whisper/tiny.pt",
 }
 

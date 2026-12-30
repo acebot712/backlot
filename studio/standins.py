@@ -5,7 +5,7 @@ adds brings a stand-in of its own (a Plan's in director.py, an Outline's in outl
 import subprocess
 import uuid
 
-from . import animate, assembly, lipsync, media, music
+from . import animate, assembly, lipsync, media, music, refine
 from .errors import Refused
 from .jobs import record_inputs, update
 from .presets import IMAGE_SIZES, extend_frames, job_run, video_dims, video_fps, video_frames
@@ -127,6 +127,23 @@ def run_music(job):
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=f=220:d={float(p['seconds']) + 2:.2f}", str(track)], check=True)
         return track
     return music.run_music(job, render)
+
+
+def run_refine(job):
+    """The real choosing of frames, joining and saving of a refine Job (plain ffmpeg), with ffmpeg repeating and scaling the
+    frames in place of the two models."""
+    def render(job, p, video, work):
+        fps, n = p["fps"], round(p["seconds"] * p["fps"])
+        first, last = refine.span(n, set(), p.get("part"))
+        ends = not p.get("part") or p["part"][0] == p["part"][1]
+        record_inputs(job, "", {"video": p["video"], "first": first, "last": last, "clips": refine.smooth_clips(first, last, set())})
+        chain = [f"select='between(n,{first},{last if ends else last - 1})'", f"setpts=N/{fps:g}/TB"]
+        chain += [f"fps={2 * fps:g}"] if p.get("smooth") else []
+        chain += ["scale=2*iw:2*ih"] if p.get("enlarge") else []
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(video), "-an", "-vf", ",".join(chain), "-c:v", "libx264", "-crf", "12",
+                        "-pix_fmt", "yuv420p", str(work / "clip.mp4")], check=True)
+        return work / "clip.mp4", dict({"held": [2 * first + 1], "redrawn": []} if p.get("smooth") else {}, fps=fps * (2 if p.get("smooth") else 1))
+    return refine.run_refine(job, render)
 
 
 def run_lipsync(job):

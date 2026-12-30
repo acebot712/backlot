@@ -23,6 +23,7 @@ MODEL_FOLDERS = {
     "checkpoints": ["checkpoints"],
     "loras": ["loras"],
     "upscale_models": ["upscale_models"],
+    "frame_interpolation": ["frame_interpolation"],
     "latent_upscale_models": ["latent_upscale_models"],
     "background_removal": ["background_removal"],
     "clip_vision": ["clip_vision"],

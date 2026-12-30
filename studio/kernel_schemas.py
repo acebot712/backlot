@@ -76,6 +76,17 @@ class KernelMusic(BaseModel):
     note: dict | None = None
 
 
+class KernelRefine(BaseModel):
+    """A finished video made smoother, larger, or both. The video itself is not changed."""
+    video: str  # the video: upload:<id>, or job:<id> for the video a Job made
+    smooth: bool = True  # redraw stuck frames and double the frames a second
+    enlarge: bool = True  # double the width and the height
+    parts: int = 1  # Jobs to cut the work into, 1 to 8, so several rented machines can share it
+    place: str | None = None  # where its work runs: "mac" or "rented" (places.py); left out, where Backlot's switch says
+    seed: int = -1  # nothing here is drawn by chance; kept so every Job is asked for the same way
+    note: dict | None = None
+
+
 class KernelLipsync(BaseModel):
     """A lip sync: a video with its mouth drawn again to match speech. Runs on the rented machine only."""
     video: str  # the video: upload:<id>, or job:<id> for the video a Job made

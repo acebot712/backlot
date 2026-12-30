@@ -45,6 +45,7 @@ curl -s -X POST http://127.0.0.1:8765/api/kernel/image -H 'content-type: applica
 | `POST /api/kernel/jobs/{id}/sound` | `prompt`, `seed`, `note`: a soundtrack for a finished video |
 | `POST /api/kernel/animate` | `prompt`, `motion`, `image`, `video`, `size`, `res`, `seconds`, `start`, `sound`, `seed`, `note`: a motion transfer (see below) |
 | `POST /api/kernel/music` | `video`, `prompt`, `bpm`, `bar`, `key`, `place`, `seed`, `note`: music for a video (see below) |
+| `POST /api/kernel/refine` | `video`, `smooth`, `enlarge`, `parts`, `place`, `seed`, `note`: a video made smoother, larger, or both (see below) |
 | `POST /api/kernel/lipsync` | `video`, `sound`, `place`, `seed`, `note`: a lip sync, on the rented machine only (see below) |
 | `POST /api/kernel/upload` | a picture, or a video of movement for a motion transfer, as form field `file`; answers `{"id": "upload:...", "kind": "image"}` or `"video"` |
 | `GET /api/kernel/jobs` and `/api/kernel/jobs/{id}` | your own Jobs, and one of them: poll it until `status` is `done`, `failed` or `cancelled` |
@@ -242,6 +243,28 @@ curl -s -X POST http://127.0.0.1:8765/api/kernel/music -H 'content-type: applica
 - The music does not follow the picture by itself. To cut a video to it, choose `bpm` so that a Shot lasts a whole number of bars: with four beats to a bar, a Shot of 3.43 seconds is one bar at 70 beats a minute (`bpm = 240 / seconds of a bar`).
 - It needs one file, `ace_step_1.5_turbo_aio.safetensors` (Comfy-Org/ACE-Step-1.5 on Hugging Face, Apache 2.0, 9.3 GB), in `checkpoints/` of model storage. Setup does not install it. `GET /api/kernel/options` says under `music` whether it is installed.
 - It runs on this Mac or on the rented machine (`place`), like any work ComfyUI does.
+
+## A smoother, larger video
+
+`POST /api/kernel/refine` finishes a clip: it redraws stuck frames and doubles the frames a second (FILM), doubles the width and the height (Real-ESRGAN x2), or both. The answer is a list of Jobs of type `refine`: one, or one for each part. The video is not changed, and the new clip keeps its sound.
+
+```bash
+curl -s -X POST http://127.0.0.1:8765/api/kernel/refine -H 'content-type: application/json' \
+  -d '{"video": "job:<id>", "parts": 4, "place": "rented"}'
+```
+
+| Field | Meaning |
+|---|---|
+| `video` | the video, half a second to 60 seconds: `job:<id>` or `upload:<id>` |
+| `smooth` | `true` unless told. A video with more than 30 frames a second is refused |
+| `enlarge` | `true` unless told. A video of more than 1440 on its longer side is refused |
+| `parts` | 1 to 8 Jobs to cut the work into; 1 unless told, and each part is at least a second |
+| `place` | `mac` or `rented`; left out, where Backlot's switch says |
+
+- Smoothing tears what moves fastest. Every new frame is compared with the two real ones beside it, and a torn one gives way to the frame before it. The result says which: `held`, counted in frames of the new clip, and `redrawn` for the stuck ones. The check missed 3 of 49 badly torn frames in the one dance it was measured on, so look at the fast moments before posting.
+- With parts, each is a silent clip of its own, and different rented machines can make them at once. When the last is done one more Job joins them: it has the same `group` in its settings, and `join` names the parts. If a part fails, nothing is joined. A machine that is not on yet takes about five minutes to start, so parts help a long video, or right after other work there.
+- On a 48 GB M5 Pro, 14.5 seconds at 704x1280 took 3 minutes to smooth and 15 to enlarge (2026-12-30). It has not been timed on a rented machine.
+- It needs `film_net_fp16.safetensors` in model storage's `frame_interpolation` folder (Comfy-Org/frame_interpolation on Hugging Face, 69 MB) and `RealESRGAN_x2plus.pth` in `upscale_models` (Real-ESRGAN's release v0.2.1 on GitHub, 67 MB). Setup does not install them. `GET /api/kernel/options` says under `refine` which are installed.
 
 ## A lip sync
 
