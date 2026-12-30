@@ -77,6 +77,15 @@ def run():
                    expect("image", images, model="wai") == 500 and expect("image", images, model="wai", quality="draft") == 30
                    and expect("image", images) == 70 and expect("image", images, model="noobai") == 60 and expect("image", [], model="wai") == 75
                    and expect("image", images, quality="max") == 600))
+    at = lambda when, took, **p: dict(done("image", took, model="fineporn", quality="draft", **p), started=when, finished=when + took)
+    quick, slow = [at(1000 + 60 * i, 10) for i in range(60)], [at(90000 + 60 * i, 40) for i in range(5)]
+    r.append(check("estimates: a guess goes by the latest few finished Jobs, in whatever order they are listed, not by the middle of all of them",
+                   expect("image", quick, model="fineporn", quality="draft") == 10
+                   and expect("image", quick + slow[:2], model="fineporn", quality="draft") == 10  # two slow ones may be chance
+                   and expect("image", quick + slow[:3], model="fineporn", quality="draft") == 40
+                   and expect("image", slow + quick, model="fineporn", quality="draft") == 40
+                   and expect("sized", [dict(done("sized", 10 + i), finished=1010 + i) for i in range(9)] +
+                              [dict(done("sized", 40), started=5000 + i, finished=5040 + i) for i in range(3)], pages=1) == 40))
     videos = [done("video", 400, quality="draft", **clip), done("video", 600, quality="draft", **clip), done("video", 800, quality="draft", **clip),
               done("video", 50, quality="draft", model="h3", **clip)]
     r.append(check("estimates: a video goes by what finished clips of the same Model and quality took for their work, scaled to this one",

@@ -66,8 +66,19 @@ def took(job):
     return job["finished"] - job["started"] if job.get("finished") and job.get("started") else 0
 
 
+RECENT = 5  # how many finished Jobs like it a guess goes by, the latest ones
+
+
 def _finished(kind, history):
-    return [j for j in history if j.get("status") == "done" and j.get("type") == kind and took(j) > 0]
+    """This kind's finished Jobs, the latest last."""
+    return sorted((j for j in history if j.get("status") == "done" and j.get("type") == kind and took(j) > 0), key=lambda j: j["finished"])
+
+
+def _lately(runs):
+    """The latest few of them. The same Model at the same quality can take four times as long from one batch to the
+    next (40 seconds a picture, not 10), and the middle of everything ever made hides that: a batch of 42 pictures was
+    once thought too short for a second rented machine."""
+    return runs[-RECENT:]
 
 
 def learned(kind, p, history=()):
@@ -77,20 +88,20 @@ def learned(kind, p, history=()):
     if kind == "video":  # like it: the same Model and quality. By the work done, not the guess: loading is part of what was measured
         runs = [j for j in runs if j["params"].get("quality") == p.get("quality")
                 and (j["params"].get("model") or models.DEFAULT["video"]) == (p.get("model") or models.DEFAULT["video"])]
-        return median(took(j) / video_work(j["params"]) for j in runs) * video_work(p) / guess(kind, p) if runs else 1.0
+        return median(took(j) / video_work(j["params"]) for j in _lately(runs)) * video_work(p) / guess(kind, p) if runs else 1.0
     if kind == "extend" or kinds.get(kind).get("learns"):
-        return median(took(j) / guess(kind, j["params"]) for j in runs) if runs else 1.0
+        return median(took(j) / guess(kind, j["params"]) for j in _lately(runs)) if runs else 1.0
     return 1.0
 
 
 def expected_seconds(job, history=()):
     """Seconds this Job is expected to take. history: finished Jobs to learn from (any others are ignored)."""
     kind, p = job["type"], job.get("params") or {}
-    if kind == "image":  # the middle time of finished images of the same Model and quality
-        same = [took(j) for j in _finished(kind, history)
+    if kind == "image":  # the middle time of the latest finished images of the same Model and quality
+        same = [j for j in _finished(kind, history)
                 if (j["params"].get("quality") or "fast") == (p.get("quality") or "fast")
                 and (j["params"].get("model") or models.DEFAULT["image"]) == (p.get("model") or models.DEFAULT["image"])]
-        return median(same) if same else guess(kind, p)
+        return median(took(j) for j in _lately(same)) if same else guess(kind, p)
     return guess(kind, p) * learned(kind, p, history)
 
 
