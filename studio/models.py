@@ -328,7 +328,7 @@ def here(key):
 
 def needs_said(key):
     """A missing Model in a few words, for a step that cannot be taken: Needs FLUX Klein, not installed yet."""
-    name = MODELS[key]["name"] if key in MODELS else {"flux_base": "FLUX Klein's Best detail model", "planner": "the planner", "mmaudio": "MMAudio", "animate": "Wan Animate 2", "lipsync": "the lip-sync model", "music": "ACE-Step 1.5", "smooth": "FILM", "enlarge": "Real-ESRGAN x2"}.get(key, key)
+    name = MODELS[key]["name"] if key in MODELS else {"flux_base": "FLUX Klein's Best detail model", "planner": "the planner", "mmaudio": "MMAudio", "animate": "Wan Animate 2", "follow": "Wan 2.2 Fun Control", "follow_vace": "Wan 2.2 Fun VACE", "lipsync": "the lip-sync model", "music": "ACE-Step 1.5", "smooth": "FILM", "enlarge": "Real-ESRGAN x2"}.get(key, key)
     return f"Needs {name}, not installed yet"
 
 

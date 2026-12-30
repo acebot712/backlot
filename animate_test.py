@@ -248,6 +248,32 @@ def run():
     r.append(check("animate: the runs' clips are put end to end as one clip with every frame once, and the parts are removed",
                    probe(whole)[0].get("nb_read_frames") == "32" and probe(whole)[0].get("r_frame_rate") == "16/1" and not any(f.exists() for f in parts), str(probe(whole)[0])))
     whole.unlink(missing_ok=True)
+    fg = an.follow_graph({"prompt": "her", "motion": "", "size": "9:16", "res": "720p", "guide": "outlines"}, 7, "r.png", "d.mp4", 81)
+    r.append(check("animate: asked to follow outlines, the video's frames go through Canny into Wan 2.2 Fun Control with the picture as its reference, two experts, two steps each",
+                   an.loads({"guide": "outlines"}) == ("follow",) and an.loads({}) == ("animate",) and an.loads(None) == ("animate",)
+                   and fg["edges"]["class_type"] == "Canny" and fg["edges"]["inputs"]["image"] == ["moves", 0]
+                   and fg["c2v"]["class_type"] == "Wan22FunControlToVideo" and fg["c2v"]["inputs"]["control_video"] == ["edges", 0]
+                   and fg["c2v"]["inputs"]["ref_image"] == ["ref", 0] and fg["c2v"]["inputs"]["length"] == 81 and (fg["c2v"]["inputs"]["width"], fg["c2v"]["inputs"]["height"]) == (704, 1280)
+                   and fg["h"]["inputs"]["end_at_step"] == 2 and fg["l"]["inputs"]["start_at_step"] == 2 and fg["l"]["inputs"]["latent_image"] == ["h", 0]
+                   and fg["uh"]["inputs"]["unet_name"].startswith("wan2.2_fun_control_high") and fg["save"]["inputs"]["filename_prefix"].endswith("_00")
+                   and an.graph_for({"prompt": "x", "motion": "", "size": "9:16", "res": "480p"}, 5, "r.png", "d.mp4", 81).keys() == an.animate_graph({"prompt": "x", "motion": "", "size": "9:16", "res": "480p"}, 5, "r.png", "d.mp4", 81).keys()))
+    lg = an.follow_graph({"prompt": "her", "motion": "", "size": "9:16", "res": "720p", "guide": "outlines", "lora": "her", "lora_strength": 0.8}, 7, "r.png", "d.mp4", 81)
+    r.append(check("animate: a likeness named for the outline guide is loaded for each expert after its 4-step LoRA, and none is loaded when none is named",
+                   lg["ch"]["inputs"] == {"model": ["lh", 0], "lora_name": "her_high_noise.safetensors", "strength_model": 0.8}
+                   and lg["cl"]["inputs"]["lora_name"] == "her_low_noise.safetensors" and lg["sh"]["inputs"]["model"] == ["ch", 0] and lg["sl"]["inputs"]["model"] == ["cl", 0]
+                   and "ch" not in fg and fg["sh"]["inputs"]["model"] == ["lh", 0] and an.lora_files({}) == []))
+    vg = an.follow_graph({"prompt": "her", "motion": "", "size": "9:16", "res": "720p", "guide": "outlines_vace", "lora": "her"}, 7, "r.png", "d.mp4", 81)
+    r.append(check("animate: the second outline guide runs Wan 2.2 Fun VACE with the text-to-video 4-step LoRAs, the picture as its reference, and the reference's frames taken off before decoding",
+                   an.loads({"guide": "outlines_vace"}) == ("follow_vace",) and vg["c2v"]["class_type"] == "WanVaceToVideo" and vg["c2v"]["inputs"]["reference_image"] == ["ref", 0]
+                   and vg["c2v"]["inputs"]["control_video"] == ["edges", 0] and vg["uh"]["inputs"]["unet_name"].startswith("wan2.2_fun_vace_high") and "t2v" in vg["lh"]["inputs"]["lora_name"]
+                   and vg["trim"]["inputs"] == {"samples": ["l", 0], "trim_amount": ["c2v", 3]} and vg["dec"]["inputs"]["samples"] == ["trim", 0]
+                   and vg["ch"]["inputs"]["lora_name"] == "her_high_noise.safetensors" and "trim" not in fg and fg["dec"]["inputs"]["samples"] == ["l", 0]))
+    said = [refusal(lambda: an.likeness({"lora": "her"}, "pose")), refusal(lambda: an.likeness({"lora": "a/b"}, "outlines")),
+            refusal(lambda: an.likeness({"lora": "her", "lora_strength": 3}, "outlines")), refusal(lambda: an.likeness({"lora": "no_such_file_here"}, "outlines"))]
+    r.append(check("animate: a likeness without the outline guide, named by a path, too strong or not in the loras folder is refused with a sentence, and none asked for adds nothing",
+                   all(said) and an.likeness({}, "pose") == {}, said))
+    said = refusal(lambda: an.animate_params({"prompt": "her", "image": "upload:nope.png", "video": "upload:nope.mp4", "guide": "edges"}))
+    r.append(check("animate: a guide that is neither pose nor outlines is refused with a sentence, once the picture and the video are found", bool(said), said))
     return r
 
 

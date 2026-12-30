@@ -275,6 +275,23 @@ esac
     (tmp / "empty").write_text("")
     results.append(check("places: what a machine can have is what is in the bucket, by model folder; an empty bucket is nothing, not a fault",
                          stock == {"loras": ["a.safetensors"], "vae": ["b.safetensors", "c.safetensors"]} and g.stock() == {}, str(stock)))
+    held, asked, looked = places._state["has"], [], places._looked["at"]
+    stand.stock = lambda: asked.append(1) or {"loras": ["old.safetensors", "new.safetensors"]}
+    places._state["has"], places._looked["at"], lora = {"loras": ["old.safetensors"]}, 0.0, lambda n: {"model": "fineporn", "lora": n}
+    real, models.missing = models.missing, lambda kind, params: None  # every Model is there: only the LoRA can be new
+    try:
+        places.restock("image", lora("old.safetensors"))
+        places.restock("image", {"model": "fineporn"})
+        before = len(asked)
+        places.restock("image", lora("new.safetensors"))
+        after = places._state["has"]["loras"]
+        places.restock("image", lora("nowhere.safetensors"))
+    finally:
+        models.missing = real
+    results.append(check("places: a LoRA put in the bucket while a machine is on is found by the first Job that names it, asked at most once a minute",
+                         before == 0 and "new.safetensors" in after and len(asked) == 1, str((before, after, asked))))
+    places._state["has"], places._looked["at"] = held, looked
+    del stand.stock
     results.append(check("places: a provider this Backlot does not know is no machine", places.ADAPTERS.get("gcloud") is places.GoogleCloud and places.ADAPTERS.get("other") is None))
 
     # ---- stopping Backlot

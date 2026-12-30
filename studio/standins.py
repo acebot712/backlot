@@ -111,7 +111,7 @@ def run_animate(job):
         W, H = video_dims(p)
         record_inputs(job, "", {"prompt": p["prompt"], "motion": p.get("motion", ""), "start_image": p["image"], "end_image": None, "refs": [],
                                 "video": p["video"], "start": p.get("start"), "seconds": p["seconds"], "frames": frames, "fps": p["fps"], "width": W, "height": H,
-                                "graph": sorted(animate.animate_graph(p, job["seed"], ref.name, drive.name, frames))})
+                                "graph": sorted(animate.graph_for(p, job["seed"], ref.name, drive.name, frames))})
         raw = VIDEO_DIR / f".comfy_{job['id'][:6]}.mp4"
         raw.write_bytes(drive.read_bytes())
         return raw

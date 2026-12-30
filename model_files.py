@@ -54,6 +54,31 @@ H3_FILES = {
     "vae": ("vae", "minimax_h3_video_vae_int8_convrot.safetensors"),
     "audio_vae": ("vae", "minimax_h3_audio_vae_fp32.safetensors"),
 }
+# Wan 2.2 Fun Control (Comfy-Org/Wan_2.2_ComfyUI_Repackaged, Apache 2.0): a picture of a character and a video give a
+# clip that follows the video frame by frame, by its outlines, with the character drawn in. The two experts are its
+# own; the 4-step LoRAs, the text encoder and the VAE are Wan 2.2's. Kept in the bucket only: 29 GB that this Mac has no
+# room to run beside anything else.
+# A likeness trained for the Wan 2.2 video model is two files in loras, one for each expert: a name plus these endings.
+WAN_LORA_ENDS = ("_high_noise.safetensors", "_low_noise.safetensors")
+FOLLOW_FILES = {
+    "high": ("diffusion_models", "wan2.2_fun_control_high_noise_14B_fp8_scaled.safetensors"),
+    "low": ("diffusion_models", "wan2.2_fun_control_low_noise_14B_fp8_scaled.safetensors"),
+    "high_lora": WAN_FILES["high_lora"],
+    "low_lora": WAN_FILES["low_lora"],
+    "text": WAN_FILES["text"],
+    "vae": WAN_FILES["vae"],
+}
+# Wan 2.2 Fun VACE (the same repository and licence): the same work, outlines in and the character drawn, by a model
+# made from Wan 2.2's text-to-video model, the one a likeness LoRA is trained on, so such a LoRA is known to fit it.
+# Its 4-step LoRAs are the text-to-video ones. Kept in the bucket only: 37 GB.
+FOLLOW_VACE_FILES = {
+    "high": ("diffusion_models", "wan2.2_fun_vace_high_noise_14B_fp8_scaled.safetensors"),
+    "low": ("diffusion_models", "wan2.2_fun_vace_low_noise_14B_fp8_scaled.safetensors"),
+    "high_lora": ("loras", "wan2.2_t2v_lightx2v_4steps_lora_v1.1_high_noise.safetensors"),
+    "low_lora": ("loras", "wan2.2_t2v_lightx2v_4steps_lora_v1.1_low_noise.safetensors"),
+    "text": WAN_FILES["text"],
+    "vae": WAN_FILES["vae"],
+}
 # Wan Animate 2 (Comfy-Org/Wan-Animate-2 on Hugging Face, Apache 2.0), the distilled few-step version: a picture of a
 # character and a video of movement give a clip of the character making that movement. It shares Wan 2.2's text
 # encoder and VAE, and reads both the picture and the video's first frame through a CLIP vision model.
@@ -99,13 +124,15 @@ FILES = {
     "dasiwa": list(DASIWA_FILES.values()),
     "h3": list(H3_FILES.values()),
     "animate": list(ANIMATE_FILES.values()),  # not a Model a request picks: what the animate kind of Job loads (studio/animate.py)
+    "follow": list(FOLLOW_FILES.values()),  # the same kind of Job when it follows the video's outlines, not its skeleton
+    "follow_vace": list(FOLLOW_VACE_FILES.values()),  # and when the outlines are followed by Wan 2.2 Fun VACE
     "lipsync": list(LIPSYNC_FILES.values()),  # the same for the lipsync kind (studio/lipsync.py)
     "music": list(MUSIC_FILES.values()),  # and for the music kind (studio/music.py)
     "smooth": list(SMOOTH_FILES.values()),  # and the two halves of the refine kind (studio/refine.py)
     "enlarge": list(ENLARGE_FILES.values()),
 }
 RENTED_ONLY = ("lipsync",)  # kept in the bucket and never on this Mac: setup fetches their files there whatever this Mac has
-BUCKET_ALWAYS = (*RENTED_ONLY, "music", "smooth", "enlarge")  # fetched into the bucket from their public source whether or not this Mac has them
+BUCKET_ALWAYS = (*RENTED_ONLY, "music", "smooth", "enlarge", "follow", "follow_vace")  # fetched into the bucket from their public source whether or not this Mac has them
 
 
 # Likeness for the SDXL image models (WAI-illustrious and its family): a ControlNet that holds a picture's outlines and

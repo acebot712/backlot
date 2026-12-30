@@ -32,7 +32,7 @@ import time
 from pathlib import Path
 
 import comfyui
-from model_files import LIKENESS_FILES
+from model_files import LIKENESS_FILES, WAN_LORA_ENDS
 
 from . import models
 from .errors import Refused
@@ -537,11 +537,13 @@ _looked = {"at": 0.0}
 
 
 def restock(kind, params):
-    """Ask again what the machines can have when a Job for them needs a Model they were not seen to have: files put
+    """Ask again what the machines can have when a Job for them needs a Model or a LoRA they were not seen to have: files put
     where they are kept (the bucket) while a machine is on were not known until it had been turned off and on again.
     At most once a minute."""
     with at(RENTED):
-        if _state["has"] is None or models.missing(kind, params or {}) is None or time.time() - _looked["at"] < 60:
+        lora = (params or {}).get("lora")
+        unseen = models.missing(kind, params or {}) is not None or (lora and lora not in (_state["has"] or {}).get("loras", []))
+        if _state["has"] is None or not unseen or time.time() - _looked["at"] < 60:
             return
     _looked["at"] = time.time()
     try:
@@ -799,8 +801,8 @@ def needed(job):
         reader = models.reader_for(p.get("model")) if models.known("image", p.get("model") or models.DEFAULT["image"]) else None
         pairs += [(f, name) for kind, name in models.FILES.get(reader or "", []) for f in comfyui.MODEL_FOLDERS[kind]]
         pairs += [*LIKENESS_FILES, ("loras", models.KREA2_EDIT_LORA)]
-    if p.get("lora"):  # the one LoRA the request named (lora.py)
-        pairs.append(("loras", p["lora"]))
+    if p.get("lora"):  # the one LoRA the request named (lora.py); a motion transfer's is a pair of files (animate.py)
+        pairs += [("loras", n) for n in ([p["lora"] + end for end in WAN_LORA_ENDS] if job["type"] == "animate" else [p["lora"]])]
     if p.get("pose"):  # the pose LoRA and the model that finds the skeleton (pose.py)
         pairs += [("loras", models.POSE_LORA), ("checkpoints", models.POSE_READER)]
     return list(dict.fromkeys(f"{f}/{name}" for f, name in pairs if name in has.get(f, [])))

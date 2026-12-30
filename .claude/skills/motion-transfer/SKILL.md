@@ -102,6 +102,28 @@ It costs a second transfer of the same length. The lips stay motion capture: no 
 
 The camera's push-in and pull-back does carry over: a source zoom of 1.6 came back as 1.44, with the camera's movement named in `motion`.
 
+## When someone else touches the character: the outline guide
+
+Worked out on 2026-12-30 with an 11 second phone clip, shot from the other person's side: a hand pulls a strap, then holds her chin, squeezes her cheeks and presses a thumb on her lips. `docs/api.md` has the request (`guide`, `lora`).
+
+What each guide carries, measured on that clip:
+
+| | the character's face | a hand touching her | clothes pulled, skin pressed | her blinks |
+|---|---|---|---|---|
+| `pose` (the default) | yes, from the picture | the hand, yes | no: the strap stays, the lips do not bend | yes |
+| `outlines`, whole frame | no: the source person's face shape comes with the outlines | yes | yes | yes |
+| `outlines`, source softened above the nose | partly | yes | yes | no |
+
+- **The default guide copies a skeleton and a face, not contact.** A second person's hand does carry over (it takes its look from the picture), so put it in the picture. What the hand does to cloth or skin does not.
+- **Whole-frame outlines redraw the person in the video.** That clip is not the character and is not usable as her. Blur the source frames above a line through the nose, parallel to the eyes, before sending the video: the source's face is gone and the touch below the line holds.
+- **A likeness LoRA for the video model helps where the guide leaves the face open, and only there.** Trained on Wan 2.2's text-to-video model from still pictures (AI Toolkit, rank 16, about 3.6 s a step on an A100 40 GB; step 1,000 was as good as any later one). On Fun Control it moved the face a little; on Fun VACE (`"guide": "outlines_vace"`), which is made from the same text-to-video model, more: face match 0.48 without it, 0.56 with it. More strength than 1.0 lowered the match on both.
+- **The picture is the ceiling.** Score the opening picture's own face against the character's originals before any video Job: the clip cannot be more like her than its picture is. On Fun VACE the picture is a reference, not the first frame, so it need not match the clip's framing, but her face must be large in it: a whole-figure picture scored lowest.
+- **Her own outlines in the guide add nothing once the LoRA is loaded.** Her upper face from a close `pose` transfer, laid into the softened guide, raised the match only without the LoRA. So a 3D model of her face, used to draw the guide, is not worth building for likeness.
+- **A higher match can be a younger face.** In a close-up with squeezed cheeks and wide eyes, the version that scored highest (a tight face crop as the picture) did not read clearly as an adult and was removed. Judge every version at full size, whatever it scores.
+- An action at the start (the strap pulled) is still best made as a generated take with first and last pictures and joined on: say "exactly one side string, he pulls that same string, no other string stays", and show her flinch before the camera moves.
+- The outline guides run 5 seconds at a time and nothing carries one run into the next yet. About 4 minutes for 5 seconds at 720p; the two outline models are kept on the rented machine only.
+- Before the trainer runs on a 40 GB card: its 4-bit setting for the model, the text encoder left unquantized, captions encoded one at a time. The 8-bit setting ran out of memory before the first step.
+
 ## After it comes back
 
 - **Do not trim, cross-fade or interpolate at the hand-overs between runs.** They are the Model's own consecutive frames. Measure instead: the frame difference across each hand-over should be no larger than between ordinary frames.
@@ -123,6 +145,7 @@ Do this for every transfer that shows a body, before sending it to the Creator a
 - Convert the source's own speech to her voice (Seed-VC V1, `--length-adjust 1.0`): the timing is kept exactly, so the lips that were copied from the source still fit.
 - Hold the picture back three frames against the converted voice.
 - **Do not run a lip-sync Job over the whole clip.** The lip-sync Model draws a talking mouth on every frame: it erased a tongue, melted fingers at the lips, and softened the mouth area by 15 to 30 percent. Use it only on a stretch where the character talks to the camera with nothing at the mouth, at 720p or larger, and compare before and after at full size.
+- The three frames above were measured on a dance. On a close clip of someone talking, measure instead: there the converted voice sat within 5 ms of its source and the mouth within one frame, and shifting the sound by the dance figure put the lips visibly off.
 
 ## What it costs and takes (an A100, December 2026)
 

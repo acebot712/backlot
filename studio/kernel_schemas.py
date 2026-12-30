@@ -108,6 +108,9 @@ class KernelAnimate(BaseModel):
     start: float = 0  # seconds into the video where the movement to follow begins
     sound: bool = True  # the clip keeps the sound of the part of the video it followed; false leaves it silent
     strength: float | None = None  # how firmly the movement is followed, above 0 and at most 4; 1.0 when left out
+    guide: str | None = None  # what is taken from the video: "pose" (the movement of one person; left out) "outlines" (every frame's outlines) or "outlines_vace" (the same, by the model a LoRA fits best)
+    lora: str | None = None  # with the outline guide: a likeness trained for the video model, named without its _high_noise/_low_noise.safetensors endings
+    lora_strength: float | None = None  # above 0 and at most 2; 1.0 when left out
     place: str | None = None  # where its work runs: "mac" or "rented" (places.py); left out, where Backlot's switch says
     seed: int = -1
     note: dict | None = None

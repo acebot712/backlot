@@ -39,7 +39,7 @@ kinds.add("video", with_pictures(runners.run_video), words="a video")
 kinds.add("extend", run_extend, words="a longer video")
 kinds.add("sound", runners.run_sound, words="sound for a video")
 kinds.add("assemble", runners.run_assemble, words="a join")
-kinds.add("animate", runners.run_animate, loads=(animate.KEY,), engine="video:animate", seconds=animate.guess, learns=True,
+kinds.add("animate", runners.run_animate, loads=animate.loads, engine="video:animate", seconds=animate.guess, learns=True,
           words="a motion transfer", adults_only=animate.ADULTS_ONLY)
 # lip sync takes no words: it redraws the mouth of a video that already exists, so there is nothing for the adults-only
 # rule to read here; the video's own Job was held to it when it was made

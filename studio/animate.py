@@ -20,7 +20,7 @@ model fits in memory and five times slower when it does not; a clean load has no
 """
 import subprocess
 
-from model_files import ANIMATE_FILES
+from model_files import ANIMATE_FILES, FOLLOW_FILES, FOLLOW_VACE_FILES, WAN_LORA_ENDS
 
 from . import comfy, media, models, pictures
 from .errors import Refused
@@ -39,6 +39,23 @@ CARRIED = 1  # frames of the run before that the next one starts on (WanAnimate2
 SIZES = ("320p", "480p", "720p")
 STRENGTH = (0.0, 4.0)  # how firmly the movement is followed: above the first, at most the second; 1.0 when a request names none
 STEPS = 10  # the distilled model's own count, without guidance
+# What is taken from the video. "pose": the movement of one person, their skeleton and face (Wan Animate 2). "outlines":
+# every frame's outlines, so what touches the character is followed too, a strap lifted off the skin or a finger
+# pressing a lip (Wan 2.2 Fun Control). The pose guide knows where a hand is and not what it does to what it touches:
+# a transfer of a clip where a hand pulled a strap and pressed the lips brought the hand and neither effect (2026-12-30).
+# "outlines_vace": the same outlines, followed by Wan 2.2 Fun VACE, which is made from the text-to-video model a
+# likeness LoRA is trained on: on Fun Control such a LoRA moved the face only a little (2026-12-30).
+GUIDES = ("pose", "outlines", "outlines_vace")
+FOLLOW = "follow"  # the outline guide's files in model storage
+FOLLOWS = {"outlines": FOLLOW, "outlines_vace": "follow_vace"}  # each outline guide's files in model storage
+FOLLOW_NAME = "Wan 2.2 Fun Control"
+FOLLOW_SECONDS = 5  # one run of that model: nothing carries a second run on from the first yet
+EDGES = (0.1, 0.3)  # the Canny thresholds the outlines are read with: low enough to keep a thin strap and the lips
+
+
+def loads(p):
+    """What a Job loads: the outline guide's model, or Wan Animate 2."""
+    return (FOLLOWS.get((p or {}).get("guide"), KEY),)
 
 
 def frames_for(seconds):
@@ -71,6 +88,36 @@ def guess(p):
 def unavailable():
     """Why a motion transfer cannot be asked for on this Mac, in a few words, or None when it can."""
     return None if models.here(KEY) else models.needs_said(KEY)
+
+
+LORA_STRENGTH = (0.0, 2.0)  # above the first, at most the second; 1.0 when the request names none
+
+
+def lora_files(p):
+    """The two files of the likeness a Job names, for the first expert and the second; none when it names none."""
+    return [p["lora"] + end for end in WAN_LORA_ENDS] if (p or {}).get("lora") else []
+
+
+def likeness(r, guide):
+    """The likeness a request names for the outline guide: a pair of files in model storage's loras folder, trained
+    for the video model, named by what comes before _high_noise and _low_noise. Refused in a plain sentence."""
+    name = str(r.get("lora") or "").strip()
+    if not name:
+        return {}
+    if guide not in FOLLOWS:
+        raise Refused(400, 'A LoRA is used with an outline guide only: add "guide": "outlines" or "outlines_vace".')
+    if "/" in name or "\\" in name or name.startswith(".") or name.endswith(".safetensors"):
+        raise Refused(400, "Name the LoRA by what comes before _high_noise.safetensors and _low_noise.safetensors in model storage's loras folder: a name, not a path.")
+    try:
+        strength = 1.0 if r.get("lora_strength") is None else float(r["lora_strength"])
+    except (TypeError, ValueError):
+        raise Refused(400, "A LoRA's strength is a number.")
+    if not LORA_STRENGTH[0] < strength <= LORA_STRENGTH[1]:
+        raise Refused(400, f"A LoRA's strength is above {LORA_STRENGTH[0]:g} and at most {LORA_STRENGTH[1]:g}.")
+    for f in lora_files({"lora": name}):
+        if not comfy.has_file("loras", f):
+            raise Refused(400, f"There is no LoRA named {f} in model storage's loras folder.")
+    return {"lora": name, "lora_strength": strength}
 
 
 def animate_params(r):
@@ -113,8 +160,13 @@ def animate_params(r):
         raise Refused(400, f"A motion transfer is 1 to {MAX_SECONDS} seconds long.")
     if asked > left + 0.05:
         raise Refused(400, f"The video of the movement has {left:.1f} s from {start:g} s on: ask for that or less.")
+    guide = r.get("guide") or "pose"
+    if guide not in GUIDES:
+        raise Refused(400, 'A guide is "pose" (the movement of one person), "outlines" (every frame\'s outlines) or "outlines_vace" (the same, by the model a LoRA fits best).')
+    if guide in FOLLOWS and asked > FOLLOW_SECONDS + 0.05:
+        raise Refused(400, f"A clip that follows outlines is at most {FOLLOW_SECONDS} seconds long: ask for a part with start and seconds.")
     seconds = (frames_for(asked) - 1) / FPS
-    return {"prompt": prompt, "motion": motion, "image": r["image"], "video": r["video"], "size": size, "res": res, "fps": FPS,
+    return {**({"guide": guide} if guide != "pose" else {}), **likeness(r, guide), "prompt": prompt, "motion": motion, "image": r["image"], "video": r["video"], "size": size, "res": res, "fps": FPS,
             "seconds": int(seconds) if float(seconds).is_integer() else seconds, "start": start, "sound": bool(r.get("sound", True)), "strength": strength,
             **({"place": r["place"]} if r.get("place") else {})}
 
@@ -180,6 +232,60 @@ def animate_graph(p, seed, ref_name, drive_name, frames, prefix="animate/studio"
     return g
 
 
+def follow_graph(p, seed, ref_name, drive_name, frames, prefix="animate/studio"):
+    """Wan 2.2 Fun Control as one graph: the video's frames are turned to outlines (Canny) and given as the control
+    video, the picture says who is drawn, and the two experts run with the 4-step LoRAs, two steps each without
+    guidance, as Wan 2.2's Preview does."""
+    W, H = video_dims(p)
+    vace = p.get("guide") == "outlines_vace"
+    f = {k: name for k, (_, name) in (FOLLOW_VACE_FILES if vace else FOLLOW_FILES).items()}
+    g = {
+        "uh": {"class_type": "UNETLoader", "inputs": {"unet_name": f["high"], "weight_dtype": "default"}},
+        "ul": {"class_type": "UNETLoader", "inputs": {"unet_name": f["low"], "weight_dtype": "default"}},
+        "lh": {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["uh", 0], "lora_name": f["high_lora"], "strength_model": 1.0}},
+        "ll": {"class_type": "LoraLoaderModelOnly", "inputs": {"model": ["ul", 0], "lora_name": f["low_lora"], "strength_model": 1.0}},
+        "sh": {"class_type": "ModelSamplingSD3", "inputs": {"model": ["lh", 0], "shift": 5.0}},
+        "sl": {"class_type": "ModelSamplingSD3", "inputs": {"model": ["ll", 0], "shift": 5.0}},
+        "clip": {"class_type": "CLIPLoader", "inputs": {"clip_name": f["text"], "type": "wan", "device": "default"}},
+        "vae": {"class_type": "VAELoader", "inputs": {"vae_name": f["vae"]}},
+        "pos": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["clip", 0], "text": p["prompt"]}},
+        "neg": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["clip", 0], "text": WAN_NEGATIVE}},
+        "ref": {"class_type": "LoadImage", "inputs": {"image": ref_name}},
+        "drive": {"class_type": "LoadVideo", "inputs": {"file": drive_name}},
+        "moves": {"class_type": "GetVideoComponents", "inputs": {"video": ["drive", 0]}},
+        "edges": {"class_type": "Canny", "inputs": {"image": ["moves", 0], "low_threshold": EDGES[0], "high_threshold": EDGES[1]}},
+        "c2v": {"class_type": "Wan22FunControlToVideo", "inputs": {
+            "positive": ["pos", 0], "negative": ["neg", 0], "vae": ["vae", 0], "width": W, "height": H, "length": frames,
+            "batch_size": 1, "ref_image": ["ref", 0], "control_video": ["edges", 0]}},
+        "h": {"class_type": "KSamplerAdvanced", "inputs": {
+            "model": ["sh", 0], "positive": ["c2v", 0], "negative": ["c2v", 1], "latent_image": ["c2v", 2],
+            "add_noise": "enable", "noise_seed": seed, "steps": 4, "cfg": 1.0, "sampler_name": "euler", "scheduler": "simple",
+            "start_at_step": 0, "end_at_step": 2, "return_with_leftover_noise": "enable"}},
+        "l": {"class_type": "KSamplerAdvanced", "inputs": {
+            "model": ["sl", 0], "positive": ["c2v", 0], "negative": ["c2v", 1], "latent_image": ["h", 0],
+            "add_noise": "disable", "noise_seed": seed, "steps": 4, "cfg": 1.0, "sampler_name": "euler", "scheduler": "simple",
+            "start_at_step": 2, "end_at_step": 10000, "return_with_leftover_noise": "disable"}},
+        "dec": {"class_type": "VAEDecode", "inputs": {"samples": ["l", 0], "vae": ["vae", 0]}},
+        "vid": {"class_type": "CreateVideo", "inputs": {"images": ["dec", 0], "fps": float(FPS)}},
+        "save": {"class_type": "SaveVideo", "inputs": {"video": ["vid", 0], "filename_prefix": f"{prefix}_00", "format": "mp4", "format.codec": "h264"}},
+    }
+    if vace:  # the same graph with VACE's own node: the picture is put before the frames, and taken off again before decoding
+        g["c2v"] = {"class_type": "WanVaceToVideo", "inputs": {
+            "positive": ["pos", 0], "negative": ["neg", 0], "vae": ["vae", 0], "width": W, "height": H, "length": frames,
+            "batch_size": 1, "strength": 1.0, "control_video": ["edges", 0], "reference_image": ["ref", 0]}}
+        g["trim"] = {"class_type": "TrimVideoLatent", "inputs": {"samples": ["l", 0], "trim_amount": ["c2v", 3]}}
+        g["dec"]["inputs"]["samples"] = ["trim", 0]
+    for at, expert, name in zip(("sh", "sl"), ("lh", "ll"), lora_files(p)):  # the likeness, after the 4-step LoRA
+        g["c" + expert[1]] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": [expert, 0], "lora_name": name, "strength_model": float(p.get("lora_strength", 1.0))}}
+        g[at]["inputs"]["model"] = ["c" + expert[1], 0]
+    return g
+
+
+def graph_for(p, seed, ref_name, drive_name, frames, prefix="animate/studio"):
+    """The graph a Job's guide asks for."""
+    return (follow_graph if p.get("guide") in FOLLOWS else animate_graph)(p, seed, ref_name, drive_name, frames, prefix)
+
+
 def prepare(job, p, picture, video, frames):
     """The picture and the part of the video asked for, each fitted to the clip's size (filled and cut at the centre),
     the video at 16 frames a second and exactly as many frames as the clip: (the picture, the video), beside the videos,
@@ -217,13 +323,15 @@ def finish(job, p, raw, video, frames):
 def render(job, p, ref, drive, frames):
     """The real run: both files go to ComfyUI over HTTP, the graph runs, and the clip comes back."""
     comfy.ensure(job)
-    comfy.make_room(KEY)
+    comfy.make_room(loads(p)[0])
     update(job["id"], stage="Uploading the picture and the movement")
-    graph = animate_graph(p, job["seed"], comfy.upload(ref), comfy.upload(drive), frames, f"animate/studio_{job['id'][:6]}")
+    graph = graph_for(p, job["seed"], comfy.upload(ref), comfy.upload(drive), frames, f"animate/studio_{job['id'][:6]}")
 
     def progress(node, value, top):
         if node == "k":  # one pass, then decoding
             update(job["id"], progress=0.9 * value / top, stage=f"Generating, step {value}/{top}")
+        elif node in ("h", "l"):  # the outline guide's two experts, half the steps each
+            update(job["id"], progress=0.9 * (value + (2 if node == "l" else 0)) / 4, stage=f"{'Motion' if node == 'h' else 'Detail'}, step {value}/{top}")
 
     history = comfy.run(job, graph, progress)
     saves = sorted((k for k in graph if k.startswith("save")), key=lambda k: int(k[4:] or 0))
