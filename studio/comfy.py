@@ -10,6 +10,7 @@ import atexit
 import json
 import shutil
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -21,7 +22,7 @@ from websockets.sync.client import connect as ws_connect
 
 import comfyui
 
-from . import places
+from . import jobs, places
 from .jobs import check_cancel, update
 from .settings import CFG, LIBRARY_DIR, TEST_MODE
 
@@ -134,6 +135,40 @@ def make_room(model):
     if _held.get(_slot()) not in (None, model):
         free()
     _held[_slot()] = model
+    if _slot() == places.MAC:
+        _worked["at"] = time.time()
+
+
+REST_MINUTES = 5  # with nothing to make for this long, this Mac's ComfyUI lets its Model go
+_worked = {"at": 0.0}  # when this Mac's ComfyUI was last seen with work
+
+
+def rest(now=None):
+    """Unload this Mac's ComfyUI once nothing has run or waited on this Mac for REST_MINUTES: True when it was asked to.
+    A Model kept after the last Job held 27 GB of a 48 GB Mac for as long as Backlot was open. The next Job loads it
+    again. A ComfyUI someone else runs is left as it is, and one with nothing loaded is not asked again."""
+    now = now or time.time()
+    with jobs.lock:
+        busy = jobs.current["id"] or any(jobs.lane_of(jobs.jobs[jid]) == jobs.MAIN for jid in jobs.queue)
+    if busy:
+        _worked["at"] = now
+        return False
+    if not MAC.own or _held[places.MAC] is None or now - _worked["at"] < REST_MINUTES * 60:
+        return False
+    free_mac()
+    return True
+
+
+def start_rest(every=20):
+    """Look every few seconds whether it is time to rest."""
+    def loop():
+        while True:
+            time.sleep(every)
+            try:
+                rest()
+            except Exception:  # a look that failed must not end the watching
+                pass
+    threading.Thread(target=loop, daemon=True).start()
 
 
 def interrupt(far=False, seat=0):

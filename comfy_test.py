@@ -29,6 +29,7 @@ from fastapi.responses import JSONResponse, Response  # noqa: E402
 import comfyui  # noqa: E402
 import config  # noqa: E402
 from studio import comfy  # noqa: E402
+from studio import jobs as store  # noqa: E402
 from studio.jobs import jobs  # noqa: E402
 
 PNG, MP4 = b"\x89PNG a picture", b"\x00\x00\x00\x18ftyp a clip"
@@ -230,6 +231,31 @@ def run():
     comfy.make_room("wan")
     results.append(check("comfy: ComfyUI is asked to unload before a different Model, and not between Jobs for the same one",
                          same and fake.asked.count(("free", None)) == 1, str(fake.asked)))
+
+    # ---- memory once there is nothing left to make
+    asked, limit, wait_id = lambda: fake.asked.count(("free", None)), comfy.REST_MINUTES * 60, "j-rest"
+    fake.set()
+    comfy.make_room("wan")
+    start = comfy._worked["at"]
+    others = comfy.rest(start + limit + 1)  # this one is at an address: someone else runs it
+    engine.own = True
+    early = comfy.rest(start + limit - 1)
+    store.current["id"] = wait_id
+    running = comfy.rest(start + limit + 1)
+    store.current["id"] = None
+    after = comfy.rest(start + limit + 2)  # the Job has only just ended: the minutes count from there
+    a_job(wait_id)
+    store.queue.append(wait_id)
+    waiting = comfy.rest(start + 3 * limit)
+    store.queue.remove(wait_id)
+    none = asked()
+    let_go = comfy.rest(start + 4 * limit + 1)
+    again = comfy.rest(start + 9 * limit)
+    engine.own = False
+    results.append(check("comfy: the Model is let go after some minutes with nothing to make, once, and never while a Job runs or waits",
+                         (others, early, running, after, waiting, none) == (False, False, False, False, False, 0)
+                         and let_go and not again and asked() == 1 and comfy._held["mac"] is None,
+                         str((others, early, running, after, waiting, none, let_go, again, asked()))))
 
     # ---- a ComfyUI Backlot started: its own copy is cleared once the file is home
     engine.own, engine.output = True, tmp / "scratch"

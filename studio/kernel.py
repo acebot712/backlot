@@ -112,6 +112,7 @@ def start_worker():
     for n in range(1, places.limit()):  # and one more worker for each further rented machine there may be
         threading.Thread(target=jobs.worker, args=(kinds.runners, jobs.FAR, n), daemon=True).start()
     places.start_watch()  # turns off a rented machine nobody is using
+    comfy.start_rest()  # and lets go of the memory a Model holds on this Mac once nothing needs it
 
 
 def shutdown(again=False):
