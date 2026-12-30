@@ -11,7 +11,7 @@ A motion transfer copies a real performance, so the movement is a person's and e
 
 Worked out on 2026-12-28 with a 39 second full-figure dance. Each step is explained below. All of them have been run on the full 39 seconds.
 
-1. Look at the clip: one adult, cuts, the camera's zoom, what the mouth does, and whether the figure clears Instagram's buttons and caption.
+1. Look at the clip: one adult, cuts, the camera's zoom, what the mouth does, whether the figure clears Instagram's buttons and caption, and every side of her it shows ("When she turns", below).
 2. Choose an outfit and a place that suit the moment (a holiday, a season), opaque and simple to draw in motion, with nothing that mirrors her.
 3. Make the opening picture: her drawn large, cut out, scaled to the source person's size and place, laid on the same place drawn empty. Look at it at full size before any video Job.
 4. Test 5 seconds at 720p, with the camera's movement named in `motion`. Judge the lips and the face in motion, not in still frames.
@@ -46,10 +46,25 @@ On the rented machine: keep the Mac awake and on steady Wi-Fi, and the Google Cl
 
 ## The request
 
-- One Job for the whole clip, up to 60 seconds (`seconds`, `start`). Never make a long clip as separate transfers and join them: each places the character a little differently and every join jumps.
+- One Job for the whole clip, up to 60 seconds (`seconds`, `start`). Never make a long clip as separate transfers and join them: each places the character a little differently and every join jumps. The one exception is a turn that shows a side the picture does not (next section).
 - `"sound": false` when the voice will be replaced.
 - **720p when the character speaks.** At 480p her mouth is a few dozen pixels and cannot form the shapes, so the lips look off against the words even though the timing is the source's own.
 - Test a new size on five seconds first, then run the full length. A full-length run at a new size failed after 35 minutes on memory that a five second test could not show; long transfers now save each run as its own piece, but the rule stands.
+
+## When she turns: a side the picture does not show
+
+The transfer reads one picture, so whatever that picture hides is invented: a back view came back with ordinary jeans, though the words asked for the waistband folded down. Words do not fix it. Worked out on a 13 second dance, 2026-12-29:
+
+1. Before the first run, watch the whole source and write two lists: every side of the character it shows, and every detail the Creator asked for. Draw each side with each detail. Never send a clip with a detail missing and offer it as an extra.
+2. Make each side its own transfer from its own picture, on the same empty place, at the same scale, with the same movement file and `start`. All of them follow the same movement, so she stands in nearly the same spot and the room lines up exactly.
+3. The clothes must match in all the pictures. Copy the detail from one picture onto the others before running, or the join shows it.
+4. The picture for a side view needs her own face and hair in it. One with the face half turned away gave another hairstyle and a face that drifted. A finished frame's head, set on another finished frame's body in the same pose, works: cut it out against the empty place (the median of a clip she moves about in).
+5. Lay the versions out in rows, frame by frame, and switch on the frame with the most movement: an arm crossing her, the fastest part of a spin. A plain cut; no fade.
+6. `scripts/every_frame.py` puts every frame on numbered sheets and measures whether the room moves. Look at all of them.
+
+- `fineporn` makes a real gap between stiff denim and the back from the words alone, but not a waistband folded over: that was built from the jeans' own denim on the still picture.
+- Loose strands fly out like wings in a spin. Trim them on the finished frames along the head, by an outlined patch of the empty wall, with the wall's own shadow carried in. An automatic mask ate into the face.
+- Never shift, pan or tilt a finished clip whose camera is still: it reads as the camera moving by itself. Framing is set in the opening picture.
 
 ## A small face in a full-figure dance: the face pass
 

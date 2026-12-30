@@ -66,6 +66,17 @@ Fetch each frame (`start_url`, `end_url`) and look at it. Each must pass all six
 
 Redraw what fails (`POST /api/films/{id}/redraw`, one at a time) with blunter words, at most three tries; then change the Shot. Approve only when all pass.
 
+## Looking like a real phone shot (pictures and clips, tested 2026-12-29)
+
+Tidy, centred pictures give a generated character away. In three scenes drawn both ways, the lopsided one looked more real each time.
+
+- **The place is imperfect, never the character.** Say: off to one side, uneven empty space, things cut off by the edges, nothing lined up. Name something that cuts into the frame, something left as it was, and light from one side. The face stays sharp, bright and in full view, with one short expression.
+- **Do not say that a phone is held, or by whom.** It draws a stranger's hand with a phone.
+- **Distance.** "Far away", "whole figure" and "small in the frame" do nothing. Name the shoes in the clothes, and say "full-length view, feet on the ground with plenty of empty ground below them and plenty of sky above". A character's LoRA at a lower strength adds almost nothing. Long descriptions of the face bring the camera closer.
+- **A small figure in a big place.** Do not draw it small, and do not ask the Model to extend the picture. Draw the character large, draw the place empty in the same light, and join them with `../motion-transfer/scripts/wide.py` (`cutout.swift` compiled beside it as `cutout`). The horizon crosses the figure where it did in the first picture, which is what makes the size look right.
+- **A clip looks as real as its opening picture.** Name the same five or six objects in every Shot's picture so it is one room, draw two or three takes of each and choose the set that matches, and let one Shot open in the middle of an action.
+- A clip larger than 320p on DaSiWa runs on the rented machine only: `POST /api/kernel/video` with `"place": "rented"`. `POST /api/video` has no `place` and drops it.
+
 ## Film, then check every clip
 
 Lay six frames of each clip in a row and look: does the action happen, does anything appear or vanish, is it still the same person. Retake a clip that fails (`take-again`) and keep the old one if the retake is no better. Show the Creator the Film with a plain list of what is still wrong.
