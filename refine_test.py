@@ -117,6 +117,12 @@ v = f.Clip(sys.argv[2] + "/v.mp4", 16, f.LOSSLESS); [v.add(pic(x)) for x in at];
 a = f.Clip(sys.argv[2] + "/a.mp4", 16, f.LOSSLESS); [a.add(pic(10 + 3 * j, j == 3)) for j in range(11)]; a.close()
 b = f.Clip(sys.argv[2] + "/b.mp4", 16, f.LOSSLESS); [b.add(pic(40 + 3 * j)) for j in range(5)]; b.close()
 c = f.Clip(sys.argv[2] + "/c.mp4", 16, f.LOSSLESS); [c.add(pic(52 + 3 * j)) for j in range(9)]; c.close()
+d = f.Clip(sys.argv[2] + "/d.mp4", 16, f.LOSSLESS); [d.add(pic(10 + 3 * j) - np.uint8(5)) for j in range(11)]; d.close()
+y, x = np.mgrid[0:320, 0:176]; soft = np.stack([60 + x * .7 + y * .1, 50 + x * .4 + y * .2, 70 + y * .3], 2).astype(np.uint8)
+v = f.Clip(sys.argv[2] + "/s.mp4", 16, f.LOSSLESS); v.add(soft); v.close()
+if sys.argv[3:]:
+    v, o = ([x.mean() for x in f.frames(sys.argv[2] + "/" + n)] for n in ("s.mp4", "dark.mp4"))
+    print(abs(v[0] - soft.mean()), max(abs(o[i] - (o[i - 1] + o[i + 1]) / 2) for i in range(1, 10, 2)))
 """
         subprocess.run([str(torch_python), "-c", make, str(APP / "studio"), str(work)], check=True)
         seen = refine.helper("look", video=str(work / "v.mp4"))
@@ -127,6 +133,9 @@ c = f.Clip(sys.argv[2] + "/c.mp4", 16, f.LOSSLESS); [c.add(pic(52 + 3 * j)) for 
         got = refine.helper("settle", video=str(work / "v.mp4"), clips=clips, first=0, last=11, out=str(work / "o.mp4"))
         r.append(check("refine frames: a torn new frame is held, a good one kept, and the stuck frame is redrawn", got["held"] == [3] and got["redrawn"] == [12]
                        and len(got["order"]) == 23 and got["order"][3] == got["order"][2] and got["frames"] == 22, json.dumps(got)))
+        refine.helper("settle", video=str(work / "v.mp4"), clips=[dict(clips[0], made=str(work / "d.mp4"))], first=0, last=5, out=str(work / "dark.mp4"))
+        read, beside = map(float, subprocess.run([str(torch_python), "-c", make, str(APP / "studio"), str(work), "x"], check=True, capture_output=True, text=True).stdout.split())
+        r.append(check("refine frames: a video is read as bright as it is, and frames the model made darker are brought back to the real ones beside them", read < 0.15 and beside < 0.5, f"{read} {beside}"))
         refine.helper("lay", files=[str(work / "o.mp4")], order=got["order"] + got["order"][-1:], out=str(work / "l.mp4"), fps="32")
         r.append(check("refine frames: the clip is as long as the video, at twice its frames a second", at.probe(work / "l.mp4")[0]["nb_read_frames"] == "24"
                        and abs(refine.media.media_info(work / "l.mp4")[0] - refine.media.media_info(work / "v.mp4")[0]) < 0.01))

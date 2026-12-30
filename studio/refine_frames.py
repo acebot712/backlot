@@ -15,6 +15,7 @@ import numpy as np
 STUCK = 0.25  # a frame that changes by less than this share of what the frames around it do is stuck
 TORN = 24.0  # how badly a new frame may match the real ones beside it (tears) before it is taken for torn
 LOSSLESS = ["-c:v", "libx264", "-qp", "0", "-preset", "ultrafast", "-pix_fmt", "yuv420p"]
+EXACT = ["-sws_flags", "accurate_rnd+full_chroma_int"]  # without it every reading of a video rounds it about 1% darker
 FINE = ["-c:v", "libx264", "-crf", "12", "-preset", "fast", "-pix_fmt", "yuv420p"]
 
 
@@ -27,7 +28,7 @@ def facts(video):
 def frames(video):
     """Every frame in turn."""
     w, h, _ = facts(video)
-    p = subprocess.Popen(["ffmpeg", "-v", "error", "-i", video, "-an", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
+    p = subprocess.Popen(["ffmpeg", "-v", "error", "-i", video, "-an", "-fps_mode", "passthrough", *EXACT, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
     while len(raw := p.stdout.read(w * h * 3)) == w * h * 3:
         yield np.frombuffer(raw, np.uint8).reshape(h, w, 3)
     p.wait()
@@ -114,10 +115,17 @@ def settle(video, clips, first, last, out):
             real[i] = f
     whole = {i for c in clips for i in c["frames"]}  # the frames the model was given: a stuck one was not
     for c in clips:
+        drawn = []
         for j, f in enumerate(frames(c["made"])):
             slot = c["slot"] + j
             if slot % 2 or slot // 2 not in whole:
+                drawn.append(slot)
                 new[slot] = f
+        # the way through the model leaves its frames a shade darker, and one between two real frames would flicker
+        off = [(real[s // 2].mean((0, 1)) + real[s // 2 + 1].mean((0, 1))) / 2 - new[s].mean((0, 1)) for s in drawn if s % 2 and s // 2 in real and s // 2 + 1 in real]
+        shift = np.median(off, 0).astype(np.float32) if off else np.zeros(3, np.float32)
+        for s in drawn if np.abs(shift).max() > 0.1 else ():
+            new[s] = np.clip(new[s] + shift + 0.5, 0, 255).astype(np.uint8)
     writer, order, held, redrawn, n = Clip(out, facts(video)[2], LOSSLESS), [], [], [], 0
     for slot in range(2 * first, 2 * last + 1):
         f = real[slot // 2] if slot % 2 == 0 else None
