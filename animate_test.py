@@ -268,6 +268,15 @@ def run():
                    and vg["c2v"]["inputs"]["control_video"] == ["edges", 0] and vg["uh"]["inputs"]["unet_name"].startswith("wan2.2_fun_vace_high") and "t2v" in vg["lh"]["inputs"]["lora_name"]
                    and vg["trim"]["inputs"] == {"samples": ["l", 0], "trim_amount": ["c2v", 3]} and vg["dec"]["inputs"]["samples"] == ["trim", 0]
                    and vg["ch"]["inputs"]["lora_name"] == "her_high_noise.safetensors" and "trim" not in fg and fg["dec"]["inputs"]["samples"] == ["l", 0]))
+    cg = an.follow_graph({"prompt": "her", "motion": "", "size": "9:16", "res": "720p", "guide": "outlines_vace", "after": "job:x"}, 7, "r.png", "d.mp4", 81)
+    r.append(check("animate: a clip that carries on from another hands Fun VACE that clip's last 9 frames as they are, kept by a mask, and outlines for the 72 after them",
+                   cg["lead"]["inputs"] == {"image": ["moves", 0], "batch_index": 0, "length": 9} and cg["rest"]["inputs"]["batch_index"] == 9 and cg["rest"]["inputs"]["length"] == 72
+                   and cg["edges"]["inputs"]["image"] == ["rest", 0] and cg["ctl"]["inputs"] == {"image1": ["lead", 0], "image2": ["edges", 0]}
+                   and (cg["m0"]["inputs"]["batch_size"], cg["m0"]["inputs"]["color"], cg["m1"]["inputs"]["batch_size"], cg["m1"]["inputs"]["color"]) == (9, 0, 72, 0xFFFFFF)
+                   and cg["c2v"]["inputs"]["control_video"] == ["ctl", 0] and cg["c2v"]["inputs"]["control_masks"] == ["mask", 0]
+                   and "control_masks" not in vg["c2v"]["inputs"] and "lead" not in vg and an.carried({}, "pose", 81) == {}))
+    said = [refusal(lambda: an.carried({"after": "job:x"}, "outlines", 81)), refusal(lambda: an.carried({"after": "upload:nope.mp4"}, "outlines_vace", 81))]
+    r.append(check("animate: carrying on from a clip is refused with a sentence without Fun VACE, or when the clip is not found", all(said), said))
     said = [refusal(lambda: an.likeness({"lora": "her"}, "pose")), refusal(lambda: an.likeness({"lora": "a/b"}, "outlines")),
             refusal(lambda: an.likeness({"lora": "her", "lora_strength": 3}, "outlines")), refusal(lambda: an.likeness({"lora": "no_such_file_here"}, "outlines"))]
     r.append(check("animate: a likeness without the outline guide, named by a path, too strong or not in the loras folder is refused with a sentence, and none asked for adds nothing",

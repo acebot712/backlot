@@ -111,6 +111,7 @@ class KernelAnimate(BaseModel):
     guide: str | None = None  # what is taken from the video: "pose" (the movement of one person; left out) "outlines" (every frame's outlines) or "outlines_vace" (the same, by the model a LoRA fits best)
     lora: str | None = None  # with the outline guide: a likeness trained for the video model, named without its _high_noise/_low_noise.safetensors endings
     lora_strength: float | None = None  # above 0 and at most 2; 1.0 when left out
+    after: str | None = None  # with "outlines_vace": the clip this one carries on from, job:<id> or upload:<id>; its last 9 frames open the new clip, which then follows the video from start
     place: str | None = None  # where its work runs: "mac" or "rented" (places.py); left out, where Backlot's switch says
     seed: int = -1
     note: dict | None = None

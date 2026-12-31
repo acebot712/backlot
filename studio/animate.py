@@ -50,6 +50,7 @@ FOLLOW = "follow"  # the outline guide's files in model storage
 FOLLOWS = {"outlines": FOLLOW, "outlines_vace": "follow_vace"}  # each outline guide's files in model storage
 FOLLOW_NAME = "Wan 2.2 Fun Control"
 FOLLOW_SECONDS = 5  # one run of that model: nothing carries a second run on from the first yet
+LEAD = 9  # the frames a clip that carries on from another is handed as finished pictures: that clip's last ones, three steps of the model's own frame grid
 EDGES = (0.1, 0.3)  # the Canny thresholds the outlines are read with: low enough to keep a thin strap and the lips
 
 
@@ -120,6 +121,25 @@ def likeness(r, guide):
     return {"lora": name, "lora_strength": strength}
 
 
+def carried(r, guide, frames):
+    """The clip a request carries on from ("after"): a video Backlot made or was given, whose last frames open the new
+    clip so the two play as one shot. Only Wan 2.2 Fun VACE can be handed finished frames. Refused in a plain sentence."""
+    name = r.get("after")
+    if not name:
+        return {}
+    if guide != "outlines_vace":
+        raise Refused(400, 'A clip carries on from another with "guide": "outlines_vace" only.')
+    if not pictures.is_name(name) or not pictures.find_video(name):
+        raise Refused(400, "The clip to carry on from was not found: name it job:<id> or upload:<id>.")
+    try:
+        length = media.media_info(pictures.find_video(name))[0]
+    except (subprocess.CalledProcessError, ValueError):
+        raise Refused(400, "The clip to carry on from cannot be read.")
+    if length * FPS < LEAD or frames <= LEAD + 4:
+        raise Refused(400, f"A clip that carries on from another opens with that clip's last {LEAD} frames: both must be longer than that.")
+    return {"after": name}
+
+
 def animate_params(r):
     """Check a motion transfer request and build its Job's settings. The picture and the video are named by what made
     them (pictures.py) and stay names in the Job; the words are used as written."""
@@ -166,7 +186,7 @@ def animate_params(r):
     if guide in FOLLOWS and asked > FOLLOW_SECONDS + 0.05:
         raise Refused(400, f"A clip that follows outlines is at most {FOLLOW_SECONDS} seconds long: ask for a part with start and seconds.")
     seconds = (frames_for(asked) - 1) / FPS
-    return {**({"guide": guide} if guide != "pose" else {}), **likeness(r, guide), "prompt": prompt, "motion": motion, "image": r["image"], "video": r["video"], "size": size, "res": res, "fps": FPS,
+    return {**({"guide": guide} if guide != "pose" else {}), **likeness(r, guide), **carried(r, guide, frames_for(asked)), "prompt": prompt, "motion": motion, "image": r["image"], "video": r["video"], "size": size, "res": res, "fps": FPS,
             "seconds": int(seconds) if float(seconds).is_integer() else seconds, "start": start, "sound": bool(r.get("sound", True)), "strength": strength,
             **({"place": r["place"]} if r.get("place") else {})}
 
@@ -275,6 +295,16 @@ def follow_graph(p, seed, ref_name, drive_name, frames, prefix="animate/studio")
             "batch_size": 1, "strength": 1.0, "control_video": ["edges", 0], "reference_image": ["ref", 0]}}
         g["trim"] = {"class_type": "TrimVideoLatent", "inputs": {"samples": ["l", 0], "trim_amount": ["c2v", 3]}}
         g["dec"]["inputs"]["samples"] = ["trim", 0]
+        if p.get("after"):  # the first frames are the clip before's own, kept as they are (mask 0); the rest are outlines to follow (mask 1)
+            g["lead"] = {"class_type": "ImageFromBatch", "inputs": {"image": ["moves", 0], "batch_index": 0, "length": LEAD}}
+            g["rest"] = {"class_type": "ImageFromBatch", "inputs": {"image": ["moves", 0], "batch_index": LEAD, "length": frames - LEAD}}
+            g["edges"]["inputs"]["image"] = ["rest", 0]
+            g["ctl"] = {"class_type": "ImageBatch", "inputs": {"image1": ["lead", 0], "image2": ["edges", 0]}}
+            g["m0"] = {"class_type": "EmptyImage", "inputs": {"width": W, "height": H, "batch_size": LEAD, "color": 0}}
+            g["m1"] = {"class_type": "EmptyImage", "inputs": {"width": W, "height": H, "batch_size": frames - LEAD, "color": 0xFFFFFF}}
+            g["mb"] = {"class_type": "ImageBatch", "inputs": {"image1": ["m0", 0], "image2": ["m1", 0]}}
+            g["mask"] = {"class_type": "ImageToMask", "inputs": {"image": ["mb", 0], "channel": "red"}}
+            g["c2v"]["inputs"].update(control_video=["ctl", 0], control_masks=["mask", 0])
     for at, expert, name in zip(("sh", "sl"), ("lh", "ll"), lora_files(p)):  # the likeness, after the 4-step LoRA
         g["c" + expert[1]] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": [expert, 0], "lora_name": name, "strength_model": float(p.get("lora_strength", 1.0))}}
         g[at]["inputs"]["model"] = ["c" + expert[1], 0]
@@ -296,9 +326,18 @@ def prepare(job, p, picture, video, frames):
     try:
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(picture), "-vf", fit, "-frames:v", "1", "-update", "1", str(ref)], check=True)
         # a video that ends a frame short holds its last frame, so the count is always the clip's
-        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{p.get('start') or 0:g}", "-i", str(video), "-an",
-                        "-vf", f"fps={FPS},{fit},tpad=stop_mode=clone:stop_duration=1", "-frames:v", str(frames),
-                        "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", str(drive)], check=True)
+        before = pictures.find_video(p["after"], app_of(job)) if p.get("after") else None
+        if p.get("after") and not before:
+            raise RuntimeError(f"The clip this was to carry on from is no longer there: {p['after']}")
+        if before:  # that clip's last frames first, as they are, then the video from where the new frames begin
+            last = round(media.media_info(before)[0] * FPS) - LEAD
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(before), "-ss", f"{p.get('start') or 0:g}", "-i", str(video), "-an", "-filter_complex",
+                            f"[0:v]fps={FPS},{fit},select='gte(n,{last})',setpts=N/{FPS}/TB[a];[1:v]fps={FPS},{fit},tpad=stop_mode=clone:stop_duration=1,setpts=PTS-STARTPTS[b];[a][b]concat=n=2:v=1[v]",
+                            "-map", "[v]", "-r", str(FPS), "-frames:v", str(frames), "-c:v", "libx264", "-crf", "8", "-pix_fmt", "yuv420p", str(drive)], check=True)
+        else:
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{p.get('start') or 0:g}", "-i", str(video), "-an",
+                            "-vf", f"fps={FPS},{fit},tpad=stop_mode=clone:stop_duration=1", "-frames:v", str(frames),
+                            "-c:v", "libx264", "-crf", "12", "-pix_fmt", "yuv420p", str(drive)], check=True)
     except subprocess.CalledProcessError as e:
         ref.unlink(missing_ok=True)
         drive.unlink(missing_ok=True)
