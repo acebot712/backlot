@@ -138,6 +138,33 @@ def run():
                          places.tick(now + 15 * 60 + 1) is True and stand.state == "off" and stand.log[-1] == "off"
                          and places.status()["machine"]["on"] is False and places.status()["machine"]["last"] is not None
                          and places.current() == "rented", str(places.status())))
+    # ---- a turn-off the provider refuses
+    job = a_job("p-refused")
+    job["type"] = "image"
+    comfy.ensure(job)
+    places.touch()
+    real_off, told, real_tell = stand.turn_off, [], places.tell
+    def refused():
+        raise RuntimeError("Google Cloud said: no account")
+    stand.turn_off, places.tell = refused, told.append
+    try:
+        now = time.time()
+        first = places.tick(now + 15 * 60 + 1)
+        again = places.tick(now + 15 * 60 + 21)
+        seen = places.status()["machine"]
+        stand.turn_off = real_off
+        # the sign-in works again ten hours after the first try, on a machine that had been on two hours by then
+        places._state["since"], places._state["tried_off"] = time.time() - 12 * 3600, time.time() - 10 * 3600
+        later = places.tick(now + 10 * 3600)
+        after = places.status()["machine"]
+    finally:
+        stand.turn_off, places.tell = real_off, real_tell
+    most = (places._state["last"] or {}).get("hours")
+    results.append(check("places: a turn-off the provider refuses is said once at once, tried again at every look, and when it goes through the run is booked to when the machine turned itself off (2 h 35, not 12 hours), and the notice goes",
+                         first is False and again is False and len(told) == 1 and "could not be turned off" in told[0] and str(seen["error"]).startswith(places.NOT_OFF) and seen["on"] is True
+                         and later is True and after["on"] is False and after["error"] is None and places._state["tried_off"] is None
+                         and most is not None and abs(most - (2 + places.SELF_OFF_SECONDS / 3600)) < 0.02,
+                         f"{first} {again} {told} {seen} {after} {most}"))
     job = a_job("p-again")
     job["type"] = "image"
     comfy.ensure(job)

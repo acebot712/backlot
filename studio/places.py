@@ -16,6 +16,9 @@ is kept running there. Google Cloud's machine is made new for each use and delet
 Three things keep a forgotten machine from running on: Backlot turns it off after "idle_minutes" with no call to it, or
 two minutes after the switch goes back to this Mac; the machine turns itself off when nothing has been connected for 30
 minutes; and Google Cloud deletes it after "max_hours" whatever happens.
+When Backlot cannot turn it off (the provider refused its sign-in, 2026-12-30) the second of these does the work: the
+tunnel is closed first, so nothing is connected, and the machine was off 45 minutes after its last Job. Backlot tries
+again at every look, says so on this Mac at once, and books the run to when the machine turned itself off.
 A Job never falls back to this Mac when the machine does not answer: it fails and says so."""
 import atexit
 import copy
@@ -46,6 +49,8 @@ BOOT_SCRIPT = APP_DIR / "setup" / "rented_boot.sh"  # what a machine created for
 STAYS_HERE = ["LTX-2.5", "Extend", "Add sound", "the planner"]  # what runs on this Mac whatever the switch says
 IDLE_MINUTES = 15
 LEAVE_SECONDS = 120  # how long after the switch goes back to this Mac the machine is turned off
+SELF_OFF_SECONDS = 35 * 60  # the longest a machine Backlot could not turn off stays on: it turns itself off after 30 minutes with nothing connected, looked at every 5
+NOT_OFF = "The rented machine could not be turned off"
 NOT_SET_UP = "No rented machine is set up yet, so work runs on this Mac."
 UNREACHED = ("The rented machine did not answer, so this was not made. Nothing ran on this Mac instead. "
              "Try again, or switch back to this Mac.")
@@ -423,7 +428,7 @@ ADAPTERS = {"gcloud": GoogleCloud}  # a provider's name in rented.json -> its Ma
 
 _lock = threading.RLock()  # the state below
 _joining = threading.Lock()  # one connect or turning off at a time; either can take minutes, so never under _lock
-_state = {"place": MAC, "since": None, "has": None, "nodes": None, "error": None, "last": None, "zone": None}
+_state = {"place": MAC, "since": None, "has": None, "nodes": None, "error": None, "last": None, "zone": None, "tried_off": None}
 _used = {"at": time.time()}
 _made = {"machine": None, "engine": None, "asked": False, "warming": None}
 
@@ -843,6 +848,33 @@ def probe(disk):
 
 # ---------------------------------------------------------------- turning it off
 
+def _booked(m, until):
+    """Write down a run that has ended (the caller holds _lock): how long the machine was on and what that cost. One
+    Backlot could not turn off at first was on until it turned itself off, at the latest SELF_OFF_SECONDS after that
+    first try, however much later Backlot got through: on 2026-12-30 a machine that had turned itself off after 2 h 15
+    was booked as 10 hours and $38, to the minute Google took Backlot's sign-in again. The notice goes with it."""
+    if _state["since"]:
+        if _state["tried_off"]:
+            until = min(until, _state["tried_off"] + SELF_OFF_SECONDS)
+        hours = max(0.0, until - _state["since"]) / 3600
+        _state["last"] = {"hours": round(hours, 2), "cost": round(hours * m.rate, 2)}
+    if str(_state["error"] or "").startswith(NOT_OFF):
+        _state["error"] = None
+    _state.update(since=None, has=None, nodes=None, tried_off=None)
+    _save()
+
+
+def tell(words):
+    """Say something to the Creator at once, as a notification on this Mac: for what costs money if it is missed.
+    Never in test mode, and never a reason for anything to fail."""
+    if TEST_MODE:
+        return
+    try:
+        subprocess.run(["osascript", "-e", f'display notification {json.dumps(words)} with title "Backlot"'], capture_output=True, timeout=10)
+    except Exception:
+        pass
+
+
 def stop_machine():
     """Close the tunnel and turn the machine off. What it cost this time is kept for status()."""
     m = machine()
@@ -852,11 +884,7 @@ def stop_machine():
         m.close()
         m.turn_off()
         with _lock:
-            if _state["since"]:
-                hours = max(0.0, time.time() - _state["since"]) / 3600
-                _state["last"] = {"hours": round(hours, 2), "cost": round(hours * m.rate, 2)}
-            _state.update(since=None, has=None, nodes=None)
-            _save()
+            _booked(m, time.time())
 
 
 def forget_gone():
@@ -865,10 +893,7 @@ def forget_gone():
     if m is None or not _state["since"] or _joining.locked() or m.power() != "off":
         return False
     with _lock:
-        hours = max(0.0, _used["at"] - _state["since"]) / 3600
-        _state["last"] = {"hours": round(hours, 2), "cost": round(hours * m.rate, 2)}
-        _state.update(since=None, has=None, nodes=None)
-        _save()
+        _booked(m, _used["at"])
     return True
 
 
@@ -884,8 +909,14 @@ def tick(now=None):
         return False
     try:
         stop_machine()
-    except Exception as e:
-        _state["error"] = f"The rented machine could not be turned off: {e}. Turn it off at the provider."
+    except Exception as e:  # tried again at every look; the Creator is told the first time, not left to find a notice on the page
+        first = not _state["tried_off"]
+        with _lock:
+            _state["tried_off"] = _state["tried_off"] or time.time()
+            _state["error"] = f"{NOT_OFF}: {e}. Turn it off at the provider."
+            _save()
+        if first:
+            tell("The rented machine could not be turned off. It turns itself off within 35 minutes; look at the provider to be sure.")
         return False
     return True
 
