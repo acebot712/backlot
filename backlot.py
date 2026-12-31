@@ -145,6 +145,24 @@ def start(port, no_open):
     return 1
 
 
+ASK_FIRST = """Not done: Backlot is running, and to {command} it cancels whatever is being made or waiting.
+That may be work of the person at this Mac or of another assistant session using the same Backlot, and neither
+knows of the other's. Ask the person whether their work is idle, ask every other session that uses Backlot,
+and wait for each answer. Then run it again with --asked:
+
+    backlot {command} --asked"""
+
+
+def unasked(port, typed=None):
+    """Whether stopping the server on port needs asking first: a real Backlot is running there (not test mode, which
+    holds nobody's work) and the command was not typed by a person at a terminal. A person sees their own page; a
+    program does not see what another session queued a minute ago, and on 2026-12-31 a restart on one "it is idle"
+    cancelled three clips of another session's."""
+    typed = sys.stdin.isatty() if typed is None else typed
+    h = health(port)
+    return bool(h) and not h.get("test") and not typed
+
+
 def stop(port, again=False):
     """again: Backlot is started again straight after (a restart), so a rented machine that is on is kept."""
     h = health(port)
@@ -192,7 +210,8 @@ HELP = """Backlot: a private image and video studio on this Mac.
 
   backlot                 start Backlot and open it in your browser
   backlot stop            quit and free the memory (cancels anything rendering)
-  backlot restart         stop and start again, to load changed code (cancels anything rendering)
+  backlot restart         stop and start again, to load changed code (cancels anything rendering; a program must
+                          ask first and say so with --asked)
   backlot status          is it running?
 
   backlot image "a red fox asleep on a stack of old books" --out fox.png
@@ -344,8 +363,12 @@ def main(argv=None):
     ap.add_argument("command", nargs="?", default="start", choices=["start", "stop", "restart", "status"])
     ap.add_argument("--port", type=int, default=None, help="port of Backlot's server (default 8765, or BACKLOT_PORT)")
     ap.add_argument("--no-open", action="store_true", help="do not open the page in the browser")
+    ap.add_argument("--asked", action="store_true", help="for a program that stops or restarts Backlot: it has asked whoever may have work in it")
     args = ap.parse_args(argv)
     port = args.port or default_port()
+    if args.command in ("stop", "restart") and not args.asked and unasked(port):
+        print(ASK_FIRST.format(command=args.command))
+        return 2
     if args.command == "stop":
         return stop(port)
     if args.command == "restart":   # the page stays where it is open: reload it there
