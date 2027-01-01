@@ -127,6 +127,43 @@ What each guide carries, measured on that clip:
 - **The verdict on that clip (the Creator's, after four versions):** too uncanny to pass as natural beside the original. A tight close-up where another person reshapes her face is not worth attempting with these tools: the exact touch and the exact face meet at the mouth and cannot both be had. A second person touching her body or clothes, with her face at ordinary distance and not pressed, is fine with the default guide.
 - Before the trainer runs on a 40 GB card: its 4-bit setting for the model, the text encoder left unquantized, captions encoded one at a time. The 8-bit setting ran out of memory before the first step.
 
+## A close-up with no face and no skeleton: animate the picture instead
+
+A clip that shows only part of a body (a waist, a back, hands) gives a motion transfer nothing to hold. Worked out on a 15 second waist close-up, 2026-12-31, after about 40 rounds that should have been five.
+
+What each route did with it, on the same 5 seconds:
+
+- `pose` (the default): found no skeleton. The picture stayed hers and barely moved.
+- `outlines` and `outlines_vace`: followed the source frame for frame but redrew the body into the source person's shape, with faults in three of four tries (two navels, none, a stray arm, a doubled lamp).
+- Picture-to-video from the opening picture (`POST /api/kernel/video`, `"model": "wan"`, `"place": "rented"`, parts as `beats`): her own body, no distortion, a movement described in words. This is the route. It gives up the source's movement beat for beat; say so before starting.
+
+The opening picture:
+
+1. Draw her from her LoRA, by words, in a taller picture (4:3) with her chest covered and low bottoms, then crop to the bare part. Asking for the tight frame directly lets the Model choose its own camera, and a low camera looking up showed what the source never shows.
+2. The stance does the slimming, not the lens: nearly side-on, arms straight overhead, stretched tall. A wider lens alone made her fill more of the frame, not less.
+3. Fit the crop by measurement. Cut the body out of the source frame and out of each candidate (`scripts/cutout.swift`), read the left and right edge row by row, and choose the crop whose edges sit closest to the source's. By eye the estimates were off by 5 to 10 points of frame width, and a like-for-like reading showed the gap was half what had been reported.
+4. Never add a look by editing the fitted picture (`refs`): the edit moves the camera closer and turns the skin an even bronze. Write the look into the first draw, or into the video's words.
+5. A cold light behind skin shows every fine hair the Model adds. If the character is smooth-skinned, say so, and take what remains off the picture with a median filter inside the body's mask, not by redrawing.
+
+The video's words:
+
+- Every part the same small movement, facing the camera. A part that turned her away brought her hair and arms in and let the camera pull back, and three clips ended on her chest and face.
+- Say the shot is locked: the same crop in every frame, never pulling back or tilting.
+- Do not name what must stay out. Writing that her hair was tied up and out of frame brought hair in. Wan 2.2 reads no negative prompt.
+- Glitter or any small thing laid on the still becomes water drops once she moves. A sheen, or beads of sweat sitting still, hold.
+- Run three seeds and look at the edge where clothing would enter, two frames a second, before showing any of them.
+
+Finishing: `refine` with `"enlarge": false` and `"parts": 4`, then scale on the Mac. Enlarging 15 seconds on one machine was at 4 percent after nine minutes; the four smoothing parts took six, and each part is a Job of its own to fetch and join.
+
+## Work to a brief, and be your own first viewer
+
+The Creator should decide taste, not catch faults. On the clip above he found every one of these first, and each was visible in the frame: bare chest in shot, the wrong direction, jeans, body hair, a body that was not the character's.
+
+1. Before making anything, write the shot brief from the source: what is in frame and where it cuts, stance, lens, light, what the hook is, what must never show.
+2. Ask once, at the start, only what cannot be decided without him: the look, the audience, money. Ask them together.
+3. Make the first round wide and parallel on the rented machines: every plausible route and several seeds at 5 seconds.
+4. Check every candidate against the brief yourself, by measurement where there is one, and frame by frame for a clip. Fix what fails without showing it. Show only what passes, with what is still off named.
+
 ## After it comes back
 
 - **Do not trim, cross-fade or interpolate at the hand-overs between runs.** They are the Model's own consecutive frames. Measure instead: the frame difference across each hand-over should be no larger than between ordinary frames.
