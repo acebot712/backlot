@@ -3,7 +3,8 @@
   redraw_frames.py CLIP OUT.mp4 --frames 47-58,91 --words "..." --ref PICTURE [--url http://127.0.0.1:8191] [--seed 1]
 
 Wan 2.2 Fun VACE, run straight on a ComfyUI that has its files (the rented machine; see "Redraw only the bad frames" in SKILL.md). The frames must fit in
-one run of 81 with at least 9 good frames on both sides; the clip's start and end may have fewer. OUT has no sound. Needs opencv, numpy and ffmpeg."""
+one run of 81 with at least 9 good frames on both sides; the clip's start and end may have fewer. In a fast move give 5 to 7 frames in a row, not one.
+OUT has no sound. Needs opencv, numpy and ffmpeg."""
 import argparse
 import json
 import subprocess
@@ -100,9 +101,22 @@ def run(url, g, out):
     raise SystemExit("no answer in 30 minutes")
 
 
+def light(a, new, b, t):
+    """The new frame with the light of its good neighbours: a frame drawn alone comes back 3 to 7% darker. Measured where nothing moves, carried smoothly over her."""
+    h, w = new.shape[:2]; k = lambda x: cv2.resize(x, (w // 4, h // 4), interpolation=cv2.INTER_AREA).astype(np.float32)
+    A, B, F = k(a), k(b), k(new); S = A * (1 - t) + B * t
+    bare = lambda x: x - np.median(x, (0, 1))
+    still = ((np.abs(A - B).max(2) < 4) & (np.abs(bare(F - S)).max(2) < 9)).astype(np.float32); still = cv2.erode(still, np.ones((5, 5)))[..., None]
+    if still.mean() < .1:
+        return new
+    wide = lambda x: cv2.GaussianBlur(x, (0, 0), 40) + 1e-3 * x.mean((0, 1))
+    g = np.clip(wide(S * still) / np.maximum(wide(F * still), 1e-3), .8, 1.25)
+    return np.uint8(np.clip(new * cv2.resize(g, (w, h)) + .5, 0, 255))
+
+
 def settle(a, new, b, t):
     """A redrawn frame made to sit between its good neighbours: what stands still is theirs, so the room does not shimmer, and she is as sharp as they are."""
-    f = new.astype(np.float32); soft = cv2.GaussianBlur(f, (0, 0), 1.2)
+    f = light(a, new, b, t).astype(np.float32); soft = cv2.GaussianBlur(f, (0, 0), 1.2)
     still = cv2.addWeighted(a, 1 - t, b, t, 0).astype(np.float32)
     gap = np.maximum(cv2.GaussianBlur(np.abs(a.astype(np.float32) - b).max(2), (0, 0), 4), cv2.GaussianBlur(np.abs(f - still).max(2), (0, 0), 4))
     m = cv2.GaussianBlur(cv2.dilate((gap > 6).astype(np.float32), np.ones((25, 25))), (0, 0), 8)[..., None]
