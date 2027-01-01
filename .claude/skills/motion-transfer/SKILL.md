@@ -9,16 +9,16 @@ A motion transfer copies a real performance, so the movement is a person's and e
 
 ## A trend video or dance Reel, in order
 
-Worked out on 2026-12-28 with a 39 second full-figure dance. Each step is explained below. All of them have been run on the full 39 seconds.
+Worked out on 2026-12-28 with a 39 second full-figure dance, and corrected on 2027-01-01 with a 25 second one filmed by a phone on the floor. Each step is explained below.
 
 1. Look at the clip: one adult, cuts, the camera's zoom, what the mouth does, whether the figure clears Instagram's buttons and caption, and every side of her it shows ("When she turns", below).
 2. Choose an outfit and a place that suit the moment (a holiday, a season), opaque and simple to draw in motion, with nothing that mirrors her.
-3. Make the opening picture: her drawn large, cut out, scaled to the source person's size and place, laid on the same place drawn empty. Look at it at full size before any video Job.
+3. Make the opening picture in one go: her and the place drawn together, never a cut-out laid on an empty room. When the source person is small in the frame, draw her closer, transfer a closer crop of the source, and extend the picture around her afterwards ("A small figure", below). Look at it at full size before any video Job.
 4. Test 5 seconds at 720p, with the camera's movement named in `motion`. Judge the lips and the face in motion, not in still frames.
-5. In a full-figure clip, add the face pass. Keep the lips from motion capture; never a lip-sync Job. Close the source's mouth only if the Creator wants no singing.
+5. Keep the lips from motion capture; never a lip-sync Job. The face pass is the second choice, for a figure large enough already ("The face pass", below). Close the source's mouth only if the Creator wants no singing.
 6. Show the Creator the 5 seconds and let them choose.
-7. Run the whole length as one Job, and the face pass as another: about an hour for 39 seconds. Then blend, and check every two seconds, the joins, the lips and the sound.
-   Measure the movement against the source before the Creator sees it, at five seconds and at full length ("Does she move as much", below). Then smooth it, every time ("Smooth it", below), and only then show the full clip.
+7. Run the whole length as one Job. Then check every two seconds, the lips and the sound, and every single frame across each join (`scripts/join_check.py`).
+   Measure the movement against the source before the Creator sees it, at five seconds and at full length ("Does she move as much", below). Then smooth it, every time ("Smooth it", below), and only then show the full clip, in high quality: 1080 by 1920, no softening to imitate a phone. The Creator saw the softened and the sharp version side by side, saw no difference, and chose the sharp one.
 8. Give a silent copy too: a song inside the file can be muted, and Instagram's own library has the track. Posting is the Creator's decision, and so is the right to the clip.
 
 On the rented machine: keep the Mac awake and on steady Wi-Fi, and the Google Cloud sign-in fresh (without it the machines cannot be turned off by Backlot). One long Job waiting can start several machines, because Backlot counts waiting seconds and not Jobs; the spare ones went by themselves after two idle minutes, but check that they do. The full run with its face pass, side by side on two machines, took about an hour and about $10.
@@ -36,11 +36,8 @@ On the rented machine: keep the Mac awake and on steady Wi-Fi, and the Google Cl
 - Draw it from the character's LoRA alone, not by editing another picture: edits add marks and change the face.
 - **Say the character's build in the words.** A request sent straight to Backlot has none of Parlor's description: the first pictures came out with a large head and short legs until the words had her figure, "natural proportions" and "photographed from hip height".
 - **Never use another dancer's frame as the `pose` picture at full strength.** The skeleton carries that person's proportions and the camera's height. To hold a stance, use a picture of the character herself.
-- **When the clip opens with a small figure, do not draw the character small.** A face drawn at 60 to 70 pixels loses the likeness; the same face drawn large and scaled down keeps it. The transfer scales the picture to the clip's size and has no separate look at the face, so a larger picture file does not help. Do this instead:
-  1. Draw her large, head to shoes, in the opening stance and in the place wanted, until it is right.
-  2. Get the same place empty: a wide picture of it with her in it, given as a reference to `fineporn` with "Remove the woman and her shadow completely ... Keep the camera, the lights, the colours exactly the same".
-  3. Cut the large figure out (`scripts/cutout.swift IN.png MASK.png`, macOS's own subject mask; compile it with `swiftc`), scale her to the height and place the source's person has in the first frame, and lay her on the empty place with a soft shadow at the shoes.
-  Asking `fineporn` to extend the background around her does not work for this: the likeness held, but it moved and enlarged her in 3 of 3.
+- **When the clip shows a small figure, do not draw the character small.** A face drawn at 60 to 70 pixels loses the likeness, and the transfer has no separate look at the face, so a larger picture file does not help. Draw her closer and extend the picture afterwards ("A small figure", below). Cutting her out and laying her on an empty place (`scripts/cutout.swift`) held the likeness, but the Creator saw at once that she was pasted in. Do not use it for a finished clip.
+- **From a camera on the floor,** ask for "slim, toned": "curvy, full hips" came out about a quarter too wide from that angle. Compare the build with the character's record at full size, and show the Creator this picture before the video.
 - **What gave two dances away beside the real ones (2026-12-31), all set in this picture:** hair that flew as one wide sheet or lay as a strand across the mouth (tie it low or lay it behind the shoulders, nothing near the mouth); a stomach carved deeper than the dancer's (write "a soft, natural stomach", light from the front); a room like a shop window (leave something open or unmade).
 - **Nothing that mirrors the character near her:** no glass, mirrors, water or polished floor.
 - **Look at the picture at full size (face, hands, feet, edges) before any video Job is started,** a test included. If the picture changes, cancel the Job that uses the old one.
@@ -48,7 +45,7 @@ On the rented machine: keep the Mac awake and on steady Wi-Fi, and the Google Cl
 
 ## The request
 
-- One Job for the whole clip, up to 60 seconds (`seconds`, `start`). Never make a long clip as separate transfers and join them: each places the character a little differently and every join jumps. The one exception is a turn that shows a side the picture does not (next section).
+- One Job for the whole clip, up to 60 seconds (`seconds`, `start`). Never make a long clip as separate transfers and join them: each places the character a little differently and every join jumps. Two exceptions: a turn that shows a side the picture does not ("When she turns"), and an opening framed unlike the rest, such as a crouch at the camera ("A join that jumps"). Both need the join drawn or measured, never only cut.
 - `"sound": false` when the voice will be replaced.
 - **720p when the character speaks.** At 480p her mouth is a few dozen pixels and cannot form the shapes, so the lips look off against the words even though the timing is the source's own.
 - Test a new size on five seconds first, then run the full length. A full-length run at a new size failed after 35 minutes on memory that a five second test could not show; long transfers now save each run as its own piece, but the rule stands.
@@ -73,6 +70,32 @@ The transfer draws 16 frames a second and a phone films 30, so an unsmoothed dan
 4. Measure again with `moves_match.py`: at least 20 different pictures in every second, no hold over 130 ms, and the hips still at 85% or more.
 5. Show old and new in one video, in time, with the sound: `scripts/smooth_check.py beside OLD.mp4 NEW.mp4 OUT.mp4`. Say the measured numbers with it, without being asked.
 
+## A small figure: draw her close, shrink her, extend the picture
+
+The Creator's idea, and it beat every other route to a full-figure dance (2027-01-01, 25 seconds). Face match: full figure as transferred 0.31, with a face pass 0.33, drawn close and extended 0.37 to 0.42.
+
+1. Crop the source to the knees up, as large as the whole dance allows, and scale the crop to 720 by 1280. Transfer that onto a picture of the character in the same crop. Her face is then about 116 pixels wide, not 60.
+2. Draw the same room wide, with the same words, for the extension to match.
+3. Match the light of the close clip's wall to the wide room first. Without it the close clip shows as a rectangle on the wall.
+4. Lay the close clip, shrunk to the source person's size, in a 704 by 1280 frame and let Wan 2.2 Fun VACE draw what is round it: lower legs, shoes, floor, wall. Cut her above a hem that changes, such as a rolled cuff, so that it is drawn the same throughout.
+5. Work in pieces of 81 frames, and give each the last 9 finished frames of the one before. About 3 minutes a piece on an A100.
+6. Lay her own sharper frames back in at 1.5 times the size, with their light matched to the extended clip. A faint box can remain: find its real edges by measuring (they snap to 16 pixels), and add a smooth light inside it. Averaging the wall left pale patches where her shadow falls, and a new wall behind her looked cut out.
+
+This is run straight on the rented machine's ComfyUI (port 8191 on this Mac while the machine is on), so it does not show in Backlot: say so first. Three things follow from that:
+- Backlot counts only its own Jobs. It turns the machine off 15 minutes after the last of those, whatever else is running.
+- A fresh machine has none of the files. `/opt/backlot/bring` on it fetches them: both `wan2.2_fun_vace` files, both `lightx2v_4steps` LoRAs, `umt5_xxl_fp8_e4m3fn_scaled` and `wan_2.1_vae`. The last two are easy to forget.
+- Ask the Creator before starting a machine, and see that it is gone afterwards.
+
+## A join that jumps, and frames that freeze
+
+The Creator saw a jump cut at a join that still frames from both sides had passed. **Measure every frame against the one before, across every join and through the whole clip, before showing it:** `scripts/join_check.py CLIP --sheet OUT.jpg --at FRAME`. At that join the picture changed by 20 in one frame, with 2 to 6 round it.
+
+1. Fix what is not her first, for nothing, on the Mac. Fit one side's light to the other's (the wall was 11% brighter) with a smooth surface for the wall and another for the floor. Then line up fixed things: a curtain stood 21 pixels further out on one side.
+2. Draw the frames across the join again, with good frames kept on both sides. 12 frames were enough; 24 also worked but lost more of the dancer's own walk. Run two or three seeds.
+3. Bring the new frames' sharpness level with their neighbours', and smooth that stretch.
+
+**Redraw only the bad frames.** The same method cures frames that froze or tore: `scripts/redraw_frames.py CLIP OUT.mp4 --frames 5,11,25-27 --words "..." --ref PICTURE`. 12 frozen frames in a fast standing-up came back with whole hands, feet and hair, in one run of 3 minutes. Following the movement between two frames with optical flow tore the same hands and feet. 28 held frames in a spin and an ending came back the same way, in four runs and 13 minutes, and none had to be thrown away. The tool takes the still room from the good frames beside each new one, or the wall shimmers. Prefer this to holding a torn frame when a machine is on anyway.
+
 ## When she turns: a side the picture does not show
 
 The transfer reads one picture, so whatever that picture hides is invented: a back view came back with ordinary jeans, though the words asked for the waistband folded down. Words do not fix it. Worked out on a 13 second dance, 2026-12-29:
@@ -88,7 +111,9 @@ The transfer reads one picture, so whatever that picture hides is invented: a ba
 - Loose strands fly out like wings in a spin. Trim them on the finished frames along the head, by an outlined patch of the empty wall, with the wall's own shadow carried in. An automatic mask ate into the face.
 - Never shift, pan or tilt a finished clip whose camera is still: it reads as the camera moving by itself. Framing is set in the opening picture.
 
-## A small face in a full-figure dance: the face pass
+## The face pass: a second choice for a small face
+
+**Try "A small figure" first.** On a 25 second dance with a 60 pixel face the pass raised the match only from 0.31 to 0.33 and left a patch on her cheek, whatever the close-up's light: the head shape, jaw and hair stay the full-figure clip's. It did hold on the 39 second dance below, where her face was larger.
 
 In a full-figure clip the face is 70 to 110 pixels wide at 720p, and it changes from frame to frame: the likeness wanders, the lips flutter, a frame smears. 720p is the largest size there is, so no setting cures it. A second transfer of the face alone does (run on 5 seconds and then on 39, 2026-12-28):
 
