@@ -11,6 +11,7 @@ The interface:
 Rules that do not depend on the Model (an empty prompt, how many copies, whether a file exists) are the caller's.
 Loads without settings.py, so it can be tested in a plain Python (models_test.py).
 """
+import contextlib
 import re
 import shlex
 from pathlib import Path
@@ -392,9 +393,29 @@ def missing(kind, params=None):
     return next((key for key in loads(kind, params) if not here(key)), None)
 
 
+_elsewhere = None  # (where, again), set by kept_elsewhere
+
+
+def kept_elsewhere(where, again):
+    """Say how a Job that runs somewhere other than this Mac is asked after (places.py, set in runners.py).
+    where(kind, params): a context in which here() answers for the place that Job will run at. again(kind, params):
+    ask that place afresh what it has, and say whether it was asked. Without these a request for a Model that only
+    the rented machine has was refused while the switch said this Mac, and a Model put in the bucket while a machine
+    was on was never found by an image or a video request, which is checked here before it is queued (2026-12-31)."""
+    global _elsewhere
+    _elsewhere = (where, again)
+
+
 def require(kind, params=None):
-    """Refuse a Job whose Model is not here (HTTP 400, with message() as the detail)."""
-    key = missing(kind, params)
+    """Refuse a Job whose Model is not here (HTTP 400, with message() as the detail). Here is where the Job will run."""
+    where, again = _elsewhere or (None, None)
+
+    def first_missing():
+        with (where(kind, params or {}) if where else contextlib.nullcontext()):
+            return missing(kind, params)
+    key = first_missing()
+    if key and again and again(kind, params or {}):
+        key = first_missing()
     if key:
         raise Refused(400, message(key))
 

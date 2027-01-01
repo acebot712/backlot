@@ -317,6 +317,24 @@ esac
         models.missing = real
     results.append(check("places: a LoRA put in the bucket while a machine is on is found by the first Job that names it, asked at most once a minute",
                          before == 0 and "new.safetensors" in after and len(asked) == 1, str((before, after, asked))))
+    probe, elsewhere, files = models._probe, models._elsewhere, {}
+    for kind, name in models.FILES["wan"]:
+        for folder in comfyui.MODEL_FOLDERS[kind]:
+            files.setdefault(folder, []).append(name)
+    stand.stock = lambda: asked.append(1) or files
+    models.use(places.probe(lambda key: False))  # nothing is on this Mac
+    models.kept_elsewhere(places.placed, places.look_again)
+    places._state["has"], places._looked["at"], before = {"loras": ["old.safetensors"]}, 0.0, len(asked)
+    try:
+        found = error_of(lambda: models.require("video", {"model": "wan", "place": "rented"}))
+        places._looked["at"] = 0.0
+        absent = error_of(lambda: models.require("video", {"model": "wan5b", "place": "rented"}))
+        here_only = error_of(lambda: models.require("video", {"model": "wan", "place": "mac"}))
+    finally:
+        models.use(probe)
+        models._elsewhere = elsewhere
+    results.append(check("places: a Model put in the bucket while a machine is on is found by the first image or video request for it, and one that is in neither place is still refused",
+                         found == "" and len(asked) == before + 2 and "not installed" in absent and "not installed" in here_only, str((found, absent, here_only, len(asked) - before))))
     places._state["has"], places._looked["at"] = held, looked
     del stand.stock
     results.append(check("places: a provider this Backlot does not know is no machine", places.ADAPTERS.get("gcloud") is places.GoogleCloud and places.ADAPTERS.get("other") is None))

@@ -11,6 +11,7 @@ models.use(models.everything if TEST_MODE else places.probe(
            models.on_disk(CFG["models"], LTX_MODEL, PLANNER_MODEL, planner_elsewhere=bool(os.environ.get("STUDIO_PLANNER_MODEL")),
                           sound=SOUND_MODEL, sound_runner=SOUND_DIR,
                           addons=comfy.MAC.code / "custom_nodes")))
+models.kept_elsewhere(places.placed, places.look_again)  # a Job for the rented machine is asked after there
 if TEST_MODE:
     run_image, run_video, run_extend = standins.run_image, standins.run_video, standins.run_extend
     run_assemble, move_to_trash, run_sound = standins.run_assemble, standins.move_to_trash, standins.run_sound

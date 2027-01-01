@@ -132,7 +132,7 @@ FILES = {
     "enlarge": list(ENLARGE_FILES.values()),
 }
 RENTED_ONLY = ("lipsync",)  # kept in the bucket and never on this Mac: setup fetches their files there whatever this Mac has
-BUCKET_ALWAYS = (*RENTED_ONLY, "music", "smooth", "enlarge", "follow", "follow_vace")  # fetched into the bucket from their public source whether or not this Mac has them
+BUCKET_ALWAYS = (*RENTED_ONLY, "music", "smooth", "enlarge", "follow", "follow_vace", "wan")  # fetched into the bucket from their public source whether or not this Mac has them
 
 
 # Likeness for the SDXL image models (WAI-illustrious and its family): a ControlNet that holds a picture's outlines and

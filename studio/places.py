@@ -561,6 +561,16 @@ def restock(kind, params):
             _save()
 
 
+def look_again(kind, params):
+    """For models.require: when a Job for the rented machine needs a Model it was not seen to have, ask again what the
+    machines can have (restock). Says whether it asked, so the caller looks once more."""
+    if lane({"type": kind, "params": params or {}}) != RENTED:
+        return False
+    before = _looked["at"]
+    restock(kind, params)
+    return _looked["at"] != before
+
+
 def has(kind, params=None):
     """Whether the rented machine has what a Job of this kind with these settings loads, as far as is known."""
     with at(RENTED):
