@@ -159,6 +159,9 @@ Finishing: `refine` with `"enlarge": false` and `"parts": 4`, then scale on the 
 
 The Creator should decide taste, not catch faults. On the clip above he found every one of these first, and each was visible in the frame: bare chest in shot, the wrong direction, jeans, body hair, a body that was not the character's.
 
+The first prompt is the goal, not the task. "Replicate this clip" means a finished post that does well for the character's audience on every site it will go to, and the producer of that post is you. On the clip above the Creator had to supply three things that followed from what was already known: that X wants a horizontal cut, that the sound was open because the source is no named dance or trend, and who the audience is, which decided the look.
+
+0. Before the brief, write down the finished product: every site the clip will go to and the shape and length each wants (upright for Instagram and TikTok, horizontal for X, where a wide clip shows whole in the feed); the sound plan (a source's sound is part of the clip only when the clip is a named dance or trend; otherwise it is open, so say so and offer choices); the audience, and the look that follows from it. Put it in the first reply, with the brief and the questions, and deliver all of it together.
 1. Before making anything, write the shot brief from the source: what is in frame and where it cuts, stance, lens, light, what the hook is, what must never show.
 2. Ask once, at the start, only what cannot be decided without him: the look, the audience, money. Ask them together.
 3. Make the first round wide and parallel on the rented machines: every plausible route and several seeds at 5 seconds.
